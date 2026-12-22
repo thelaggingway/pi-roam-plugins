@@ -6,7 +6,7 @@ import type { ReactNode } from "react";
 import { type AscendView, type AscendViewProps, AscendViews } from "../../ascend/contract.web.ts";
 import type { ServiceNames } from "./contract.ts";
 import { type Spot, serviceRoute, type Views } from "./route.ts";
-import { type HeldService, ServiceView } from "./view.tsx";
+import { type HeldService, ServiceConnectionSettings, ServiceView } from "./view.tsx";
 
 export function servicePage({
 	names,
@@ -39,7 +39,13 @@ export function servicePage({
 			route: shape,
 		});
 		self.contribute(AscendViews, [{ ...ascend, component: InAscend }]);
-		thingPage(self, names.KeyKind, { title: names.messages.message("kind"), icon: KeyIcon, views: [] });
+		const KeySettings = () => <ServiceConnectionSettings names={names} />;
+		thingPage(self, names.KeyKind, {
+			title: names.messages.message("kind"),
+			icon: KeyIcon,
+			views: [],
+			settings: { component: KeySettings },
+		});
 		self.contribute(Translations, names.messages.translations);
 	});
 }

@@ -72,6 +72,15 @@ export function ServiceView({
 	}
 }
 
+/** Standalone settings panel for `KeyKind` in Global Settings (reuses the same Connection card). */
+export function ServiceConnectionSettings({ names: { Service, title } }: { readonly names: ServiceNames }) {
+	const hold = useHeld(Service, NO_PARAMS, READ);
+	if (hold.kind === "loading") return null;
+	if (hold.kind === "unavailable") return <NotAvailable />;
+	if (hold.kind === "failed") return <ErrorLine text={hold.error} />;
+	return <Connection key={hold.held.data.revision} service={hold.held} title={title} />;
+}
+
 function Connection({ service, title }: { readonly service: HeldService; readonly title: string }) {
 	const { connect, disconnect } = service.plain;
 	const { base, mode } = service.data.connection;
