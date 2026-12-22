@@ -1,0 +1,8 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "yash.composer",
+	"version": "0.1.0",
+	"title": "Presets",
+	"description": "Models you use often, each with its thinking level under a short @name: one press in a session's composer, edited in your settings. Pi's own model picker stays.",
+	"icon": "bolt"
+}

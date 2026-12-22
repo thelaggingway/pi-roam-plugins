@@ -1,0 +1,9 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "yash.ascend",
+	"version": "0.1.0",
+	"title": "Ascend",
+	"description": "One window around everything: Home, every view and session in a sidebar, five layouts and seven backgrounds. Other plugins add their views to it.",
+	"icon": "view_column_2",
+	"requires": ["pi.coding"]
+}

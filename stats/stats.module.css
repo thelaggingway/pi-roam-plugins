@@ -1,0 +1,481 @@
+/* The chip, the breakdown and the history. Elanor's tokens, and four validated series colours for the token kinds
+ * (adjacent pairs told apart with a colour vision deficiency, in both schemes). */
+.root,
+.chip {
+	--series-input: light-dark(#257de0, #338ced);
+	--series-output: light-dark(#f47230, #e76624);
+	--series-read: light-dark(#00b894, #00a888);
+	--series-write: light-dark(#f2a600, #d28e05);
+	--grid: var(--semantic-color-border-secondary);
+
+	font: var(--semantic-typography-ui-tertiary);
+	letter-spacing: var(--semantic-typography-ui-tertiary-letter-spacing);
+	font-variant-numeric: tabular-nums;
+}
+
+.chip {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	max-inline-size: 100%;
+	padding: 3px 9px;
+	border: 1px solid var(--semantic-color-border-secondary);
+	border-radius: 999px;
+	background: var(--semantic-color-background-fill-ghost-neutral);
+	color: var(--semantic-color-text-secondary);
+	white-space: nowrap;
+	cursor: pointer;
+}
+
+@media (hover: hover) {
+	.chip:hover {
+		background: var(--semantic-color-background-fill-ghost-neutral-hover);
+	}
+}
+
+.chip:focus-visible {
+	outline: 2px solid var(--semantic-color-focus-ring);
+	outline-offset: 1px;
+}
+
+.chip strong {
+	color: var(--semantic-color-text-primary);
+	font-weight: 600;
+}
+
+.dot {
+	color: var(--semantic-color-border-primary);
+}
+
+.live {
+	inline-size: 6px;
+	block-size: 6px;
+	border-radius: 50%;
+	background: var(--series-read);
+	animation: pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes pulse {
+	50% {
+		opacity: 0.25;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.live {
+		animation: none;
+	}
+}
+
+.meter {
+	position: relative;
+	flex: none;
+	overflow: hidden;
+	block-size: 6px;
+	border-radius: 3px;
+	background: var(--semantic-color-background-fill-secondary);
+}
+
+.chip .meter {
+	inline-size: 34px;
+	block-size: 4px;
+}
+
+.fill {
+	block-size: 100%;
+	min-inline-size: 2px;
+	border-radius: inherit;
+	background: var(--series-input);
+}
+
+.fill[data-level="warning"] {
+	background: var(--series-write);
+}
+
+.fill[data-level="negative"] {
+	background: var(--semantic-color-background-fill-primary-negative);
+}
+
+@media (width < 48rem) {
+	.wide {
+		display: none;
+	}
+}
+
+/* The breakdown */
+
+.drawer {
+	inline-size: min(600px, 100vw);
+	overflow: hidden;
+}
+
+.drawerHead {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	padding: 14px 20px 10px;
+}
+
+.breakdown {
+	display: flex;
+	flex-direction: column;
+	gap: 20px;
+	block-size: 100%;
+	padding: 4px 20px 32px;
+	overflow-y: auto;
+	color: var(--semantic-color-text-primary);
+	-webkit-user-select: text;
+	user-select: text;
+}
+
+.section {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+.section h3,
+.card h2 {
+	margin: 0;
+	color: var(--semantic-color-text-primary);
+	font: var(--semantic-typography-ui-tertiary);
+	font-weight: 600;
+}
+
+.headline {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 12px;
+	color: var(--semantic-color-text-secondary);
+}
+
+.headline strong {
+	color: var(--semantic-color-text-primary);
+	font-size: 22px;
+	font-weight: 600;
+	line-height: 1.3;
+}
+
+.stack {
+	display: flex;
+	gap: 2px;
+	overflow: hidden;
+	block-size: 10px;
+	border-radius: 4px;
+}
+
+.stack > span {
+	min-inline-size: 2px;
+}
+
+.rows {
+	display: grid;
+	grid-template-columns: 1fr auto auto;
+	gap: 5px 14px;
+	margin: 0;
+}
+
+.rows > div {
+	display: contents;
+}
+
+.rows dt {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	color: var(--semantic-color-text-secondary);
+}
+
+.rows dd {
+	margin: 0;
+	text-align: end;
+}
+
+.rows dd:last-child {
+	color: var(--semantic-color-text-secondary);
+}
+
+.swatch {
+	flex: none;
+	inline-size: 10px;
+	block-size: 10px;
+	border-radius: 3px;
+}
+
+.sub {
+	padding-inline-start: 18px;
+}
+
+[data-kind="input"] {
+	--kind: var(--series-input);
+}
+
+[data-kind="output"] {
+	--kind: var(--series-output);
+}
+
+[data-kind="cacheRead"] {
+	--kind: var(--series-read);
+}
+
+[data-kind="cacheWrite"] {
+	--kind: var(--series-write);
+}
+
+.swatch,
+.stack > span {
+	background: var(--kind);
+}
+
+.tiles {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(136px, 1fr));
+	gap: 10px;
+}
+
+.tile {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	padding: 10px 12px;
+	border: 1px solid var(--semantic-color-border-secondary);
+	border-radius: 8px;
+	color: var(--semantic-color-text-secondary);
+}
+
+.tile strong {
+	color: var(--semantic-color-text-primary);
+	font-size: 18px;
+	font-weight: 600;
+	line-height: 1.35;
+	white-space: nowrap;
+}
+
+.note {
+	margin: 0;
+	color: var(--semantic-color-text-secondary);
+}
+
+.tableWrap {
+	overflow-x: auto;
+	border: 1px solid var(--semantic-color-border-secondary);
+	border-radius: 8px;
+}
+
+.table {
+	inline-size: 100%;
+	border-collapse: collapse;
+	white-space: nowrap;
+}
+
+.table th,
+.table td {
+	padding: 7px 10px;
+	text-align: end;
+}
+
+.table th {
+	color: var(--semantic-color-text-secondary);
+	font-weight: 500;
+}
+
+.table tr > :first-child,
+.table tr > [data-text] {
+	text-align: start;
+}
+
+.table tbody tr {
+	border-block-start: 1px solid var(--semantic-color-border-secondary);
+}
+
+.table a {
+	color: var(--semantic-color-text-link);
+	text-decoration: none;
+}
+
+.name {
+	display: inline-block;
+	overflow: hidden;
+	max-inline-size: 300px;
+	text-overflow: ellipsis;
+	vertical-align: bottom;
+}
+
+/* The history */
+
+.app {
+	box-sizing: border-box;
+	block-size: 100%;
+	padding: 28px 32px 48px;
+	overflow-y: auto;
+	color: var(--semantic-color-text-primary);
+}
+
+.page {
+	display: flex;
+	flex-direction: column;
+	gap: 18px;
+	max-inline-size: 1160px;
+	margin-inline: auto;
+}
+
+.pageHead {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+}
+
+.pageHead h1 {
+	margin: 0;
+	font-size: 24px;
+	font-weight: 600;
+}
+
+.grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr));
+	gap: 18px;
+}
+
+.card {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	min-inline-size: 0;
+	padding: 16px 18px;
+	border: 1px solid var(--semantic-color-border-secondary);
+	border-radius: 12px;
+}
+
+.cardHead {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 6px 16px;
+	color: var(--semantic-color-text-secondary);
+}
+
+.legend {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px 14px;
+}
+
+.legend > span {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.plot {
+	position: relative;
+	min-inline-size: 0;
+}
+
+.plot svg {
+	display: block;
+	overflow: visible;
+}
+
+.plot text {
+	fill: var(--semantic-color-text-secondary);
+	font-size: 11px;
+}
+
+.gridline {
+	stroke: var(--grid);
+	stroke-width: 1;
+	shape-rendering: crispEdges;
+}
+
+.mark {
+	fill: var(--kind, var(--series-input));
+}
+
+.hit {
+	fill: transparent;
+	outline: none;
+}
+
+.hit:hover,
+.hit:focus-visible {
+	fill: var(--semantic-color-background-fill-ghost-neutral-hover);
+}
+
+.tooltip {
+	position: absolute;
+	z-index: 1;
+	display: grid;
+	gap: 3px;
+	min-inline-size: 150px;
+	padding: 8px 10px;
+	border: 1px solid var(--semantic-color-border-secondary);
+	border-radius: 8px;
+	background: var(--semantic-color-background-surface);
+	box-shadow: 0 4px 16px rgb(0 0 0 / 14%);
+	color: var(--semantic-color-text-primary);
+	pointer-events: none;
+}
+
+.tooltip > span {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 14px;
+}
+
+.tooltip i {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	color: var(--semantic-color-text-secondary);
+	font-style: normal;
+}
+
+.bars {
+	display: grid;
+	gap: 10px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.barLabel {
+	display: flex;
+	justify-content: space-between;
+	gap: 12px;
+	margin-block-end: 4px;
+}
+
+.barLabel > span:first-child {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.barTrack {
+	block-size: 12px;
+}
+
+.bar {
+	block-size: 100%;
+	min-inline-size: 2px;
+	border-radius: 0 4px 4px 0;
+	background: var(--series-input);
+}
+
+.empty {
+	padding: 48px 0;
+	color: var(--semantic-color-text-secondary);
+	text-align: center;
+}
+
+@media (width < 48rem) {
+	.app {
+		padding: 16px 16px 40px;
+	}
+}

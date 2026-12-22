@@ -1,0 +1,41 @@
+.chat {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	min-inline-size: 0;
+}
+
+.messages {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	overflow-y: auto;
+	block-size: min(460px, 55vh);
+	padding: 4px 2px;
+	font: var(--semantic-typography-ui-secondary);
+}
+
+.message {
+	max-inline-size: 78ch;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	-webkit-user-select: text;
+	user-select: text;
+}
+
+.message[data-from="you"] {
+	align-self: end;
+	padding: 8px 12px;
+	border-radius: 10px;
+	background: var(--semantic-color-background-fill-secondary);
+}
+
+.message[data-from="tool"] {
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-tertiary);
+}
+
+.message[data-live]::after {
+	content: "▍";
+	color: var(--semantic-color-text-secondary);
+}

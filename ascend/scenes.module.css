@@ -1,0 +1,137 @@
+/* Each scene behind the page, faded where the lists begin. Colours only through `light-dark()`, so a theme change needs
+ * no drawing. */
+.scene {
+	position: absolute;
+	inset: 0;
+	z-index: -1;
+	overflow: hidden;
+	pointer-events: none;
+}
+
+.scene svg {
+	display: block;
+	inline-size: 100%;
+	block-size: 100%;
+}
+
+.scene[data-small] {
+	position: relative;
+	z-index: 0;
+	border-radius: 6px;
+	background: var(--semantic-color-background-canvas);
+}
+
+/* The lines step back behind the words and the composer. */
+.scene[data-scene="contours"]:not([data-small]) {
+	mask-image: radial-gradient(46% 42% at 50% 24%, rgb(0 0 0 / 22%) 55%, #000);
+}
+
+.scene[data-scene="contours"] path {
+	fill: none;
+	stroke: light-dark(rgb(29 106 87 / 15%), rgb(134 212 189 / 11%));
+	stroke-linecap: round;
+	stroke-width: 1.1;
+}
+
+.scene[data-scene="contours"] path[data-main] {
+	stroke: light-dark(rgb(29 106 87 / 30%), rgb(134 212 189 / 22%));
+	stroke-width: 1.6;
+}
+
+.scene[data-scene="contours"][data-small] path {
+	stroke-width: 7;
+}
+
+.scene[data-scene="aurora"] {
+	background:
+		radial-gradient(58% 46% at 14% 8%, light-dark(rgb(156 130 255 / 34%), rgb(112 84 232 / 32%)), transparent 72%),
+		radial-gradient(52% 44% at 84% 4%, light-dark(rgb(94 214 196 / 34%), rgb(28 158 148 / 26%)), transparent 72%),
+		radial-gradient(48% 42% at 52% 24%, light-dark(rgb(255 172 200 / 26%), rgb(176 66 134 / 20%)), transparent 74%),
+		radial-gradient(64% 40% at 70% 96%, light-dark(rgb(150 184 255 / 24%), rgb(50 82 190 / 20%)), transparent 74%);
+}
+
+.scene[data-scene="paper"] {
+	background-image:
+		linear-gradient(light-dark(rgb(122 82 48 / 13%), rgb(232 180 138 / 9%)) 1px, transparent 1px),
+		linear-gradient(90deg, light-dark(rgb(122 82 48 / 13%), rgb(232 180 138 / 9%)) 1px, transparent 1px),
+		linear-gradient(light-dark(rgb(122 82 48 / 6%), rgb(232 180 138 / 4%)) 1px, transparent 1px),
+		linear-gradient(90deg, light-dark(rgb(122 82 48 / 6%), rgb(232 180 138 / 4%)) 1px, transparent 1px);
+	background-position: 50% -1px;
+	background-size:
+		120px 120px,
+		120px 120px,
+		24px 24px,
+		24px 24px;
+	mask-image: radial-gradient(90% 80% at 50% 20%, #000 40%, transparent);
+}
+
+.scene[data-scene="paper"][data-small] {
+	background-size:
+		20px 20px,
+		20px 20px,
+		5px 5px,
+		5px 5px;
+}
+
+.scene[data-scene="coast"] {
+	background: linear-gradient(light-dark(#dff1f8, #08161f), light-dark(#fdf4e9, #10262f) 62%);
+}
+
+.scene[data-scene="coast"] [data-part="glow"] {
+	stop-color: light-dark(#ffe0bd, #3b5a5f);
+	stop-opacity: 0.75;
+}
+
+.scene[data-scene="coast"] [data-part="clear"] {
+	stop-color: light-dark(#ffe0bd, #3b5a5f);
+	stop-opacity: 0;
+}
+
+.scene[data-scene="coast"] [data-part="sun"] {
+	fill: light-dark(#ffd2a1, #d9e9e6);
+	opacity: 0.75;
+}
+
+.scene[data-scene="coast"] [data-part="sea"] {
+	fill: light-dark(#c4e3ec, #0c2430);
+}
+
+.scene[data-scene="coast"] [data-part="swell"] {
+	fill: light-dark(#9fd0df, #123644);
+}
+
+.scene[data-scene="dusk"] {
+	background: linear-gradient(
+		light-dark(#e6e7fb, #0b0d1f),
+		light-dark(#f3e6f3, #1a1a3a) 55%,
+		light-dark(#fde8dc, #3a2747)
+	);
+}
+
+.scene[data-scene="dusk"] [data-part="star"] {
+	fill: light-dark(#7d7fc4, #dfe4ff);
+}
+
+.scene[data-scene="dusk"] [data-part="far"] {
+	fill: light-dark(#d5cfec, #1c1a38);
+}
+
+.scene[data-scene="dusk"] [data-part="near"] {
+	fill: light-dark(#bdb6e0, #131229);
+}
+
+.scene[data-scene="mountains"]:not([data-small]) {
+	inset-block-end: auto;
+	block-size: clamp(240px, 42vh, 400px);
+	background: var(--ascend-scene, none) 50% 100% / 100% 100% no-repeat;
+	mask-image: linear-gradient(#000 62%, transparent);
+}
+
+.scene[data-scene="mountains"][data-small] {
+	background: linear-gradient(
+		168deg,
+		transparent 38%,
+		var(--ascend-peak-3, #91b9fa) 39% 58%,
+		var(--ascend-peak-5, #255cde) 59%
+	);
+}

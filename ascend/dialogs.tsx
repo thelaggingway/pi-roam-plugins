@@ -1,0 +1,194 @@
+// The questions a session's menu asks: a new name, another machine or folder, a group, and whether it really goes.
+
+import { Button, Input } from "@earendil-works/elanor-react";
+import type { SessionId } from "@earendil-works/pi-roam/v1";
+import { ConfirmSheet, ErrorLine, SheetFrame, useAction, useWorkspace } from "@earendil-works/pi-roam/v1/web";
+import { SessionLocation } from "@earendil-works/pi-roam/v1/web/sessions";
+import { useState } from "react";
+import type { Session } from "../shared/sessions/sessions.ts";
+import styles from "./ascend.module.css";
+import { COLORS, type SessionGroup } from "./contract.ts";
+import { HOME, shownSession } from "./route.ts";
+import type { Shell } from "./shell.tsx";
+
+/** `group`: `id` one to change, else a new one, for `session` if one was meant. */
+export type Asked =
+	| { readonly kind: "rename" | "move" | "delete"; readonly session: SessionId }
+	| { readonly kind: "group"; readonly id?: string; readonly session?: SessionId };
+
+export function Dialogs({
+	shell,
+	asked,
+	onClose,
+}: {
+	readonly shell: Shell;
+	readonly asked: Asked | undefined;
+	readonly onClose: () => void;
+}) {
+	if (asked === undefined) return null;
+	if (asked.kind === "group") {
+		const group = shell.triage.groups.find(({ id }) => id === asked.id);
+		return <GroupSheet group={group} onClose={onClose} session={asked.session} shell={shell} />;
+	}
+	const session = shell.sessions.rows.find(({ id }) => id === asked.session);
+	if (session === undefined) return null;
+	switch (asked.kind) {
+		case "rename":
+			return <RenameSheet onClose={onClose} session={session} />;
+		case "move":
+			return (
+				<SheetFrame onClose={onClose} title="Machine and folder">
+					<div className={styles.sheet}>
+						<p className={styles.sheetWords}>
+							<b>{session.name}</b> works in:
+						</p>
+						<SessionLocation session={session.id} />
+						<p className={styles.quietLine}>A change counts from its agent's next step.</p>
+					</div>
+				</SheetFrame>
+			);
+		case "delete":
+			return <DeleteSheet onClose={onClose} session={session} shell={shell} />;
+	}
+}
+
+const NO_READ = [] as const;
+
+function RenameSheet({ session, onClose }: { readonly session: Session; readonly onClose: () => void }) {
+	const own = useWorkspace(session.id, NO_READ);
+	const rename = own.kind === "ready" ? own.held.can.rename : undefined;
+	const action = useAction();
+	const [name, setName] = useState(session.name);
+	const save = async () => {
+		if (rename === undefined) return;
+		const result = await action.run((ctx) => rename.setName({ name: name.trim() }, ctx));
+		if (result.kind === "done") onClose();
+	};
+	return (
+		<SheetFrame onClose={onClose} title="Rename session">
+			<form
+				className={styles.sheet}
+				onSubmit={(event) => {
+					event.preventDefault();
+					void save();
+				}}
+			>
+				<Input
+					aria-label="The session's name"
+					autoFocus
+					onChange={(event) => setName(event.currentTarget.value)}
+					value={name}
+				/>
+				<Button
+					disabled={rename === undefined || name.trim() === "" || name.trim() === session.name}
+					pending={action.pending}
+					type="submit"
+				>
+					Rename
+				</Button>
+				<ErrorLine text={action.error} />
+			</form>
+		</SheetFrame>
+	);
+}
+
+function DeleteSheet({
+	session,
+	shell,
+	onClose,
+}: {
+	readonly session: Session;
+	readonly shell: Shell;
+	readonly onClose: () => void;
+}) {
+	const above = useWorkspace(session.project, NO_READ);
+	const move = above.kind === "ready" ? above.held.can.move : undefined;
+	if (move === undefined) return null;
+	return (
+		<ConfirmSheet
+			act="Delete"
+			data={{ "data-ascend-delete": session.id }}
+			onClose={onClose}
+			onConfirm={async (ctx) => {
+				await move.removeWorkspace({ workspace: session.id }, ctx);
+				if (shownSession(shell.spot) === session.id) shell.go(HOME);
+			}}
+			text="Its conversations go for good. Files it changed stay. To only put it away, archive it."
+			title={`Delete “${session.name}”?`}
+		/>
+	);
+}
+
+function GroupSheet({
+	shell: { triage, filter, setFilter },
+	group,
+	session,
+	onClose,
+}: {
+	readonly shell: Shell;
+	readonly group: SessionGroup | undefined;
+	readonly session: SessionId | undefined;
+	readonly onClose: () => void;
+}) {
+	const [name, setName] = useState(group?.name ?? "");
+	const [color, setColor] = useState<SessionGroup["color"]>(group?.color ?? COLORS[4]);
+	const save = async () => {
+		const id = await triage.saveGroup({ name: name.trim(), color, ...(group === undefined ? {} : { id: group.id }) });
+		if (id === undefined) return;
+		if (session !== undefined) triage.set({ session, group: id });
+		onClose();
+	};
+	return (
+		<SheetFrame onClose={onClose} title={group === undefined ? "New group" : "Edit group"}>
+			<form
+				className={styles.sheet}
+				data-ascend-group=""
+				onSubmit={(event) => {
+					event.preventDefault();
+					void save();
+				}}
+			>
+				<Input
+					aria-label="Group name"
+					autoFocus
+					onChange={(event) => setName(event.currentTarget.value)}
+					placeholder="Name"
+					value={name}
+				/>
+				<div className={styles.colors}>
+					{COLORS.map((one) => (
+						<button
+							aria-label={one}
+							aria-pressed={one === color}
+							key={one}
+							onClick={() => setColor(one)}
+							type="button"
+						>
+							<i className={styles.groupDot} data-color={one} />
+						</button>
+					))}
+				</div>
+				<div className={styles.sheetFoot}>
+					<Button disabled={name.trim() === ""} type="submit">
+						{group === undefined ? "Create" : "Save"}
+					</Button>
+					{group === undefined ? null : (
+						<Button
+							hierarchy="tertiary"
+							onClick={() => {
+								triage.dropGroup(group.id);
+								if (filter.group === group.id) setFilter({ ...filter, group: "" });
+								onClose();
+							}}
+							semantic="negative"
+							type="button"
+						>
+							Delete group
+						</Button>
+					)}
+				</div>
+				<ErrorLine text={triage.error} />
+			</form>
+		</SheetFrame>
+	);
+}

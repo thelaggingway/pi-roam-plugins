@@ -1,0 +1,1195 @@
+// Runtime supervisor for live ACP subprocesses, streaming chunk batching, idle shutdown,
+// crash mid-turn recovery, reconnect via `session/resume`, concurrent permission/elicitation
+// maps, secret-redacted diagnostics, and ephemeral in-memory headless login challenges.
+
+import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
+import { existsSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { uuidv7 } from "@earendil-works/pi-roam/v1";
+import {
+	AcpClient,
+	type AcpElicitationAnswer,
+	type AcpNormalizedUpdate,
+	type AcpPermissionAnswer,
+	AcpRpcError,
+	findThoughtLevel,
+} from "./acp/client.ts";
+import {
+	buildAcpSpawnSpec,
+	buildLoginSpec,
+	ensureIsolatedProfileDir,
+	isAntigravityAgentInfo,
+	isAntigravityBinary,
+	parseLoginOutputLine,
+} from "./acp/harness.ts";
+import { redactSecrets } from "./acp/redact.ts";
+import { type AcpTransport, LocalSpawnTransport } from "./acp/transport.ts";
+import type {
+	AcpAuthSummary,
+	AcpHarness,
+	AcpLoginChallenge,
+	AcpPendingElicitation,
+	AcpPendingPermission,
+	AcpProviderInfo,
+	AcpSessionState,
+	AcpToolCallItem,
+	AcpTranscriptItem,
+} from "./contract.ts";
+
+const DEFAULT_IDLE_MS = 10 * 60 * 1000;
+const CHUNK_BATCH_MS = 40;
+const LOGIN_KILL_GRACE_MS = 1000;
+
+export type ProviderRuntimeConfig = {
+	readonly thing: string;
+	readonly harness: AcpHarness;
+	readonly binaryPath: string;
+	readonly profileDir: string;
+	readonly info: AcpProviderInfo;
+	readonly apiKey?: string | undefined;
+};
+
+export type DetectedAgentCallback = (
+	providerThing: string,
+	detected: { readonly isAntigravity: boolean; readonly detectedAgentName: string; readonly detectedVersion: string },
+) => Promise<void>;
+
+export type AssertAuthorizedCallback = (
+	detectedAntigravity: boolean,
+	agentInfo: { readonly name: string; readonly version: string },
+) => Promise<void>;
+
+export type SupervisorCallbacks = {
+	readonly saveSession: (thing: string, state: AcpSessionState) => Promise<void>;
+	readonly saveProviderAuth?: (thing: string, auth: AcpAuthSummary) => Promise<void>;
+	readonly saveProviderDetected?: DetectedAgentCallback;
+};
+
+export type TransportFactory = (spec: {
+	readonly command: string;
+	readonly args: readonly string[];
+	readonly cwd: string;
+	readonly env: Record<string, string>;
+}) => AcpTransport;
+
+type PendingResolver<T> = {
+	readonly requestId: string;
+	readonly resolve: (value: T) => void;
+};
+
+type ActiveSession = {
+	readonly thing: string;
+	readonly client: AcpClient;
+	acpSessionId: string;
+	state: AcpSessionState;
+	activeTurnId: string | null;
+	running: boolean;
+	readonly pendingPermissions: Map<string, PendingResolver<AcpPermissionAnswer>>;
+	readonly pendingPermissionQueue: AcpPendingPermission[];
+	readonly pendingElicitations: Map<string, PendingResolver<AcpElicitationAnswer>>;
+	readonly pendingElicitationQueue: AcpPendingElicitation[];
+	flushTimer: ReturnType<typeof setTimeout> | null;
+	idleTimer: ReturnType<typeof setTimeout> | null;
+	saveChain: Promise<void>;
+};
+
+type ActiveLogin = {
+	readonly child: ChildProcessWithoutNullStreams;
+	challenge: AcpLoginChallenge;
+	closed: boolean;
+};
+
+/** Strips sensitive `loginUrl` and `userCode` before persisting viewer-readable `AcpAuthSummary`. */
+function toSafeAuthSummary(challenge: AcpLoginChallenge, hasApiKey: boolean): AcpAuthSummary {
+	return {
+		status: challenge.status,
+		method: challenge.method,
+		detail: redactSecrets(challenge.detail),
+		hasApiKey,
+		updatedAt: challenge.updatedAt,
+	};
+}
+
+/**
+ * Supervises ACP session subprocesses and provider probe/login lifecycles.
+ * Pure Node/ACP runtime with injected persistence callbacks so it is directly unit-testable.
+ */
+export class AcpSupervisor {
+	readonly #callbacks: SupervisorCallbacks;
+	readonly #idleMs: number;
+	readonly #rpcTimeoutMs: number;
+	readonly #transportFactory: TransportFactory;
+	readonly #sessions = new Map<string, ActiveSession>();
+	readonly #logins = new Map<string, ActiveLogin>();
+
+	constructor(
+		callbacks: SupervisorCallbacks,
+		options?: {
+			readonly idleMs?: number;
+			readonly rpcTimeoutMs?: number;
+			readonly transportFactory?: TransportFactory;
+		},
+	) {
+		this.#callbacks = callbacks;
+		const envIdle = Number(process.env.YASH_ACP_IDLE_MS);
+		this.#idleMs = options?.idleMs ?? (Number.isFinite(envIdle) && envIdle > 0 ? envIdle : DEFAULT_IDLE_MS);
+		this.#rpcTimeoutMs = options?.rpcTimeoutMs ?? 20_000;
+		this.#transportFactory = options?.transportFactory ?? ((spec) => new LocalSpawnTransport(spec));
+	}
+
+	/** Returns true when a live subprocess is currently attached to `sessionThing`. */
+	hasActiveProcess(sessionThing: string): boolean {
+		const active = this.#sessions.get(sessionThing);
+		return active !== undefined && !active.client.closed;
+	}
+
+	/**
+	 * Probes an ACP provider binary: runs ACP v1 `initialize`, detects Antigravity identity,
+	 * enforces authorization BEFORE calling `session/new`, and discovers models/modes/configOptions.
+	 */
+	async probeProvider(
+		provider: ProviderRuntimeConfig,
+		assertAuthorized?: AssertAuthorizedCallback,
+	): Promise<AcpProviderInfo> {
+		const profileDir = ensureIsolatedProfileDir(provider.profileDir);
+		const spec = buildAcpSpawnSpec({
+			harness: provider.harness,
+			binaryPath: provider.binaryPath,
+			profileDir,
+			apiKey: provider.apiKey,
+		});
+		const transport = this.#transportFactory({
+			...spec,
+			cwd: profileDir,
+		});
+		const client = new AcpClient(transport, {}, { rpcTimeoutMs: this.#rpcTimeoutMs });
+
+		const now = Date.now();
+		try {
+			const init = await client.initialize({ name: "yash.acp", version: "0.1.0" });
+			const isAntigravity =
+				provider.harness === "antigravity" ||
+				provider.info.isAntigravity ||
+				isAntigravityBinary(provider.binaryPath) ||
+				isAntigravityAgentInfo(init.agentInfo);
+
+			if (isAntigravity && !provider.info.isAntigravity) {
+				await this.#callbacks.saveProviderDetected?.(provider.thing, {
+					isAntigravity: true,
+					detectedAgentName: init.agentInfo.title ?? init.agentInfo.name,
+					detectedVersion: init.agentInfo.version,
+				});
+			}
+
+			// Enforce caller authorization immediately after initialize and BEFORE session/new!
+			await assertAuthorized?.(isAntigravity, init.agentInfo);
+
+			let models = provider.info.models;
+			let modes = provider.info.modes;
+			let configOptions = provider.info.configOptions;
+			let authStatus: AcpAuthSummary["status"] = provider.info.auth.status;
+			let authDetail = provider.info.auth.detail;
+			const authMethod = provider.info.auth.method || init.authMethods[0]?.id || "";
+
+			try {
+				const opened = await client.newSession(profileDir);
+				models = opened.models;
+				modes = opened.modes;
+				configOptions = opened.configOptions;
+				authStatus = "authenticated";
+				authDetail = `Ready (${init.agentInfo.title ?? init.agentInfo.name} ${init.agentInfo.version}, ACP v${init.protocolVersion})`;
+			} catch (err) {
+				const msg = redactSecrets(err instanceof Error ? err.message : String(err));
+				if (/auth|login|sign.?in|unauthenticated|api.?key|credential|401|403/i.test(msg)) {
+					authStatus = "unauthenticated";
+					authDetail = msg;
+				} else {
+					authStatus = provider.apiKey ? "authenticated" : "unauthenticated";
+					authDetail = msg;
+				}
+			}
+
+			return {
+				...provider.info,
+				detectedAgentName: init.agentInfo.title ?? init.agentInfo.name,
+				detectedVersion: init.agentInfo.version,
+				isAntigravity,
+				capabilities: init.capabilities,
+				models,
+				modes,
+				configOptions,
+				auth: {
+					...provider.info.auth,
+					status: authStatus,
+					method: authMethod,
+					detail: redactSecrets(authDetail),
+					hasApiKey: Boolean(provider.apiKey || provider.info.auth.hasApiKey),
+					updatedAt: now,
+				},
+				updatedAt: now,
+			};
+		} finally {
+			await client.close();
+		}
+	}
+
+	/**
+	 * Returns the active ephemeral login challenge from server memory (never read from SQLite).
+	 */
+	getLoginChallenge(providerThing: string, fallbackAuth: AcpAuthSummary): AcpLoginChallenge {
+		const active = this.#logins.get(providerThing);
+		if (active) {
+			return active.challenge;
+		}
+		return {
+			status: fallbackAuth.status,
+			method: fallbackAuth.method,
+			detail: fallbackAuth.detail,
+			loginUrl: "",
+			userCode: "",
+			updatedAt: fallbackAuth.updatedAt,
+		};
+	}
+
+	/**
+	 * Starts a headless login helper (`agy acp --login` or `vibe-acp --setup`), keeping the live
+	 * auth URL / device code strictly in ephemeral server memory (never written to SQLite).
+	 */
+	async startLogin(provider: ProviderRuntimeConfig, methodOverride?: string): Promise<AcpLoginChallenge> {
+		await this.stopLogin(provider.thing);
+		const profileDir = ensureIsolatedProfileDir(provider.profileDir);
+		const loginSpec = buildLoginSpec({
+			harness: provider.harness,
+			binaryPath: provider.binaryPath,
+			profileDir,
+		});
+		const now = Date.now();
+		if (!loginSpec) {
+			return {
+				status: "error",
+				method: provider.info.auth.method,
+				detail:
+					"Custom ACP providers do not have a built-in headless login flow; configure an API key or authenticate the binary directly.",
+				loginUrl: "",
+				userCode: "",
+				updatedAt: now,
+			};
+		}
+
+		const child = spawn(loginSpec.command, [...loginSpec.args], {
+			cwd: profileDir,
+			env: loginSpec.env,
+			detached: true,
+			shell: false,
+			stdio: ["pipe", "pipe", "pipe"],
+		});
+
+		const active: ActiveLogin = {
+			child,
+			closed: false,
+			challenge: {
+				status: "in_progress",
+				method: methodOverride || (provider.harness === "antigravity" ? "oauth-personal" : "browser-auth"),
+				detail: "Waiting for authentication link from CLI...",
+				loginUrl: "",
+				userCode: "",
+				updatedAt: now,
+			},
+		};
+		this.#logins.set(provider.thing, active);
+
+		let resolvedInitial = false;
+		const waitForUrl = new Promise<AcpLoginChallenge>((resolve) => {
+			const finishInitial = () => {
+				if (resolvedInitial) return;
+				resolvedInitial = true;
+				clearTimeout(timer);
+				resolve(active.challenge);
+			};
+
+			const handleChunk = (chunk: Buffer) => {
+				const lines = chunk.toString("utf8").split(/\r?\n/);
+				for (const line of lines) {
+					if (!line.trim()) continue;
+					const parsed = parseLoginOutputLine(line, loginSpec.urlPrefix);
+					if (parsed.loginUrl || parsed.userCode) {
+						active.challenge = {
+							...active.challenge,
+							status: "in_progress",
+							loginUrl: parsed.loginUrl ?? active.challenge.loginUrl,
+							userCode: parsed.userCode ?? active.challenge.userCode,
+							detail: parsed.loginUrl
+								? "Sign-in challenge active (available to provider owner)."
+								: active.challenge.detail,
+							updatedAt: Date.now(),
+						};
+						// Persist ONLY non-sensitive status to SQLite (zero loginUrl/userCode!).
+						void this.#callbacks.saveProviderAuth?.(
+							provider.thing,
+							toSafeAuthSummary(active.challenge, provider.info.auth.hasApiKey),
+						);
+						if (active.challenge.loginUrl) finishInitial();
+					}
+				}
+			};
+
+			child.stdout.on("data", handleChunk);
+			child.stderr.on("data", handleChunk);
+			child.on("error", (err) => {
+				active.closed = true;
+				active.challenge = {
+					...active.challenge,
+					status: "error",
+					detail: redactSecrets(`Failed to launch login CLI: ${err.message}`),
+					loginUrl: "",
+					userCode: "",
+					updatedAt: Date.now(),
+				};
+				this.#logins.delete(provider.thing);
+				void this.#callbacks.saveProviderAuth?.(
+					provider.thing,
+					toSafeAuthSummary(active.challenge, provider.info.auth.hasApiKey),
+				);
+				finishInitial();
+			});
+			child.on("close", (code) => {
+				active.closed = true;
+				this.#logins.delete(provider.thing);
+				active.challenge = {
+					...active.challenge,
+					status: code === 0 ? "authenticated" : "error",
+					detail: code === 0 ? "Signed in successfully." : `Login process exited with code ${String(code)}.`,
+					loginUrl: "",
+					userCode: "",
+					updatedAt: Date.now(),
+				};
+				void this.#callbacks.saveProviderAuth?.(
+					provider.thing,
+					toSafeAuthSummary(active.challenge, provider.info.auth.hasApiKey),
+				);
+				finishInitial();
+			});
+
+			const timer = setTimeout(finishInitial, 4000);
+			timer.unref();
+		});
+
+		return await waitForUrl;
+	}
+
+	/** Submits a pasted authorization code to a running headless login process. */
+	async completeLogin(providerThing: string, code: string, hasApiKey = false): Promise<AcpAuthSummary> {
+		const active = this.#logins.get(providerThing);
+		if (!active || active.closed) {
+			throw new Error("No active login process for this provider. Click Start Login first.");
+		}
+		const trimmed = code.trim();
+		const done = new Promise<AcpAuthSummary>((resolve) => {
+			const timer = setTimeout(() => {
+				resolve(
+					toSafeAuthSummary(
+						{
+							...active.challenge,
+							detail: "Submitted code; waiting for CLI confirmation...",
+							updatedAt: Date.now(),
+						},
+						hasApiKey,
+					),
+				);
+			}, 10_000);
+			timer.unref();
+			active.child.once("close", (exitCode) => {
+				clearTimeout(timer);
+				const next: AcpLoginChallenge = {
+					...active.challenge,
+					status: exitCode === 0 ? "authenticated" : "error",
+					detail: exitCode === 0 ? "Signed in successfully." : `Login failed (exit ${String(exitCode)}).`,
+					loginUrl: "",
+					userCode: "",
+					updatedAt: Date.now(),
+				};
+				active.challenge = next;
+				resolve(toSafeAuthSummary(next, hasApiKey));
+			});
+		});
+
+		active.child.stdin.write(`${trimmed}\n`, "utf8");
+		return await done;
+	}
+
+	/** Terminates any active login process group with SIGTERM -> grace wait -> SIGKILL escalation. */
+	async stopLogin(providerThing: string): Promise<void> {
+		const active = this.#logins.get(providerThing);
+		if (!active) return;
+		this.#logins.delete(providerThing);
+		if (active.closed) return;
+
+		const pid = active.child.pid;
+		const signalGroup = (sig: NodeJS.Signals) => {
+			if (pid !== undefined && pid > 0) {
+				try {
+					process.kill(-pid, sig);
+					return;
+				} catch {
+					// Fallback to direct child kill.
+				}
+			}
+			try {
+				active.child.kill(sig);
+			} catch {
+				// Already exited.
+			}
+		};
+
+		await new Promise<void>((resolve) => {
+			let settled = false;
+			const finish = () => {
+				if (settled) return;
+				settled = true;
+				clearTimeout(killTimer);
+				resolve();
+			};
+			active.child.once("close", finish);
+			try {
+				if (!active.child.stdin.destroyed) active.child.stdin.end();
+			} catch {
+				// Ignore stdin close errors.
+			}
+			signalGroup("SIGTERM");
+			const killTimer = setTimeout(() => {
+				if (!active.closed) {
+					signalGroup("SIGKILL");
+				}
+				setTimeout(finish, 200).unref();
+			}, LOGIN_KILL_GRACE_MS);
+			killTimer.unref();
+		});
+	}
+
+	/** Ensures a live connected ACP session exists, reconnecting via `session/resume` if needed. */
+	async ensureSession(
+		sessionThing: string,
+		provider: ProviderRuntimeConfig,
+		initialState: AcpSessionState,
+		assertAuthorized?: AssertAuthorizedCallback,
+	): Promise<AcpSessionState> {
+		const existing = this.#sessions.get(sessionThing);
+		if (existing && !existing.client.closed) {
+			this.#armIdleTimer(existing);
+			return existing.state;
+		}
+		const active = await this.#spawnAndAttach(sessionThing, provider, initialState, assertAuthorized);
+		return active.state;
+	}
+
+	/** Sends a prompt turn to the ACP agent, streaming chunks and awaiting completion. */
+	async prompt(
+		sessionThing: string,
+		provider: ProviderRuntimeConfig,
+		currentState: AcpSessionState,
+		text: string,
+		assertAuthorized?: AssertAuthorizedCallback,
+	): Promise<AcpSessionState> {
+		let active = this.#sessions.get(sessionThing);
+		if (!active || active.client.closed) {
+			active = await this.#spawnAndAttach(sessionThing, provider, currentState, assertAuthorized);
+		}
+		if (active.running) {
+			throw new Error("ACP session is already running a turn");
+		}
+		this.#clearIdleTimer(active);
+		active.running = true;
+
+		const now = Date.now();
+		const userMsg: AcpTranscriptItem = {
+			id: uuidv7(),
+			role: "user",
+			text,
+			thought: "",
+			tools: [],
+			status: "done",
+			error: "",
+			createdAt: now,
+			updatedAt: now,
+		};
+		const assistantId = uuidv7();
+		const assistantMsg: AcpTranscriptItem = {
+			id: assistantId,
+			role: "assistant",
+			text: "",
+			thought: "",
+			tools: [],
+			status: "streaming",
+			error: "",
+			createdAt: now,
+			updatedAt: now,
+		};
+
+		active.activeTurnId = assistantId;
+		active.state = {
+			...active.state,
+			status: "running",
+			retryMessage: "",
+			error: "",
+			pendingPermission: null,
+			pendingElicitation: null,
+			transcript: [...active.state.transcript, userMsg, assistantMsg],
+			updatedAt: now,
+		};
+		await this.#flushNow(active);
+
+		const startedAt = Date.now();
+		try {
+			const res = await active.client.prompt(active.acpSessionId, text);
+			const finishedAt = Date.now();
+			const elapsedMs = finishedAt - startedAt;
+			const finalStatus: AcpTranscriptItem["status"] = res.stopReason === "cancelled" ? "cancelled" : "done";
+
+			active.state = this.#updateTurn(active.state, assistantId, (turn) => ({
+				...turn,
+				status: finalStatus,
+				updatedAt: finishedAt,
+			}));
+			const mergedUsage = {
+				...active.state.usage,
+				...(res.usage ?? {}),
+				durationMs: res.usage?.durationMs ?? (active.state.usage.durationMs || elapsedMs),
+			};
+			active.state = {
+				...active.state,
+				status: "idle",
+				retryMessage: "",
+				pendingPermission: null,
+				pendingElicitation: null,
+				usage: mergedUsage,
+				updatedAt: finishedAt,
+			};
+			await this.#flushNow(active);
+			return active.state;
+		} catch (err) {
+			const failedAt = Date.now();
+			const rawMessage = err instanceof AcpRpcError ? err.message : err instanceof Error ? err.message : String(err);
+			const message = redactSecrets(rawMessage);
+
+			active.state = this.#updateTurn(active.state, assistantId, (turn) => ({
+				...turn,
+				status: "error",
+				error: message,
+				updatedAt: failedAt,
+			}));
+			active.state = {
+				...active.state,
+				status: "error",
+				retryMessage: "",
+				error: message,
+				pendingPermission: null,
+				pendingElicitation: null,
+				updatedAt: failedAt,
+			};
+			await this.#flushNow(active);
+			return active.state;
+		} finally {
+			active.running = false;
+			active.activeTurnId = null;
+			this.#cancelAllPending(active);
+			if (!active.client.closed) {
+				this.#armIdleTimer(active);
+			}
+		}
+	}
+
+	/** Cancels an active turn and resolves ALL pending permission/elicitation requests as cancelled. */
+	async cancel(sessionThing: string, fallbackState: AcpSessionState): Promise<AcpSessionState> {
+		const active = this.#sessions.get(sessionThing);
+		if (!active) {
+			const cleared: AcpSessionState = {
+				...fallbackState,
+				status: "idle",
+				retryMessage: "",
+				pendingPermission: null,
+				pendingElicitation: null,
+				updatedAt: Date.now(),
+			};
+			await this.#callbacks.saveSession(sessionThing, cleared);
+			return cleared;
+		}
+
+		this.#cancelAllPending(active);
+		active.client.cancel(active.acpSessionId);
+
+		const now = Date.now();
+		if (active.activeTurnId) {
+			active.state = this.#updateTurn(active.state, active.activeTurnId, (turn) => ({
+				...turn,
+				status: "cancelled",
+				updatedAt: now,
+			}));
+		}
+		active.state = {
+			...active.state,
+			status: "idle",
+			retryMessage: "",
+			pendingPermission: null,
+			pendingElicitation: null,
+			updatedAt: now,
+		};
+		await this.#flushNow(active);
+		return active.state;
+	}
+
+	/** Answers a live `session/request_permission` prompt by requestId (supports concurrent requests). */
+	async respondPermission(
+		sessionThing: string,
+		requestId: string,
+		answer: AcpPermissionAnswer,
+	): Promise<AcpSessionState> {
+		const active = this.#sessions.get(sessionThing);
+		const resolver = active?.pendingPermissions.get(requestId);
+		if (!active || !resolver) {
+			throw new Error(`No pending permission request with id "${requestId}"`);
+		}
+		active.pendingPermissions.delete(requestId);
+		const idx = active.pendingPermissionQueue.findIndex((item) => item.requestId === requestId);
+		if (idx >= 0) active.pendingPermissionQueue.splice(idx, 1);
+
+		const nextPerm = active.pendingPermissionQueue[0] ?? null;
+		const nextElicit = active.pendingElicitationQueue[0] ?? null;
+		const nextStatus: AcpSessionState["status"] = nextPerm
+			? "waiting_permission"
+			: nextElicit
+				? "waiting_elicitation"
+				: active.running
+					? "running"
+					: "idle";
+
+		active.state = {
+			...active.state,
+			status: nextStatus,
+			pendingPermission: nextPerm,
+			pendingElicitation: nextElicit,
+			updatedAt: Date.now(),
+		};
+		await this.#flushNow(active);
+		resolver.resolve(answer);
+		return active.state;
+	}
+
+	/** Answers a live `elicitation/create` prompt by requestId (supports concurrent requests). */
+	async respondElicitation(
+		sessionThing: string,
+		requestId: string,
+		answer: AcpElicitationAnswer,
+	): Promise<AcpSessionState> {
+		const active = this.#sessions.get(sessionThing);
+		const resolver = active?.pendingElicitations.get(requestId);
+		if (!active || !resolver) {
+			throw new Error(`No pending elicitation request with id "${requestId}"`);
+		}
+		active.pendingElicitations.delete(requestId);
+		const idx = active.pendingElicitationQueue.findIndex((item) => item.requestId === requestId);
+		if (idx >= 0) active.pendingElicitationQueue.splice(idx, 1);
+
+		const nextPerm = active.pendingPermissionQueue[0] ?? null;
+		const nextElicit = active.pendingElicitationQueue[0] ?? null;
+		const nextStatus: AcpSessionState["status"] = nextElicit
+			? "waiting_elicitation"
+			: nextPerm
+				? "waiting_permission"
+				: active.running
+					? "running"
+					: "idle";
+
+		active.state = {
+			...active.state,
+			status: nextStatus,
+			pendingPermission: nextPerm,
+			pendingElicitation: nextElicit,
+			updatedAt: Date.now(),
+		};
+		await this.#flushNow(active);
+		resolver.resolve(answer);
+		return active.state;
+	}
+
+	/** Switches model on the session (connects first if idle). */
+	async setModel(
+		sessionThing: string,
+		provider: ProviderRuntimeConfig,
+		currentState: AcpSessionState,
+		model: string,
+		assertAuthorized?: AssertAuthorizedCallback,
+	): Promise<AcpSessionState> {
+		const active =
+			this.#sessions.get(sessionThing) && !this.#sessions.get(sessionThing)!.client.closed
+				? this.#sessions.get(sessionThing)!
+				: await this.#spawnAndAttach(sessionThing, provider, currentState, assertAuthorized);
+
+		const updatedOptions = await active.client.setModel(active.acpSessionId, model);
+		active.state = {
+			...active.state,
+			model,
+			...(updatedOptions ? { configOptions: updatedOptions } : {}),
+			updatedAt: Date.now(),
+		};
+		await this.#flushNow(active);
+		this.#armIdleTimer(active);
+		return active.state;
+	}
+
+	/** Switches mode on the session (connects first if idle). */
+	async setMode(
+		sessionThing: string,
+		provider: ProviderRuntimeConfig,
+		currentState: AcpSessionState,
+		mode: string,
+		assertAuthorized?: AssertAuthorizedCallback,
+	): Promise<AcpSessionState> {
+		const active =
+			this.#sessions.get(sessionThing) && !this.#sessions.get(sessionThing)!.client.closed
+				? this.#sessions.get(sessionThing)!
+				: await this.#spawnAndAttach(sessionThing, provider, currentState, assertAuthorized);
+
+		await active.client.setMode(active.acpSessionId, mode);
+		active.state = {
+			...active.state,
+			mode,
+			updatedAt: Date.now(),
+		};
+		await this.#flushNow(active);
+		this.#armIdleTimer(active);
+		return active.state;
+	}
+
+	/** Sets a session config option (`thought_level`, `thinking`, etc.). */
+	async setOption(
+		sessionThing: string,
+		provider: ProviderRuntimeConfig,
+		currentState: AcpSessionState,
+		configId: string,
+		value: string,
+		assertAuthorized?: AssertAuthorizedCallback,
+	): Promise<AcpSessionState> {
+		const active =
+			this.#sessions.get(sessionThing) && !this.#sessions.get(sessionThing)!.client.closed
+				? this.#sessions.get(sessionThing)!
+				: await this.#spawnAndAttach(sessionThing, provider, currentState, assertAuthorized);
+
+		const matchingOpt = active.state.configOptions.find(
+			(o) =>
+				o.id === configId ||
+				(configId === "thought_level" && (o.category === "thought_level" || o.id === "thinking")),
+		);
+		const wireId = matchingOpt?.id ?? configId;
+		const updatedOptions = await active.client.setConfigOption(active.acpSessionId, wireId, value);
+
+		const nextOptions =
+			updatedOptions ??
+			active.state.configOptions.map((opt) => (opt.id === wireId ? { ...opt, current: value } : opt));
+		const nextThoughtLevel =
+			configId === "thought_level" || configId === "thinking" || matchingOpt?.category === "thought_level"
+				? value
+				: (findThoughtLevel(nextOptions) ?? active.state.thoughtLevel);
+
+		active.state = {
+			...active.state,
+			configOptions: nextOptions,
+			thoughtLevel: nextThoughtLevel,
+			...(configId === "model" ? { model: value } : {}),
+			...(configId === "mode" ? { mode: value } : {}),
+			updatedAt: Date.now(),
+		};
+		await this.#flushNow(active);
+		this.#armIdleTimer(active);
+		return active.state;
+	}
+
+	/** Forks the ACP session when advertised by agentCapabilities. */
+	async fork(
+		sessionThing: string,
+		provider: ProviderRuntimeConfig,
+		currentState: AcpSessionState,
+		assertAuthorized?: AssertAuthorizedCallback,
+	): Promise<{ readonly acpSessionId: string }> {
+		const active =
+			this.#sessions.get(sessionThing) && !this.#sessions.get(sessionThing)!.client.closed
+				? this.#sessions.get(sessionThing)!
+				: await this.#spawnAndAttach(sessionThing, provider, currentState, assertAuthorized);
+		const forked = await active.client.forkSession(active.acpSessionId, active.state.folder);
+		this.#armIdleTimer(active);
+		return { acpSessionId: forked.sessionId };
+	}
+
+	/** Tears down a specific session's live subprocess. */
+	async closeSession(sessionThing: string): Promise<void> {
+		const active = this.#sessions.get(sessionThing);
+		if (!active) return;
+		this.#sessions.delete(sessionThing);
+		this.#clearIdleTimer(active);
+		if (active.flushTimer) {
+			clearTimeout(active.flushTimer);
+			active.flushTimer = null;
+		}
+		this.#cancelAllPending(active);
+		await active.client.close();
+	}
+
+	/** Shuts down all live session subprocesses and login helpers. */
+	async closeAll(): Promise<void> {
+		const sessionKeys = [...this.#sessions.keys()];
+		const loginKeys = [...this.#logins.keys()];
+		await Promise.all([...sessionKeys.map((k) => this.closeSession(k)), ...loginKeys.map((k) => this.stopLogin(k))]);
+	}
+
+	async #spawnAndAttach(
+		sessionThing: string,
+		provider: ProviderRuntimeConfig,
+		currentState: AcpSessionState,
+		assertAuthorized?: AssertAuthorizedCallback,
+	): Promise<ActiveSession> {
+		const profileDir = ensureIsolatedProfileDir(provider.profileDir);
+		const spec = buildAcpSpawnSpec({
+			harness: provider.harness,
+			binaryPath: provider.binaryPath,
+			profileDir,
+			apiKey: provider.apiKey,
+		});
+		const cwd = existsSync(currentState.folder) ? currentState.folder : tmpdir();
+		const transport = this.#transportFactory({ ...spec, cwd });
+
+		const active: ActiveSession = {
+			thing: sessionThing,
+			client: null as unknown as AcpClient,
+			acpSessionId: currentState.acpSessionId,
+			state: currentState,
+			activeTurnId: null,
+			running: false,
+			pendingPermissions: new Map(),
+			pendingPermissionQueue: [],
+			pendingElicitations: new Map(),
+			pendingElicitationQueue: [],
+			flushTimer: null,
+			idleTimer: null,
+			saveChain: Promise.resolve(),
+		};
+
+		const client = new AcpClient(
+			transport,
+			{
+				onUpdate: (_acpSid, update) => this.#applyUpdate(active, update),
+				onPermissionRequest: async (_acpSid, req) => {
+					return await new Promise<AcpPermissionAnswer>((resolve) => {
+						active.pendingPermissions.set(req.requestId, { requestId: req.requestId, resolve });
+						active.pendingPermissionQueue.push(req);
+						active.state = {
+							...active.state,
+							status: "waiting_permission",
+							pendingPermission: active.pendingPermissionQueue[0] ?? req,
+							updatedAt: Date.now(),
+						};
+						void this.#flushNow(active);
+					});
+				},
+				onElicitationRequest: async (_acpSid, req) => {
+					return await new Promise<AcpElicitationAnswer>((resolve) => {
+						active.pendingElicitations.set(req.requestId, { requestId: req.requestId, resolve });
+						active.pendingElicitationQueue.push(req);
+						active.state = {
+							...active.state,
+							status: "waiting_elicitation",
+							pendingElicitation: active.pendingElicitationQueue[0] ?? req,
+							updatedAt: Date.now(),
+						};
+						void this.#flushNow(active);
+					});
+				},
+				onClose: (info) => {
+					this.#handleProcessClose(active, info.code, info.signal, info.stderrTail, info.error);
+				},
+			},
+			{ rpcTimeoutMs: this.#rpcTimeoutMs },
+		);
+
+		(active as { client: AcpClient }).client = client;
+		this.#sessions.set(sessionThing, active);
+
+		try {
+			const init = await client.initialize({ name: "yash.acp", version: "0.1.0" });
+
+			// Critical security check: inspect `agentInfo` on EVERY live session startup BEFORE
+			// calling `session/new` or `session/resume`, so unprobed `custom` Antigravity wrappers
+			// can never bypass single-owner enforcement!
+			const detectedAntigravity =
+				provider.harness === "antigravity" ||
+				provider.info.isAntigravity ||
+				isAntigravityBinary(provider.binaryPath) ||
+				isAntigravityAgentInfo(init.agentInfo);
+
+			if (detectedAntigravity && !provider.info.isAntigravity) {
+				await this.#callbacks.saveProviderDetected?.(provider.thing, {
+					isAntigravity: true,
+					detectedAgentName: init.agentInfo.title ?? init.agentInfo.name,
+					detectedVersion: init.agentInfo.version,
+				});
+			}
+
+			await assertAuthorized?.(detectedAntigravity, init.agentInfo);
+
+			let opened =
+				currentState.acpSessionId.length > 0
+					? await client.resumeOrLoadSession(currentState.acpSessionId, currentState.folder)
+					: await client.newSession(currentState.folder);
+
+			if (currentState.model && currentState.model !== opened.currentModel) {
+				try {
+					const opts = await client.setModel(opened.sessionId, currentState.model);
+					if (opts) opened = { ...opened, configOptions: opts };
+					opened = { ...opened, currentModel: currentState.model };
+				} catch {
+					// Keep agent default if previously selected model is unavailable.
+				}
+			}
+			if (currentState.mode && currentState.mode !== opened.currentMode) {
+				try {
+					await client.setMode(opened.sessionId, currentState.mode);
+					opened = { ...opened, currentMode: currentState.mode };
+				} catch {
+					// Keep agent default mode.
+				}
+			}
+			if (currentState.thoughtLevel && currentState.thoughtLevel !== opened.thoughtLevel) {
+				const thoughtOpt = opened.configOptions.find(
+					(o) => o.category === "thought_level" || o.id === "thought_level" || o.id === "thinking",
+				);
+				if (thoughtOpt) {
+					try {
+						const opts = await client.setConfigOption(opened.sessionId, thoughtOpt.id, currentState.thoughtLevel);
+						if (opts) opened = { ...opened, configOptions: opts };
+						opened = { ...opened, thoughtLevel: currentState.thoughtLevel };
+					} catch {
+						// Ignore unsupported saved thought level.
+					}
+				}
+			}
+
+			active.acpSessionId = opened.sessionId;
+			active.state = {
+				...active.state,
+				acpSessionId: opened.sessionId,
+				status: "idle",
+				error: "",
+				retryMessage: "",
+				capabilities: init.capabilities,
+				models: opened.models.length > 0 ? opened.models : active.state.models,
+				modes: opened.modes.length > 0 ? opened.modes : active.state.modes,
+				configOptions: opened.configOptions.length > 0 ? opened.configOptions : active.state.configOptions,
+				model: opened.currentModel || active.state.model,
+				mode: opened.currentMode || active.state.mode,
+				thoughtLevel: opened.thoughtLevel || active.state.thoughtLevel,
+				pendingPermission: null,
+				pendingElicitation: null,
+				updatedAt: Date.now(),
+			};
+			await this.#flushNow(active);
+			this.#armIdleTimer(active);
+			return active;
+		} catch (err) {
+			this.#sessions.delete(sessionThing);
+			await client.close();
+			throw err;
+		}
+	}
+
+	#applyUpdate(active: ActiveSession, update: AcpNormalizedUpdate): void {
+		const now = Date.now();
+		let immediate = false;
+
+		if (update.kind === "message_chunk") {
+			if (active.activeTurnId) {
+				active.state = this.#updateTurn(active.state, active.activeTurnId, (turn) => ({
+					...turn,
+					text: turn.text + update.text,
+					updatedAt: now,
+				}));
+				active.state = { ...active.state, retryMessage: "", updatedAt: now };
+			}
+		} else if (update.kind === "thought_chunk") {
+			if (active.activeTurnId) {
+				active.state = this.#updateTurn(active.state, active.activeTurnId, (turn) => ({
+					...turn,
+					thought: turn.thought + update.text,
+					updatedAt: now,
+				}));
+				active.state = { ...active.state, updatedAt: now };
+			}
+		} else if (update.kind === "tool_call") {
+			immediate = true;
+			if (active.activeTurnId) {
+				active.state = this.#updateTurn(active.state, active.activeTurnId, (turn) => {
+					const idx = turn.tools.findIndex((t) => t.id === update.id);
+					const prev = idx >= 0 ? turn.tools[idx] : undefined;
+					const merged: AcpToolCallItem = {
+						id: update.id,
+						title: update.title || prev?.title || update.id,
+						kind: update.toolKind || prev?.kind || "",
+						status: update.status || prev?.status || "in_progress",
+						input: update.input || prev?.input || "",
+						output: update.output || prev?.output || "",
+						diffs: update.diffs.length > 0 ? update.diffs : (prev?.diffs ?? []),
+					};
+					const nextTools =
+						idx >= 0 ? turn.tools.map((t, i) => (i === idx ? merged : t)) : [...turn.tools, merged];
+					return { ...turn, tools: nextTools, updatedAt: now };
+				});
+				active.state = { ...active.state, updatedAt: now };
+			}
+		} else if (update.kind === "config_options") {
+			immediate = true;
+			const thoughtLevel = update.thoughtLevel ?? findThoughtLevel(update.configOptions);
+			active.state = {
+				...active.state,
+				configOptions: update.configOptions,
+				...(thoughtLevel !== undefined ? { thoughtLevel } : {}),
+				updatedAt: now,
+			};
+		} else if (update.kind === "current_mode") {
+			immediate = true;
+			active.state = {
+				...active.state,
+				mode: update.mode,
+				updatedAt: now,
+			};
+		} else if (update.kind === "usage") {
+			immediate = true;
+			active.state = {
+				...active.state,
+				usage: {
+					...active.state.usage,
+					...update.usage,
+				},
+				updatedAt: now,
+			};
+		} else if (update.kind === "retrying") {
+			immediate = true;
+			active.state = {
+				...active.state,
+				retryMessage: redactSecrets(update.message),
+				updatedAt: now,
+			};
+		}
+
+		if (immediate) {
+			void this.#flushNow(active);
+		} else {
+			this.#scheduleFlush(active);
+		}
+	}
+
+	#handleProcessClose(
+		active: ActiveSession,
+		code: number | null,
+		signal: NodeJS.Signals | null,
+		stderrTail: string,
+		error?: string,
+	): void {
+		if (this.#sessions.get(active.thing) === active) {
+			this.#sessions.delete(active.thing);
+		}
+		this.#clearIdleTimer(active);
+		if (active.flushTimer) {
+			clearTimeout(active.flushTimer);
+			active.flushTimer = null;
+		}
+
+		this.#cancelAllPending(active);
+
+		if (active.running) {
+			const now = Date.now();
+			const rawDetail = error
+				? `ACP agent crashed: ${error}`
+				: `ACP agent exited mid-turn (code=${String(code)}, signal=${String(signal)})${stderrTail ? ` — ${stderrTail}` : ""}`;
+			const detail = redactSecrets(rawDetail);
+			if (active.activeTurnId) {
+				active.state = this.#updateTurn(active.state, active.activeTurnId, (turn) => ({
+					...turn,
+					status: "error",
+					error: detail,
+					updatedAt: now,
+				}));
+			}
+			active.state = {
+				...active.state,
+				status: "error",
+				retryMessage: "",
+				error: detail,
+				pendingPermission: null,
+				pendingElicitation: null,
+				updatedAt: now,
+			};
+			void this.#flushNow(active);
+		}
+	}
+
+	#cancelAllPending(active: ActiveSession): void {
+		for (const [id, resolver] of [...active.pendingPermissions.entries()]) {
+			active.pendingPermissions.delete(id);
+			resolver.resolve({ outcome: "cancelled" });
+		}
+		active.pendingPermissionQueue.length = 0;
+
+		for (const [id, resolver] of [...active.pendingElicitations.entries()]) {
+			active.pendingElicitations.delete(id);
+			resolver.resolve({ action: "cancel" });
+		}
+		active.pendingElicitationQueue.length = 0;
+	}
+
+	#updateTurn(
+		state: AcpSessionState,
+		turnId: string,
+		updater: (turn: AcpTranscriptItem) => AcpTranscriptItem,
+	): AcpSessionState {
+		return {
+			...state,
+			transcript: state.transcript.map((item) => (item.id === turnId ? updater(item) : item)),
+		};
+	}
+
+	#scheduleFlush(active: ActiveSession): void {
+		if (active.flushTimer !== null) return;
+		active.flushTimer = setTimeout(() => {
+			active.flushTimer = null;
+			void this.#flushNow(active);
+		}, CHUNK_BATCH_MS);
+		active.flushTimer.unref();
+	}
+
+	#flushNow(active: ActiveSession): Promise<void> {
+		if (active.flushTimer !== null) {
+			clearTimeout(active.flushTimer);
+			active.flushTimer = null;
+		}
+		const snapshot = active.state;
+		active.saveChain = active.saveChain
+			.catch(() => {})
+			.then(() => this.#callbacks.saveSession(active.thing, snapshot));
+		return active.saveChain;
+	}
+
+	#armIdleTimer(active: ActiveSession): void {
+		this.#clearIdleTimer(active);
+		if (active.running) return;
+		active.idleTimer = setTimeout(() => {
+			if (!active.running) {
+				void this.closeSession(active.thing);
+			}
+		}, this.#idleMs);
+		active.idleTimer.unref();
+	}
+
+	#clearIdleTimer(active: ActiveSession): void {
+		if (active.idleTimer !== null) {
+			clearTimeout(active.idleTimer);
+			active.idleTimer = null;
+		}
+	}
+}

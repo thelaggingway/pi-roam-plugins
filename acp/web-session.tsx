@@ -1,0 +1,577 @@
+// Web UI for `AcpSessionKind`: creation form, live streaming transcript (text + collapsible thinking +
+// tool/diff cards), live permission & elicitation bars, model/thought_level/mode pickers, Stop/Cancel,
+// and usage/speed footer.
+
+import { Button, Stack, Text } from "@earendil-works/elanor-react";
+import {
+	ErrorLine,
+	type MakeProps,
+	type ThingViewProps,
+	useAction,
+	useMakeState,
+	useThings,
+} from "@earendil-works/pi-roam/v1/web";
+import { useId, useState } from "react";
+import {
+	type AcpPendingElicitation,
+	type AcpPendingPermission,
+	type AcpProviderId,
+	AcpProviderKind,
+	type AcpSessionInput,
+	type AcpSessionKind,
+	type AcpToolCallItem,
+} from "./contract.ts";
+import styles from "./web.module.css";
+
+export const SESSION_READ = ["session"] as const;
+
+const EMPTY_PROVIDER_ROWS: readonly { readonly thing: string; readonly name: string }[] = [];
+
+/** Creation form for a new `yash.acp.session`. */
+export function AcpSessionMake({ workspace, blocked, onState }: MakeProps<AcpSessionInput>) {
+	const providers = useThings(workspace, { kind: AcpProviderKind });
+	const rows = providers.kind === "ready" ? providers.rows : EMPTY_PROVIDER_ROWS;
+	const [providerId, setProviderId] = useState<string>("");
+	const [folder, setFolder] = useState<string>("");
+	const providerSelectId = useId();
+	const folderInputId = useId();
+
+	const effectiveProviderId = providerId || (rows[0]?.thing ?? "");
+
+	useMakeState(onState, () => {
+		if (providers.kind === "loading") return { kind: "waiting" };
+		if (!effectiveProviderId) {
+			return { kind: "missing", line: "Create an ACP Provider first before starting an ACP Session." };
+		}
+		if (folder.trim() === "") {
+			return { kind: "missing", line: "Enter the working folder path for this ACP session." };
+		}
+		const chosen = rows.find((r) => r.thing === effectiveProviderId);
+		return {
+			kind: "ready",
+			name: chosen ? `${chosen.name} Session` : "ACP Session",
+			input: {
+				providerId: effectiveProviderId as AcpProviderId,
+				folder: folder.trim(),
+			},
+		};
+	}, [providers.kind, effectiveProviderId, folder, rows]);
+
+	return (
+		<Stack gap="small">
+			<label className={styles.fieldLabel} htmlFor={providerSelectId}>
+				ACP Provider
+				<select
+					className={styles.select}
+					data-acp-session-provider=""
+					disabled={blocked || rows.length === 0}
+					id={providerSelectId}
+					onChange={(e) => setProviderId(e.target.value)}
+					value={effectiveProviderId}
+				>
+					{rows.length === 0 ? (
+						<option value="">No ACP providers available</option>
+					) : (
+						rows.map((r) => (
+							<option key={r.thing} value={r.thing}>
+								{r.name}
+							</option>
+						))
+					)}
+				</select>
+			</label>
+
+			<label className={styles.fieldLabel} htmlFor={folderInputId}>
+				Working Folder
+				<input
+					className={styles.input}
+					data-acp-session-folder=""
+					disabled={blocked}
+					id={folderInputId}
+					onChange={(e) => setFolder(e.target.value)}
+					placeholder="/path/to/project"
+					type="text"
+					value={folder}
+				/>
+			</label>
+		</Stack>
+	);
+}
+
+/** Main interactive ACP session view. */
+export function AcpSessionScreen({ held }: ThingViewProps<typeof AcpSessionKind, typeof SESSION_READ>) {
+	const { session } = held.data;
+	const operate = held.can.operate;
+	const stop = held.can.stop;
+	const promptAction = useAction(held);
+	const controlAction = useAction(held);
+
+	const [promptText, setPromptText] = useState("");
+	const [interactionAnswer, setInteractionAnswer] = useState("");
+	const [elicitValues, setElicitValues] = useState<Record<string, string | boolean | number>>({});
+
+	const thoughtOption = session.configOptions.find(
+		(c) =>
+			c.category === "thought_level" || c.category === "thinking" || c.id === "thought_level" || c.id === "thinking",
+	);
+
+	const statusClass =
+		session.status === "running"
+			? `${styles.badge} ${styles.badgeWarn}`
+			: session.status === "waiting_permission" || session.status === "waiting_elicitation"
+				? `${styles.badge} ${styles.badgeWarn}`
+				: session.status === "error"
+					? `${styles.badge} ${styles.badgeError}`
+					: `${styles.badge} ${styles.badgeOk}`;
+
+	const canSend = operate !== undefined && promptText.trim().length > 0 && session.status !== "running";
+
+	const handleSend = () => {
+		if (!operate || promptText.trim() === "") return;
+		const text = promptText.trim();
+		setPromptText("");
+		void promptAction.run((ctx) => operate.prompt({ text }, ctx));
+	};
+
+	return (
+		<div className={styles.sessionShell} data-acp-session-screen="">
+			{/* Header bar with status, folder, and model/thought_level/mode controls */}
+			<div className={styles.spaceBetween}>
+				<div className={styles.row}>
+					<span className={statusClass} data-acp-session-status={session.status}>
+						{session.status}
+					</span>
+					<span className={styles.badge}>{session.harness}</span>
+					<span className={styles.muted} data-acp-session-folder-label="">
+						{session.folder}
+					</span>
+				</div>
+
+				<div className={styles.row}>
+					{operate !== undefined && session.models.length > 0 ? (
+						<select
+							aria-label="Model"
+							className={styles.selectCompact}
+							data-acp-model-picker=""
+							onChange={(e) => void controlAction.run((ctx) => operate.setModel({ model: e.target.value }, ctx))}
+							value={session.model}
+						>
+							{session.models.map((m) => (
+								<option key={m.id} value={m.id}>
+									{m.name}
+								</option>
+							))}
+						</select>
+					) : session.model ? (
+						<span className={styles.badge} data-acp-model-badge="">
+							{session.model}
+						</span>
+					) : null}
+
+					{operate !== undefined && thoughtOption && thoughtOption.choices.length > 0 ? (
+						<select
+							aria-label="Thought level"
+							className={styles.selectCompact}
+							data-acp-thought-picker=""
+							onChange={(e) =>
+								void controlAction.run((ctx) =>
+									operate.setOption({ configId: thoughtOption.id, value: e.target.value }, ctx),
+								)
+							}
+							value={session.thoughtLevel || thoughtOption.current}
+						>
+							{thoughtOption.choices.map((c) => (
+								<option key={c.value} value={c.value}>
+									Thought: {c.name}
+								</option>
+							))}
+						</select>
+					) : null}
+
+					{operate !== undefined && session.modes.length > 0 ? (
+						<select
+							aria-label="Mode"
+							className={styles.selectCompact}
+							data-acp-mode-picker=""
+							onChange={(e) => void controlAction.run((ctx) => operate.setMode({ mode: e.target.value }, ctx))}
+							value={session.mode}
+						>
+							{session.modes.map((m) => (
+								<option key={m.id} value={m.id}>
+									Mode: {m.name}
+								</option>
+							))}
+						</select>
+					) : null}
+
+					{operate !== undefined ? (
+						<Button
+							data-acp-session-refresh=""
+							onClick={() => controlAction.run((ctx) => operate.refreshModels({}, ctx))}
+							pending={controlAction.pending}
+						>
+							Refresh
+						</Button>
+					) : null}
+
+					{operate !== undefined && session.capabilities.forkSession && session.acpSessionId ? (
+						<Button
+							data-acp-session-fork=""
+							onClick={() => controlAction.run((ctx) => operate.fork({}, ctx))}
+							pending={controlAction.pending}
+						>
+							Fork
+						</Button>
+					) : null}
+				</div>
+			</div>
+
+			{session.retryMessage ? (
+				<div className={styles.tosBanner} data-acp-retrying="">
+					<Text>{session.retryMessage}</Text>
+				</div>
+			) : null}
+
+			{session.error ? (
+				<div className={styles.card} data-acp-session-error="">
+					<Text className={styles.badgeError}>{session.error}</Text>
+				</div>
+			) : null}
+
+			{/* Live Streaming Transcript */}
+			<div className={styles.transcript} data-acp-transcript="">
+				{session.transcript.length === 0 ? (
+					<Text className={styles.muted}>Send a prompt to start working with this ACP agent.</Text>
+				) : (
+					session.transcript.map((item) =>
+						item.role === "user" ? (
+							<div className={styles.turnUser} data-acp-turn="user" key={item.id}>
+								{item.text}
+							</div>
+						) : (
+							<div className={styles.turnAssistant} data-acp-turn="assistant" key={item.id}>
+								{item.thought ? (
+									<details className={styles.thoughtBox} data-acp-thought="">
+										<summary>Thinking</summary>
+										<div className={styles.thoughtContent}>{item.thought}</div>
+									</details>
+								) : null}
+
+								{item.tools.map((tool) => (
+									<ToolCard key={tool.id} tool={tool} />
+								))}
+
+								{item.text ? (
+									<div data-acp-assistant-text="" style={{ whiteSpace: "pre-wrap" }}>
+										{item.text}
+									</div>
+								) : item.status === "streaming" ? (
+									<Text className={styles.muted}>Streaming response...</Text>
+								) : null}
+
+								{item.error ? <Text className={styles.badgeError}>{item.error}</Text> : null}
+							</div>
+						),
+					)
+				)}
+			</div>
+
+			{/* Live Permission Bar (never auto-approved) */}
+			{session.pendingPermission && operate !== undefined ? (
+				<PermissionBar
+					answer={interactionAnswer}
+					onAnswerChange={setInteractionAnswer}
+					onRespond={(outcome, optionId, freeText) => {
+						const reqId = session.pendingPermission!.requestId;
+						setInteractionAnswer("");
+						void controlAction.run((ctx) =>
+							operate.respondPermission(
+								{
+									requestId: reqId,
+									outcome,
+									...(optionId ? { optionId } : {}),
+									...(freeText ? { answer: freeText } : {}),
+								},
+								ctx,
+							),
+						);
+					}}
+					pending={controlAction.pending}
+					permission={session.pendingPermission}
+				/>
+			) : null}
+
+			{/* Live Elicitation Bar (qN + qN_other support) */}
+			{session.pendingElicitation && operate !== undefined ? (
+				<ElicitationBar
+					elicitation={session.pendingElicitation}
+					onRespond={(elicitAction, content) => {
+						const reqId = session.pendingElicitation!.requestId;
+						setElicitValues({});
+						void controlAction.run((ctx) =>
+							operate.respondElicitation(
+								{
+									requestId: reqId,
+									action: elicitAction,
+									...(content ? { content } : {}),
+								},
+								ctx,
+							),
+						);
+					}}
+					onValueChange={(name, val) => setElicitValues((prev) => ({ ...prev, [name]: val }))}
+					pending={controlAction.pending}
+					values={elicitValues}
+				/>
+			) : null}
+
+			{/* Prompt Composer + Stop/Cancel */}
+			<div className={styles.composerBox}>
+				<textarea
+					aria-label="Prompt"
+					className={styles.textarea}
+					data-acp-prompt-input=""
+					disabled={operate === undefined}
+					onChange={(e) => setPromptText(e.target.value)}
+					onKeyDown={(e) => {
+						if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+							e.preventDefault();
+							handleSend();
+						}
+					}}
+					placeholder="Ask the ACP agent... (Ctrl+Enter to send)"
+					rows={3}
+					value={promptText}
+				/>
+				<div className={styles.spaceBetween}>
+					<ErrorLine text={controlAction.error ?? promptAction.error} />
+					<div className={styles.row}>
+						{stop !== undefined &&
+						(session.status === "running" ||
+							session.status === "waiting_permission" ||
+							session.status === "waiting_elicitation") ? (
+							<Button
+								data-acp-cancel=""
+								onClick={() => controlAction.run((ctx) => stop.cancel({}, ctx))}
+								pending={controlAction.pending}
+							>
+								Stop
+							</Button>
+						) : null}
+						{operate !== undefined ? (
+							<Button data-acp-send="" disabled={!canSend} onClick={handleSend} pending={promptAction.pending}>
+								Send
+							</Button>
+						) : null}
+					</div>
+				</div>
+			</div>
+
+			{/* Usage & Speed Footer */}
+			<div className={styles.usageFooter} data-acp-usage-footer="">
+				<span data-acp-usage-tokens="">
+					Tokens: in {session.usage.inputTokens.toLocaleString()} · out{" "}
+					{session.usage.outputTokens.toLocaleString()}
+					{session.usage.cachedTokens > 0 ? ` · cached ${session.usage.cachedTokens.toLocaleString()}` : ""}
+				</span>
+				<span data-acp-usage-context="">
+					Context: {session.usage.contextUsed.toLocaleString()} / {session.usage.contextSize.toLocaleString()}
+				</span>
+				<span data-acp-usage-perf="">
+					{session.usage.costUsd > 0 ? `$${session.usage.costUsd.toFixed(4)} · ` : ""}
+					{session.usage.tokensPerSecond > 0 ? `${session.usage.tokensPerSecond.toFixed(1)} tok/s · ` : ""}
+					{session.usage.durationMs > 0 ? `${(session.usage.durationMs / 1000).toFixed(1)}s` : "0.0s"}
+				</span>
+			</div>
+		</div>
+	);
+}
+
+function ToolCard({ tool }: { readonly tool: AcpToolCallItem }) {
+	return (
+		<div className={styles.toolCard} data-acp-tool-card={tool.id}>
+			<div className={styles.spaceBetween}>
+				<Text>
+					<strong>{tool.title}</strong>
+				</Text>
+				<span className={styles.badge} data-acp-tool-status={tool.status}>
+					{tool.status}
+				</span>
+			</div>
+			{tool.input ? <pre className={styles.diffBlock}>{tool.input}</pre> : null}
+			{tool.output ? <pre className={styles.diffBlock}>{tool.output}</pre> : null}
+			{tool.diffs.map((diff) => (
+				<div data-acp-tool-diff={diff.path} key={diff.path}>
+					<div className={styles.mono}>{diff.path}</div>
+					<pre className={styles.diffBlock}>
+						{diff.oldText !== undefined ? (
+							<span className={styles.diffDel}>
+								{diff.oldText
+									.split("\n")
+									.map((l) => `- ${l}`)
+									.join("\n")}
+								{"\n"}
+							</span>
+						) : null}
+						<span className={styles.diffAdd}>
+							{diff.newText
+								.split("\n")
+								.map((l) => `+ ${l}`)
+								.join("\n")}
+						</span>
+					</pre>
+				</div>
+			))}
+		</div>
+	);
+}
+
+function PermissionBar({
+	permission,
+	answer,
+	onAnswerChange,
+	onRespond,
+	pending,
+}: {
+	readonly permission: AcpPendingPermission;
+	readonly answer: string;
+	readonly onAnswerChange: (val: string) => void;
+	readonly onRespond: (outcome: "selected" | "cancelled", optionId?: string, answer?: string) => void;
+	readonly pending: boolean;
+}) {
+	return (
+		<div className={styles.approvalBar} data-acp-permission-bar="">
+			<Text>
+				<strong>{permission.isInteraction ? "Agent Question" : "Permission Required"}:</strong> {permission.title}
+			</Text>
+			{permission.description ? <pre className={styles.diffBlock}>{permission.description}</pre> : null}
+			{permission.isInteraction ? (
+				<input
+					aria-label="Custom answer"
+					className={styles.input}
+					data-acp-permission-answer=""
+					onChange={(e) => onAnswerChange(e.target.value)}
+					placeholder="Optional custom answer"
+					type="text"
+					value={answer}
+				/>
+			) : null}
+			<div className={styles.row}>
+				{permission.options.map((opt) => (
+					<Button
+						data-acp-permission-option={opt.optionId}
+						key={opt.optionId}
+						onClick={() => onRespond("selected", opt.optionId, answer.trim() || undefined)}
+						pending={pending}
+					>
+						{opt.name}
+					</Button>
+				))}
+				<Button data-acp-permission-cancel="" onClick={() => onRespond("cancelled")} pending={pending}>
+					Deny / Cancel
+				</Button>
+			</div>
+		</div>
+	);
+}
+
+function ElicitationBar({
+	elicitation,
+	values,
+	onValueChange,
+	onRespond,
+	pending,
+}: {
+	readonly elicitation: AcpPendingElicitation;
+	readonly values: Record<string, string | boolean | number>;
+	readonly onValueChange: (name: string, val: string | boolean | number) => void;
+	readonly onRespond: (
+		action: "accept" | "decline" | "cancel",
+		content?: Record<string, string | boolean | number>,
+	) => void;
+	readonly pending: boolean;
+}) {
+	return (
+		<div className={styles.approvalBar} data-acp-elicitation-bar="">
+			<Text>
+				<strong>Input Requested:</strong> {elicitation.message}
+			</Text>
+			{elicitation.fields.map((field) => {
+				const fieldId = `acp-elicit-${elicitation.requestId}-${field.name}`;
+				return (
+					<div key={field.name}>
+						<label className={styles.fieldLabel} htmlFor={fieldId}>
+							{field.label}
+						</label>
+						{field.type === "enum" ? (
+							<select
+								className={styles.select}
+								data-acp-elicit-field={field.name}
+								id={fieldId}
+								onChange={(e) => onValueChange(field.name, e.target.value)}
+								value={String(values[field.name] ?? field.options[0] ?? "")}
+							>
+								{field.options.map((opt) => (
+									<option key={opt} value={opt}>
+										{opt}
+									</option>
+								))}
+							</select>
+						) : field.type === "boolean" ? (
+							<input
+								checked={Boolean(values[field.name])}
+								data-acp-elicit-field={field.name}
+								id={fieldId}
+								onChange={(e) => onValueChange(field.name, e.target.checked)}
+								type="checkbox"
+							/>
+						) : (
+							<input
+								className={styles.input}
+								data-acp-elicit-field={field.name}
+								id={fieldId}
+								onChange={(e) =>
+									onValueChange(field.name, field.type === "number" ? Number(e.target.value) : e.target.value)
+								}
+								type={field.type === "number" ? "number" : "text"}
+								value={String(values[field.name] ?? "")}
+							/>
+						)}
+						{field.allowOther ? (
+							<input
+								aria-label={`${field.label} (other)`}
+								className={styles.input}
+								data-acp-elicit-field={`${field.name}_other`}
+								onChange={(e) => onValueChange(`${field.name}_other`, e.target.value)}
+								placeholder="Other (specify)..."
+								style={{ marginTop: 4 }}
+								type="text"
+								value={String(values[`${field.name}_other`] ?? "")}
+							/>
+						) : null}
+					</div>
+				);
+			})}
+			<div className={styles.row}>
+				<Button
+					data-acp-elicit-submit=""
+					onClick={() => {
+						const content: Record<string, string | boolean | number> = { ...values };
+						for (const field of elicitation.fields) {
+							if (field.type === "enum" && content[field.name] === undefined && field.options[0]) {
+								content[field.name] = field.options[0];
+							}
+						}
+						onRespond("accept", content);
+					}}
+					pending={pending}
+				>
+					Submit
+				</Button>
+				<Button data-acp-elicit-decline="" onClick={() => onRespond("decline")} pending={pending}>
+					Decline
+				</Button>
+			</div>
+		</div>
+	);
+}

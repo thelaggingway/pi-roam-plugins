@@ -1,0 +1,259 @@
+/* Teams */
+
+.teams {
+	box-sizing: border-box;
+	inline-size: min(860px, 100%);
+	margin-inline: auto;
+	padding: 28px 20px 48px;
+}
+
+.card {
+	margin-block-start: 28px;
+	padding: 4px 14px 12px;
+	border: 1px solid var(--ascend-line);
+	border-radius: 16px;
+	background: var(--semantic-color-background-surface);
+}
+
+.card h3 {
+	margin: 12px 8px 6px;
+	font-size: 14px;
+}
+
+.card h3 span {
+	color: var(--semantic-color-text-secondary);
+	font-weight: 400;
+}
+
+.scroll {
+	overflow-y: auto;
+}
+
+.quietLine {
+	margin: 0;
+	color: var(--semantic-color-text-secondary);
+	font-weight: 400;
+}
+
+.inline {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.kind {
+	padding: 1px 8px;
+	border-radius: 999px;
+	background: var(--ascend-soft);
+	color: var(--ascend-accent);
+	font-size: 11.5px;
+}
+
+.newTeam {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	padding: 18px 20px 16px;
+	border: 1px solid var(--ascend-line);
+	border-radius: 18px;
+	background: var(--semantic-color-background-surface);
+	box-shadow: 0 10px 40px rgb(15 30 60 / 7%);
+}
+
+.newTeam > header,
+.teamFoot {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px 16px;
+}
+
+.newTeam > header {
+	justify-content: space-between;
+}
+
+.newTeam h2 {
+	margin: 0;
+	font-size: 19px;
+	font-weight: 600;
+	letter-spacing: -0.015em;
+}
+
+.newTeam textarea {
+	box-sizing: border-box;
+	inline-size: 100%;
+	padding: 11px 13px;
+	border: 1px solid var(--ascend-line);
+	border-radius: 11px;
+	background: var(--semantic-color-background-canvas);
+	color: var(--semantic-color-text-primary);
+	font: 400 15px / 1.45 var(--semantic-font-family-ui);
+	resize: vertical;
+}
+
+.newTeam textarea:focus-visible {
+	border-color: var(--ascend-primary);
+	outline: 3px solid var(--semantic-color-focus-halo);
+}
+
+.newTeam fieldset {
+	display: grid;
+	gap: 6px;
+	margin: 0;
+	padding: 0;
+	border: 0;
+}
+
+.newTeam legend {
+	margin-block-end: 6px;
+	color: var(--semantic-color-text-secondary);
+	font-size: 12px;
+	font-weight: 600;
+}
+
+.seat {
+	display: grid;
+	grid-template-columns: 132px minmax(200px, 1.4fr) minmax(120px, 1fr) auto;
+	align-items: center;
+	gap: 8px;
+}
+
+.seatModel {
+	display: flex;
+	align-items: center;
+	min-inline-size: 0;
+}
+
+.teamFoot > button {
+	margin-inline-start: auto;
+	padding-inline: 14px;
+}
+
+.teamFoot select {
+	padding: 4px 6px;
+	border: 1px solid var(--ascend-line);
+	border-radius: 7px;
+	background: var(--semantic-color-background-surface);
+	color: inherit;
+}
+
+.team {
+	display: flex;
+	flex-direction: column;
+}
+
+.members {
+	display: flex;
+	flex: none;
+	gap: 10px;
+	block-size: 44%;
+	padding: 10px 12px;
+	overflow-x: auto;
+	border-block-end: 1px solid var(--ascend-line);
+	background: var(--ascend-side);
+}
+
+.membersEmpty {
+	margin: auto;
+}
+
+.members article {
+	display: flex;
+	flex: 1 0 300px;
+	flex-direction: column;
+	min-block-size: 0;
+	overflow: hidden;
+	border: 1px solid var(--ascend-line);
+	border-radius: 12px;
+	background: var(--semantic-color-background-canvas);
+}
+
+.members article[data-folded] {
+	flex: 0 0 auto;
+	align-self: start;
+}
+
+.members article > button {
+	display: flex;
+	flex: none;
+	align-items: center;
+	gap: 8px;
+	padding: 8px 12px;
+	border: 0;
+	background: none;
+	color: var(--semantic-color-text-primary);
+	font-size: 13px;
+	text-align: start;
+	cursor: pointer;
+}
+
+.members article:not([data-folded]) > button {
+	border-block-end: 1px solid var(--ascend-line);
+}
+
+.members small {
+	overflow: hidden;
+	color: var(--semantic-color-text-secondary);
+	font-size: 11.5px;
+	font-weight: 400;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.lead {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	min-block-size: 0;
+}
+
+/* A swarm's workers stand beside the lead: they work, the lead is who is talked to. */
+@media (width >= 64rem) {
+	.team[data-ascend-team="swarm"] {
+		flex-direction: row-reverse;
+	}
+
+	.team[data-ascend-team="swarm"] .members {
+		flex-direction: column;
+		inline-size: 400px;
+		block-size: auto;
+		overflow: hidden auto;
+		border-block-end: 0;
+		border-inline-start: 1px solid var(--ascend-line);
+	}
+
+	.team[data-ascend-team="swarm"] .members article {
+		flex: 1 0 240px;
+		inline-size: 100%;
+	}
+
+	.team[data-ascend-team="swarm"] .members article[data-folded] {
+		flex: none;
+	}
+}
+
+/* Elanor's controls at this window's size. */
+.newTeam :is(button, [role="radiogroup"] *) {
+	font-size: 12.5px;
+}
+
+@media (width < 48rem) {
+	.seat {
+		grid-template-columns: minmax(0, 1fr) auto;
+		padding-block-end: 8px;
+	}
+
+	.seat > :nth-child(2),
+	.seat > :nth-child(3) {
+		grid-column: 1 / -1;
+	}
+
+	.seat > :nth-child(4) {
+		grid-area: 1 / 2;
+	}
+
+	.teamFoot .inline {
+		flex-wrap: wrap;
+		max-inline-size: 100%;
+	}
+}

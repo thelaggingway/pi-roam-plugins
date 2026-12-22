@@ -1,0 +1,85 @@
+// What a person keeps about their sessions on a real Pi: each one's own, one level of nesting, tabs in order, groups
+// that leave their sessions behind.
+import assert from "node:assert/strict";
+import { after, before, it } from "node:test";
+import { fileURLToPath } from "node:url";
+import { BACKGROUND_CONTEXT as context, type SessionId, uuidv7 } from "@earendil-works/pi-roam/v1";
+import {
+	owner as machineOwner,
+	type PagePerson,
+	person,
+	refused,
+	type TestServer,
+	testServer,
+} from "@earendil-works/pi-roam/v1/testing";
+import { MyTriage } from "../contract.ts";
+
+let t: TestServer;
+let owner: PagePerson;
+let ann: PagePerson;
+const [a, b, c] = Array.from({ length: 3 }, () => uuidv7() as SessionId) as [SessionId, SessionId, SessionId];
+
+before(async () => {
+	t = await testServer({ plugins: [fileURLToPath(new URL("../../", import.meta.url))] }, context);
+	owner = await machineOwner(t, context);
+	ann = await person(t, { name: "Ann" }, context);
+});
+after(() => t?.close(context));
+
+const until = async (done: () => boolean) => {
+	for (const end = Date.now() + 5000; !done(); await new Promise((next) => setTimeout(next, 10)))
+		if (Date.now() > end) throw new Error("it never came");
+};
+
+it("keeps each person's own, and nothing of a row that says nothing", async () => {
+	await (await t.client(owner, context)).root(async (ctx) => {
+		const mine = await ctx.get(MyTriage, {});
+		await mine.set({ session: a, pinned: true, settled: true }, ctx);
+		await until(() => mine.rows.value.length === 1);
+		assert.equal(mine.rows.value[0]?.pinned, true);
+		assert.ok((mine.rows.value[0]?.settledAt ?? 0) > 0);
+		await (await t.client(ann, context)).root(async (hers) => {
+			assert.deepEqual((await hers.get(MyTriage, {})).rows.value, []);
+		}, context);
+		await mine.set({ session: a, pinned: false, settled: false }, ctx);
+		await until(() => mine.rows.value.length === 0);
+	}, context);
+});
+
+it("nests one level deep, and gives tabs their order", async () => {
+	await (await t.client(owner, context)).root(async (ctx) => {
+		const mine = await ctx.get(MyTriage, {});
+		await mine.set({ session: b, parent: a }, ctx);
+		await refused(mine.set({ session: c, parent: b }, ctx), "invalid");
+		await refused(mine.set({ session: a, parent: c }, ctx), "invalid");
+		await refused(mine.set({ session: c, parent: c }, ctx), "invalid");
+		await mine.set({ session: b, parent: "" }, ctx);
+		for (const session of [c, a]) await mine.set({ session, tab: true }, ctx);
+		await mine.set({ session: c, tab: true }, ctx);
+		await until(() => mine.rows.value.length === 2);
+		assert.deepEqual(
+			[...mine.rows.value].sort((x, y) => x.tab - y.tab).map(({ session }) => session),
+			[c, a],
+			"opened again, a tab stays where it is",
+		);
+		for (const session of [c, a]) await mine.set({ session, tab: false }, ctx);
+	}, context);
+});
+
+it("groups are flat, a person's own, and leave their sessions when they go", async () => {
+	await (await t.client(owner, context)).root(async (ctx) => {
+		const mine = await ctx.get(MyTriage, {});
+		const { id } = await mine.saveGroup({ name: " Release ", color: "blue" }, ctx);
+		await mine.set({ session: a, group: id, pinned: true }, ctx);
+		await mine.set({ session: b, group: id }, ctx);
+		await mine.saveGroup({ id, name: "Ship", color: "red" }, ctx);
+		await until(() => mine.groups.value[0]?.name === "Ship");
+		assert.deepEqual(mine.groups.value, [{ id, name: "Ship", color: "red" }]);
+		await (await t.client(ann, context)).root(async (hers) => {
+			await refused((await hers.get(MyTriage, {})).set({ session: a, group: id }, hers), "invalid");
+		}, context);
+		await mine.dropGroup({ id }, ctx);
+		await until(() => mine.groups.value.length === 0 && mine.rows.value.length === 1);
+		assert.deepEqual([mine.rows.value[0]?.session, mine.rows.value[0]?.group], [a, ""]);
+	}, context);
+});

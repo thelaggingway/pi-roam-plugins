@@ -1,0 +1,228 @@
+/* The canvas */
+
+.canvas {
+	display: flex;
+}
+
+.canvasFrame {
+	position: relative;
+	flex: 1;
+	min-inline-size: 0;
+	overflow: hidden;
+	background: radial-gradient(var(--ascend-line) 1.2px, transparent 1.3px) 0 0 / 24px 24px;
+	cursor: grab;
+	touch-action: none;
+}
+
+.canvasFrame:active {
+	cursor: grabbing;
+}
+
+.board {
+	position: absolute;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: flex-start;
+	gap: 28px;
+	inline-size: max-content;
+	max-inline-size: 1720px;
+	transform-origin: 0 0;
+}
+
+.island {
+	padding: 6px 14px 14px;
+	border: 1px solid color-mix(in srgb, var(--ascend-primary) 22%, var(--ascend-line));
+	border-radius: 16px;
+	background: color-mix(in srgb, var(--ascend-primary) 5%, var(--semantic-color-background-canvas));
+}
+
+.island h2 {
+	margin: 0;
+	padding: 8px 4px;
+	font-size: 14px;
+	font-weight: 600;
+	cursor: move;
+	-webkit-user-select: none;
+	user-select: none;
+	touch-action: none;
+}
+
+.island h2 span {
+	color: var(--semantic-color-text-secondary);
+	font-weight: 400;
+}
+
+.island > div {
+	display: grid;
+	align-items: start;
+	gap: 10px;
+}
+
+.boardCard {
+	display: flex;
+	align-items: center;
+}
+
+.boardCard > button {
+	display: grid;
+	gap: 6px;
+	box-sizing: border-box;
+	inline-size: 248px;
+	padding: 10px 12px;
+	border: 1px solid var(--ascend-line);
+	border-radius: 11px;
+	background: var(--semantic-color-background-surface);
+	color: var(--semantic-color-text-primary);
+	text-align: start;
+	cursor: pointer;
+}
+
+.boardCard > button:is([data-state="waiting"], [data-state="failed"]) {
+	border-color: color-mix(in srgb, var(--ascend-wait) 60%, var(--ascend-line));
+}
+
+.boardCard > button[data-state="working"] {
+	border-color: color-mix(in srgb, var(--ascend-live) 55%, var(--ascend-line));
+}
+
+.boardCard button:hover,
+.boardCard button[aria-pressed="true"] {
+	border-color: var(--ascend-primary);
+}
+
+.boardCard b {
+	display: -webkit-box;
+	overflow: hidden;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
+	font-size: 13px;
+	font-weight: 600;
+	overflow-wrap: anywhere;
+}
+
+.boardCard small {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	color: var(--semantic-color-text-secondary);
+	font-size: 11.5px;
+	font-weight: 400;
+}
+
+.boardCard time {
+	margin-inline-start: auto;
+}
+
+.boardCard ul {
+	display: grid;
+	gap: 6px;
+	margin: 0;
+	padding: 0 0 0 22px;
+	list-style: none;
+}
+
+.boardCard li {
+	position: relative;
+}
+
+/* A branch from the card to each helper: a trunk along the list, a twig to each. */
+.boardCard li::before {
+	content: "";
+	position: absolute;
+	inset-block: -3px;
+	inset-inline-start: -11px;
+	border-inline-start: 1.5px solid var(--ascend-line);
+}
+
+.boardCard li:first-child::before {
+	inset-block-start: 50%;
+}
+
+.boardCard li:last-child::before {
+	inset-block-end: 50%;
+}
+
+.boardCard li::after,
+.boardCard ul::before {
+	content: "";
+	position: absolute;
+	inset-block-start: 50%;
+	inset-inline-start: -11px;
+	inline-size: 11px;
+	border-block-start: 1.5px solid var(--ascend-line);
+}
+
+.boardCard ul {
+	position: relative;
+}
+
+.boardCard ul::before {
+	inset-inline-start: 0;
+}
+
+.boardCard li button {
+	display: flex;
+	align-items: center;
+	gap: 7px;
+	padding: 6px 10px;
+	border: 1px solid var(--ascend-line);
+	border-radius: 999px;
+	background: var(--semantic-color-background-surface);
+	color: var(--semantic-color-text-primary);
+	font-size: 12px;
+	font-weight: 500;
+	white-space: nowrap;
+	cursor: pointer;
+}
+
+.canvasBar {
+	position: absolute;
+	inset-block-end: 14px;
+	inset-inline-start: 50%;
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	padding: 4px 8px;
+	border: 1px solid var(--ascend-line);
+	border-radius: 12px;
+	background: var(--semantic-color-background-surface);
+	box-shadow: 0 6px 24px rgb(15 30 60 / 12%);
+	translate: -50%;
+	cursor: default;
+}
+
+.peek {
+	display: flex;
+	flex: none;
+	flex-direction: column;
+	inline-size: min(480px, 44%);
+	min-block-size: 0;
+	border-inline-start: 1px solid var(--ascend-line);
+	background: var(--semantic-color-background-canvas);
+}
+
+.peek > header {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 10px 12px;
+	border-block-end: 1px solid var(--ascend-line);
+}
+
+/* Elanor's controls at this window's size. */
+:is(.peek > header, .canvasBar) :is(button, [role="radiogroup"] *) {
+	font-size: 12.5px;
+}
+
+@media (width < 48rem) {
+	.canvas > .peek {
+		position: absolute;
+		inset: 0;
+		z-index: 1;
+		inline-size: 100%;
+	}
+
+	.canvasBar {
+		inline-size: max-content;
+	}
+}

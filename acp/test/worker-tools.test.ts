@@ -1,0 +1,105 @@
+// Worker facet (`thingTools`) integration test using Pi Roam's `testHarness`:
+// Verifies that native Pi sessions can delegate to Antigravity / Mistral Vibe via Code Mode tools
+// (`yash__acp__session__start`, `list`, `prompt`, `status`, `stop`).
+
+import assert from "node:assert/strict";
+import path from "node:path";
+import { afterEach, beforeEach, describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
+import { agentTool, BACKGROUND_CONTEXT as context, Workspace, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { fauxAssistantMessage, fauxText, fauxToolCall, Things } from "@earendil-works/pi-roam/v1/server";
+import {
+	owner,
+	TEST_MODEL_PROVIDER,
+	type TestHarness,
+	type TestServer,
+	testHarness,
+	testServer,
+} from "@earendil-works/pi-roam/v1/testing";
+import { AcpProviderKind, AcpSessionKind } from "../contract.ts";
+
+const PLUGIN_ROOT = fileURLToPath(new URL("../", import.meta.url));
+const MOCK_AGY = path.join(PLUGIN_ROOT, "test", "mock-acp-agent.mjs");
+
+let srv: TestServer;
+let harness: TestHarness;
+let pi: WorkspaceId;
+
+beforeEach(async () => {
+	srv = await testServer({ plugins: [PLUGIN_ROOT, TEST_MODEL_PROVIDER] }, context);
+	pi = await srv.host.root(async (ctx) => {
+		const things = await ctx.get(Things, {});
+		try {
+			return await things.pi({}, ctx);
+		} finally {
+			things.release();
+		}
+	}, context);
+	harness = await testHarness(srv, { plugins: [PLUGIN_ROOT] }, context);
+});
+
+afterEach(async () => {
+	await harness.close(context);
+	await srv.close(context);
+});
+
+describe("yash.acp worker thingTools (Code Mode delegation)", () => {
+	it("exposes start, list, prompt, status, and stop behind Code Mode for the owner's Pi session", async () => {
+		const alice = await owner(srv, context);
+		const client = await srv.client(alice, context);
+		const providerId = await client.root(async (ctx) => {
+			const ws = await ctx.get(Workspace, { workspace: pi });
+			try {
+				return (
+					await ws.makeThing!(
+						{
+							kind: AcpProviderKind.name,
+							name: "Owner Antigravity",
+							input: { harness: "antigravity", binaryPath: MOCK_AGY },
+						},
+						ctx,
+					)
+				).thing;
+			} finally {
+				ws.release();
+			}
+		}, context);
+
+		const startFn = agentTool(AcpSessionKind.name, "start");
+		const listFn = agentTool(AcpSessionKind.name, "list");
+		const promptFn = agentTool(AcpSessionKind.name, "prompt");
+		const statusFn = agentTool(AcpSessionKind.name, "status");
+		const stopFn = agentTool(AcpSessionKind.name, "stop");
+
+		const script = `
+			const { session } = await tools.${startFn}({
+				name: "Delegated Antigravity",
+				providerId: ${JSON.stringify(providerId)},
+				folder: ${JSON.stringify(srv.home)},
+			});
+			const listed = await tools.${listFn}({});
+			const prompted = await tools.${promptFn}({ session, text: "delegated from codemode" });
+			const st = await tools.${statusFn}({ session });
+			const stopped = await tools.${stopFn}({ session });
+			return { session, count: listed.sessions.length, reply: prompted.lastReply, status: st.status, stopped: stopped.status };
+		`;
+
+		harness.respond([
+			fauxAssistantMessage([fauxToolCall("codemode", { code: script })], { stopReason: "toolUse" }),
+			fauxAssistantMessage([fauxText("Delegation completed.")]),
+		]);
+
+		const settled = await harness.ask("Delegate to Antigravity", context);
+		assert.equal(settled.status, "done");
+
+		const results = harness.results();
+		assert.equal(results.length, 1);
+		assert.equal(results[0]!.isError, false, results[0]!.text);
+		const text = results[0]!.text;
+		const parsed = JSON.parse(text.slice(text.indexOf("{")));
+		assert.equal(parsed.count, 1);
+		assert.match(parsed.reply, /delegated from codemode/);
+		assert.equal(parsed.status, "idle");
+		assert.equal(parsed.stopped, "idle");
+	});
+});

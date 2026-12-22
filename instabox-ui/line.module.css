@@ -1,0 +1,49 @@
+.plot {
+	min-inline-size: 0;
+}
+
+.plot svg {
+	display: block;
+}
+
+.plot text {
+	fill: var(--semantic-color-text-secondary);
+	font-size: 11px;
+}
+
+.grid,
+.cursor {
+	stroke: var(--semantic-color-border-secondary);
+	shape-rendering: crispEdges;
+}
+
+.cursor {
+	stroke: var(--semantic-color-border-primary);
+}
+
+.line {
+	fill: none;
+	stroke-width: 2;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+}
+
+.read {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px 14px;
+	margin: 4px 0 0;
+	color: var(--semantic-color-text-secondary);
+}
+
+.read > span {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.read i {
+	inline-size: 10px;
+	block-size: 3px;
+	border-radius: 2px;
+}

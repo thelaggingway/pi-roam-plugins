@@ -1,0 +1,279 @@
+// The context breakdown of one conversation: how full its window is, its tokens by kind, speed, time and cost, and a
+// row per turn. Drawn by the chip's drawer and by the side view.
+
+import type { SessionId } from "@earendil-works/pi-roam/v1";
+import { ErrorLine, NotAvailable, useHeld } from "@earendil-works/pi-roam/v1/web";
+import { useMemo } from "react";
+import { type LiveResponse, type ResponseRow, SessionStats, type Totals, UNKNOWN } from "./contract.ts";
+import { cacheHitRate, meanTtft, tokensPerSecond } from "./figures.ts";
+import { duration, money, orDash, percent, speed, tokens } from "./format.ts";
+import { KINDS } from "./kinds.ts";
+import styles from "./stats.module.css";
+import { totalsOf, turnsOf } from "./turns.ts";
+
+const READ = ["responses", "live"] as const;
+
+/** A session's figures as its hold answers them. */
+export function useSessionStats(session: SessionId) {
+	const params = useMemo(() => ({ session }), [session]);
+	return useHeld(SessionStats, params, READ);
+}
+
+/** Of `conversation` (left out: the one that answered first, the session's main one), the rows. */
+export function rowsOf(rows: readonly ResponseRow[], conversation: string | undefined): readonly ResponseRow[] {
+	const of = conversation ?? rows[0]?.conversation;
+	return rows.filter((row) => row.conversation === of);
+}
+
+export function Breakdown({
+	session,
+	conversation,
+}: {
+	readonly session: SessionId;
+	readonly conversation: string | undefined;
+}) {
+	const hold = useSessionStats(session);
+	switch (hold.kind) {
+		case "loading":
+			return null;
+		case "unavailable":
+			return <NotAvailable />;
+		case "failed":
+			return <ErrorLine text={hold.error} />;
+		case "ready": {
+			const { responses, live } = hold.held.data;
+			return <Shown all={responses.rows} conversation={conversation} live={live} />;
+		}
+	}
+}
+
+function Shown({
+	all,
+	conversation,
+	live,
+}: {
+	readonly all: readonly ResponseRow[];
+	readonly conversation: string | undefined;
+	readonly live: LiveResponse | null;
+}) {
+	const rows = useMemo(() => rowsOf(all, conversation), [all, conversation]);
+	const totals = useMemo(() => totalsOf(rows), [rows]);
+	const last = rows.at(-1);
+	if (last === undefined)
+		return (
+			<div className={`${styles.root} ${styles.breakdown}`} data-stats-breakdown="">
+				<p className={styles.empty}>
+					{live === null ? "No responses yet. Send a message and its figures show here." : "Answering…"}
+				</p>
+			</div>
+		);
+	return (
+		<div className={`${styles.root} ${styles.breakdown}`} data-selectable="" data-stats-breakdown="">
+			<Context last={last} />
+			<Tokens totals={totals} />
+			<Speed last={last} live={live} rows={rows} totals={totals} />
+			<Turns rows={rows} />
+			{all.length === rows.length ? null : (
+				<p className={styles.note}>
+					Whole session, subagents included: {tokens(sumOf(all))} tokens, {money(totalsOf(all).cost)}.
+				</p>
+			)}
+		</div>
+	);
+}
+
+/** The window: used of its size. */
+function Context({ last }: { readonly last: ResponseRow }) {
+	const { contextTokens: used, contextWindow: size } = last;
+	const share = size === 0 ? undefined : Math.min(1, used / size);
+	return (
+		<section className={styles.section} data-stats-context="">
+			<h3>Context window</h3>
+			<div className={styles.headline}>
+				<strong>{orDash(share, percent)}</strong>
+				<span>
+					{used.toLocaleString("en-US")} of{" "}
+					{size === 0 ? "an unknown size" : `${size.toLocaleString("en-US")} tokens`}
+				</span>
+			</div>
+			<Meter share={share ?? 0} />
+		</section>
+	);
+}
+
+/** A bar filled to `share`, warning from 80% and negative from 95%, as compaction nears. */
+export function Meter({ share }: { readonly share: number }) {
+	const level = share < 0.8 ? "neutral" : share < 0.95 ? "warning" : "negative";
+	return (
+		<span aria-hidden className={styles.meter}>
+			<span className={styles.fill} data-level={level} style={{ display: "block", inlineSize: `${share * 100}%` }} />
+		</span>
+	);
+}
+
+/** Every token the conversation was charged for, by kind. */
+function Tokens({ totals }: { readonly totals: Totals }) {
+	const all = totals.input + totals.output + totals.cacheRead + totals.cacheWrite;
+	const share = (value: number) => (all === 0 ? "–" : percent(value / all));
+	return (
+		<section className={styles.section} data-stats-tokens="">
+			<h3>Tokens in this conversation</h3>
+			<span aria-hidden className={styles.stack}>
+				{KINDS.map(({ key }) =>
+					totals[key] === 0 ? null : <span data-kind={key} key={key} style={{ flexGrow: totals[key] / all }} />,
+				)}
+			</span>
+			<dl className={styles.rows}>
+				{KINDS.map(({ key, label }) => (
+					<div data-kind={key} key={key}>
+						<dt>
+							<span className={styles.swatch} />
+							{label}
+						</dt>
+						<dd>{totals[key].toLocaleString("en-US")}</dd>
+						<dd>{share(totals[key])}</dd>
+					</div>
+				))}
+				<div>
+					<dt className={styles.sub}>Reasoning, part of output</dt>
+					<dd>{totals.reasoning.toLocaleString("en-US")}</dd>
+					<dd>{totals.output === 0 ? "–" : `${percent(totals.reasoning / totals.output)} of output`}</dd>
+				</div>
+				<div>
+					<dt>Cache hit rate</dt>
+					<dd>{orDash(cacheHitRate(totals), percent)}</dd>
+					<dd>of the prompt</dd>
+				</div>
+			</dl>
+		</section>
+	);
+}
+
+function Speed({
+	rows,
+	last,
+	totals,
+	live,
+}: {
+	readonly rows: readonly ResponseRow[];
+	readonly last: ResponseRow;
+	readonly totals: Totals;
+	readonly live: LiveResponse | null;
+}) {
+	const answering = live !== null && live.conversation === last.conversation;
+	const now = answering ? liveSpeed(live) : lastSpeed(last);
+	const first = answering ? live.ttftMs : last.ttftMs;
+	const responseMs = rows.reduce((sum, row) => sum + row.durationMs, 0);
+	const billed = rows.every((row) => row.costBilled);
+	const catalog = rows.every((row) => !row.costBilled);
+	return (
+		<section className={styles.section} data-stats-speed="">
+			<h3>Speed, time and cost</h3>
+			<div className={styles.tiles}>
+				<Tile
+					label={answering ? "Now (estimate)" : "Last response"}
+					note={`${orDash(tokensPerSecond(totals), speed)} on average`}
+					value={orDash(now, speed)}
+				/>
+				<Tile
+					label="First token (approx.)"
+					note={`${orDash(meanTtft(totals), duration)} on average`}
+					value={first === UNKNOWN ? "–" : duration(first)}
+				/>
+				<Tile label="Response time" note={`${totals.responses} responses`} value={duration(responseMs)} />
+				<Tile
+					label="Tool time"
+					note={`${rows.reduce((sum, row) => sum + row.toolCalls, 0)} calls`}
+					value={duration(totals.toolMs)}
+				/>
+				<Tile
+					label="Cost"
+					note={billed ? "billed by the provider" : catalog ? "from catalog prices" : "billed and catalog prices"}
+					value={money(totals.cost)}
+				/>
+			</div>
+		</section>
+	);
+}
+
+function Tile({ label, value, note }: { readonly label: string; readonly value: string; readonly note: string }) {
+	return (
+		<div className={styles.tile}>
+			<span>{label}</span>
+			<strong>{value}</strong>
+			<span>{note}</span>
+		</div>
+	);
+}
+
+/** A row per turn, the newest first. */
+function Turns({ rows }: { readonly rows: readonly ResponseRow[] }) {
+	const turns = useMemo(() => turnsOf(rows), [rows]);
+	return (
+		<section className={styles.section} data-stats-turns="">
+			<h3>Turns</h3>
+			<div className={styles.tableWrap}>
+				<table className={styles.table}>
+					<thead>
+						<tr>
+							<th>#</th>
+							<th>Cost</th>
+							<th>Speed</th>
+							<th>First token</th>
+							<th>Input</th>
+							<th>Output</th>
+							<th>Reasoning</th>
+							<th>Cache read</th>
+							<th>Cache write</th>
+							<th>Cache hit</th>
+							<th>Responses</th>
+							<th>Tools</th>
+							<th>Context</th>
+							<th data-text="">Model</th>
+						</tr>
+					</thead>
+					<tbody>
+						{turns
+							.map((turn, at) => ({ turn, number: at + 1 }))
+							.reverse()
+							.map(({ turn: { turn, totals, responseMs, toolCalls, contextTokens, model }, number }) => (
+								<tr data-stats-turn={number} key={turn}>
+									<td>{number}</td>
+									<td>{money(totals.cost)}</td>
+									<td>{orDash(tokensPerSecond(totals), speed)}</td>
+									<td>{orDash(meanTtft(totals), duration)}</td>
+									<td>{tokens(totals.input)}</td>
+									<td>{tokens(totals.output)}</td>
+									<td>{tokens(totals.reasoning)}</td>
+									<td>{tokens(totals.cacheRead)}</td>
+									<td>{tokens(totals.cacheWrite)}</td>
+									<td>{orDash(cacheHitRate(totals), percent)}</td>
+									<td>
+										{totals.responses} · {duration(responseMs)}
+									</td>
+									<td>{toolCalls === 0 ? "–" : `${toolCalls} · ${duration(totals.toolMs)}`}</td>
+									<td>{tokens(contextTokens)}</td>
+									<td data-text="">{model}</td>
+								</tr>
+							))}
+					</tbody>
+				</table>
+			</div>
+		</section>
+	);
+}
+
+/** The newest response's speed. */
+export function lastSpeed(row: ResponseRow): number | undefined {
+	return row.durationMs === 0 || row.output === 0 ? undefined : row.output / (row.durationMs / 1000);
+}
+
+/** The speed of the response under way, estimated from what streamed; `undefined` before anything did. */
+export function liveSpeed(live: LiveResponse): number | undefined {
+	return live.elapsedMs === 0 || live.approxTokens === 0 ? undefined : live.approxTokens / (live.elapsedMs / 1000);
+}
+
+function sumOf(rows: readonly ResponseRow[]): number {
+	const { input, output, cacheRead, cacheWrite } = totalsOf(rows);
+	return input + output + cacheRead + cacheWrite;
+}

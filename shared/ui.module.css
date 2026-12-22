@@ -1,0 +1,512 @@
+/* The look the suite's full-page apps share. Elanor's tokens; series colours are the stats plugin's validated ones. */
+.app {
+	--series-1: light-dark(#257de0, #338ced);
+	--series-2: light-dark(#f47230, #e76624);
+	--series-3: light-dark(#00b894, #00a888);
+	--good: #0aac23;
+	--warn: #d28e05;
+	--bad: #dc3c3d;
+
+	box-sizing: border-box;
+	block-size: 100%;
+	padding: 24px 32px 48px;
+	overflow-y: auto;
+	color: var(--semantic-color-text-primary);
+	font: var(--semantic-typography-ui-tertiary);
+	letter-spacing: var(--semantic-typography-ui-tertiary-letter-spacing);
+	font-variant-numeric: tabular-nums;
+}
+
+.page {
+	display: flex;
+	flex-direction: column;
+	gap: 16px;
+	max-inline-size: 1240px;
+	margin-inline: auto;
+}
+
+.head,
+.bar,
+.actions,
+.cardHead {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px 12px;
+}
+
+.head,
+.cardHead {
+	justify-content: space-between;
+}
+
+.head h1 {
+	margin: 0;
+	font-size: 22px;
+	font-weight: 600;
+}
+
+.cardHead h2 {
+	margin: 0;
+	font-size: 13px;
+	font-weight: 600;
+}
+
+.tabs {
+	display: flex;
+	gap: 2px;
+	overflow-x: auto;
+	border-block-end: 1px solid var(--semantic-color-border-secondary);
+}
+
+.tabs a {
+	padding: 8px 12px;
+	border-block-end: 2px solid transparent;
+	color: var(--semantic-color-text-secondary);
+	text-decoration: none;
+	white-space: nowrap;
+}
+
+.tabs a[aria-current="page"] {
+	border-color: var(--semantic-color-text-primary);
+	color: var(--semantic-color-text-primary);
+	font-weight: 600;
+}
+
+.tabs a:focus-visible,
+.link:focus-visible,
+.rowLink:focus-visible {
+	outline: 2px solid var(--semantic-color-focus-ring);
+	outline-offset: -2px;
+}
+
+.banner {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px 16px;
+	padding: 10px 14px;
+	border: 1px solid var(--semantic-color-border-secondary);
+	border-inline-start: 3px solid var(--warn);
+	border-radius: 8px;
+}
+
+.card {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	min-inline-size: 0;
+	padding: 14px 16px;
+	border: 1px solid var(--semantic-color-border-secondary);
+	border-radius: 10px;
+}
+
+.grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(360px, 100%), 1fr));
+	gap: 16px;
+}
+
+.tiles {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+	gap: 10px;
+}
+
+.tile {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	padding: 10px 12px;
+	border: 1px solid var(--semantic-color-border-secondary);
+	border-radius: 8px;
+	color: var(--semantic-color-text-secondary);
+}
+
+.tile strong {
+	color: var(--semantic-color-text-primary);
+	font-size: 18px;
+	font-weight: 600;
+	line-height: 1.35;
+}
+
+.muted {
+	color: var(--semantic-color-text-secondary);
+}
+
+.empty {
+	margin: 0;
+	padding: 32px 12px;
+	color: var(--semantic-color-text-secondary);
+	text-align: center;
+}
+
+.badge {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	white-space: nowrap;
+}
+
+.badge::before {
+	content: "";
+	flex: none;
+	inline-size: 8px;
+	block-size: 8px;
+	border-radius: 50%;
+	background: var(--semantic-color-icon-secondary);
+}
+
+.badge[data-tone="good"]::before {
+	background: var(--good);
+}
+
+.badge[data-tone="warn"]::before {
+	background: var(--warn);
+}
+
+.badge[data-tone="bad"]::before {
+	background: var(--bad);
+}
+
+.badge[data-tone="busy"]::before {
+	background: var(--series-1);
+	animation: pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes pulse {
+	50% {
+		opacity: 0.3;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.badge[data-tone="busy"]::before {
+		animation: none;
+	}
+}
+
+.tableWrap {
+	overflow-x: auto;
+	border: 1px solid var(--semantic-color-border-secondary);
+	border-radius: 10px;
+}
+
+.table {
+	inline-size: 100%;
+	border-collapse: collapse;
+	white-space: nowrap;
+}
+
+.table th,
+.table td {
+	padding: 8px 12px;
+	text-align: start;
+}
+
+.table th {
+	color: var(--semantic-color-text-secondary);
+	font-weight: 500;
+}
+
+.table [data-number] {
+	text-align: end;
+}
+
+.table tbody tr {
+	border-block-start: 1px solid var(--semantic-color-border-secondary);
+}
+
+.group td {
+	background: var(--semantic-color-background-fill-secondary);
+	font-weight: 600;
+}
+
+.link {
+	padding: 0;
+	border: 0;
+	background: none;
+	color: var(--semantic-color-text-link);
+	font: inherit;
+	text-align: start;
+	text-decoration: none;
+	cursor: pointer;
+}
+
+.facts {
+	display: grid;
+	grid-template-columns: max-content 1fr;
+	gap: 6px 18px;
+	margin: 0;
+}
+
+.facts dt {
+	color: var(--semantic-color-text-secondary);
+}
+
+.facts dd {
+	overflow: hidden;
+	margin: 0;
+	text-overflow: ellipsis;
+	-webkit-user-select: text;
+	user-select: text;
+}
+
+.code {
+	overflow: auto;
+	max-block-size: 520px;
+	margin: 0;
+	padding: 12px 14px;
+	border-radius: 8px;
+	background: var(--semantic-color-background-fill-secondary);
+	font-family: var(--semantic-font-family-code, monospace);
+	font-size: 12px;
+	line-height: 1.55;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	-webkit-user-select: text;
+	user-select: text;
+}
+
+.form {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: end;
+	gap: 10px;
+}
+
+.field {
+	display: flex;
+	flex: 1 1 240px;
+	flex-direction: column;
+	gap: 4px;
+	color: var(--semantic-color-text-secondary);
+}
+
+/* In a card, which is a column, a field keeps its own height. */
+.card > .field {
+	flex: none;
+}
+
+.card > button {
+	align-self: start;
+}
+
+.select {
+	padding: 6px 10px;
+	border: 1px solid var(--semantic-color-border-secondary);
+	border-radius: 8px;
+	background: var(--semantic-color-background-surface);
+	color: var(--semantic-color-text-primary);
+	font: inherit;
+}
+
+.split {
+	display: grid;
+	grid-template-columns: minmax(220px, 300px) minmax(0, 1fr);
+	gap: 16px;
+	align-items: start;
+}
+
+.rows {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.rowLink {
+	display: flex;
+	flex-direction: column;
+	gap: 3px;
+	inline-size: 100%;
+	padding: 8px 10px;
+	border: 0;
+	border-radius: 8px;
+	background: none;
+	color: inherit;
+	font: inherit;
+	text-align: start;
+	cursor: pointer;
+}
+
+.rowLink[aria-current="true"] {
+	background: var(--semantic-color-background-fill-secondary);
+}
+
+@media (hover: hover) {
+	.rowLink:hover,
+	.table tbody tr:hover {
+		background: var(--semantic-color-background-fill-ghost-neutral-hover);
+	}
+}
+
+.rowTitle {
+	overflow: hidden;
+	color: var(--semantic-color-text-primary);
+	font-weight: 500;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.barTrack {
+	display: block;
+	overflow: hidden;
+	block-size: 8px;
+	border-radius: 4px;
+	background: var(--semantic-color-background-fill-secondary);
+}
+
+.barTrack > span {
+	display: block;
+	block-size: 100%;
+	min-inline-size: 2px;
+	border-radius: inherit;
+	background: var(--series-1);
+}
+
+@media (width < 48rem) {
+	.app {
+		padding: 14px 14px 40px;
+	}
+
+	.split {
+		grid-template-columns: minmax(0, 1fr);
+	}
+}
+
+/* Elanor's controls at the size of the text they stand in. */
+.app :is(button, [role="radiogroup"] *) {
+	font: var(--semantic-typography-ui-tertiary);
+}
+
+.app .actions button:not(.link),
+.app .table button:not(.link),
+.app .banner button {
+	padding-inline: 8px;
+}
+
+.check {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	cursor: pointer;
+}
+
+.area {
+	box-sizing: border-box;
+	inline-size: 100%;
+	padding: 8px 10px;
+	border: 1px solid var(--semantic-color-border-secondary);
+	border-radius: 8px;
+	background: var(--semantic-color-background-surface);
+	color: var(--semantic-color-text-primary);
+	font-family: var(--semantic-font-family-code, monospace);
+	font-size: 12px;
+	line-height: 1.5;
+	resize: vertical;
+}
+
+.checks {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+	flex-basis: 100%;
+	gap: 6px 16px;
+}
+
+.days {
+	display: flex;
+	align-items: end;
+	gap: 3px;
+	block-size: 96px;
+}
+
+.days > div {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	justify-content: end;
+	gap: 1px;
+	block-size: 100%;
+}
+
+.days span {
+	border-radius: 2px;
+	background: var(--good);
+}
+
+.days span[data-part="failed"] {
+	background: var(--bad);
+}
+
+.output {
+	max-block-size: 320px;
+}
+
+.deviceCode {
+	padding: 2px 8px;
+	border-radius: 6px;
+	background: var(--semantic-color-background-fill-secondary);
+	font-family: var(--semantic-font-family-code, monospace);
+	font-size: 15px;
+	letter-spacing: 0.06em;
+	-webkit-user-select: all;
+	user-select: all;
+}
+
+.stack {
+	display: flex;
+	flex-direction: column;
+	gap: 16px;
+	min-inline-size: 0;
+}
+
+.commandList {
+	overflow-y: auto;
+	max-block-size: 60vh;
+}
+
+.commandList h3 {
+	margin: 10px 10px 4px;
+	color: var(--semantic-color-text-secondary);
+	font-size: 11.5px;
+	font-weight: 600;
+}
+
+.commandList .rowLink {
+	padding-block: 5px;
+}
+
+.prose {
+	margin: 0;
+	white-space: pre-line;
+}
+
+.flag {
+	display: flex;
+	flex: 1 1 300px;
+	flex-direction: column;
+	gap: 3px;
+	min-inline-size: 0;
+}
+
+.flag .field {
+	flex: none;
+}
+
+/* A flag's words are the CLI's, some long: two lines, the rest in its tooltip. */
+.flag > .muted {
+	display: -webkit-box;
+	overflow: hidden;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
+	font-size: 11.5px;
+}
+
+.line {
+	min-inline-size: 0;
+	overflow-wrap: anywhere;
+}

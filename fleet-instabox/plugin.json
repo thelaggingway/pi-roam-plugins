@@ -1,0 +1,7 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "fleet.instabox",
+	"version": "0.1.0",
+	"title": "InstaBox Fleet",
+	"description": "Register InstaBox cloud sandboxes as Pi Roam execution machines with passive-read protection, owner-controlled SSH launching, and fail-closed deletion."
+}

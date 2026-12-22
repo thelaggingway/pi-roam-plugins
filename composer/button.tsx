@@ -1,0 +1,92 @@
+// The presets in a session's composer: one small button, its menu the presets offered here. A press switches the
+// conversation's model and thinking at once.
+
+import type { SessionId } from "@earendil-works/pi-roam/v1";
+import type { ConversationKey } from "@earendil-works/pi-roam/v1/harness";
+import { ErrorLine, Menu, useAction, usePopup } from "@earendil-works/pi-roam/v1/web";
+import { MeModalRoute } from "@earendil-works/pi-roam/v1/web/chrome";
+import { useModalRouteHref } from "@earendil-works/pi-roam/v1/web/kit";
+import { usePreference } from "@earendil-works/pi-roam/v1/web/preferences";
+import { useSessionModels } from "@earendil-works/pi-roam/v1/web/providers";
+import { useSessionAgent } from "@earendil-works/pi-roam/v1/web/sessions";
+import type { ComposerButtonProps } from "@earendil-works/pi-roam/v1/web/transcript";
+import styles from "./composer.module.css";
+import { choiceOf, Presets } from "./presets.ts";
+
+/** Nothing on a new session's screen, which has no agent to set yet. */
+export function PresetButton({ where: { session, conversation }, focus }: ComposerButtonProps) {
+	return session === undefined || conversation === undefined ? null : (
+		<Button conversation={conversation} focus={focus} session={session} />
+	);
+}
+
+const NO_READ = [] as const;
+
+function Button({
+	session,
+	conversation,
+	focus,
+}: {
+	readonly session: SessionId;
+	readonly conversation: ConversationKey;
+	readonly focus: () => void;
+}) {
+	const [presets] = usePreference(Presets);
+	const models = useSessionModels(session, "own");
+	const agent = useSessionAgent(session, NO_READ);
+	const configure = agent.kind === "ready" ? agent.held.can.configure : undefined;
+	const action = useAction(configure);
+	const popup = usePopup();
+	const settings = useModalRouteHref();
+	if (models.kind !== "ready" || configure === undefined) return null;
+	const offered = presets.flatMap((preset) => {
+		const choice = choiceOf(preset, models.rows);
+		return choice === undefined ? [] : [{ preset, choice }];
+	});
+	if (offered.length === 0) return null;
+	return (
+		<>
+			<Menu.Root popup={popup}>
+				<Menu.Trigger
+					render={
+						<button
+							aria-label="Presets"
+							className={styles.button}
+							data-composer-presets=""
+							title="Presets: a model and its thinking"
+							type="button"
+						>
+							@
+						</button>
+					}
+				/>
+				<Menu.Portal>
+					<Menu.Positioner align="start" side="top" sideOffset={6}>
+						<Menu.Popup data-composer-menu="">
+							{offered.map(({ preset, choice }) => (
+								<Menu.Item
+									key={preset.alias}
+									onClick={() => {
+										void action.overlap((ctx) => configure.setModel({ conversation, model: choice }, ctx));
+										focus();
+									}}
+								>
+									<span className={styles.item}>
+										<b>@{preset.alias}</b>
+										<span>{preset.model}</span>
+										<small>{preset.thinking}</small>
+									</span>
+								</Menu.Item>
+							))}
+							<Menu.Separator />
+							<Menu.LinkItem href={settings(MeModalRoute, ["presets"])}>
+								<span className={styles.item}>Edit presets…</span>
+							</Menu.LinkItem>
+						</Menu.Popup>
+					</Menu.Positioner>
+				</Menu.Portal>
+			</Menu.Root>
+			<ErrorLine text={action.error} />
+		</>
+	);
+}

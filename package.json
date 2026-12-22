@@ -1,0 +1,50 @@
+{
+	"name": "pi-roam-plugins",
+	"version": "0.1.0",
+	"private": true,
+	"type": "module",
+	"chord": {
+		"plugins": [
+			"ascend",
+			"feed",
+			"canvas",
+			"teams",
+			"composer",
+			"stats",
+			"amp",
+			"capy",
+			"instabox-ui",
+			"acp",
+			"fleet-instabox"
+		]
+	},
+	"engines": {
+		"node": ">=26.15.1"
+	},
+	"peerDependencies": {
+		"@earendil-works/pi-roam": "^1.10.0"
+	},
+	"devDependencies": {
+		"@biomejs/biome": "2.3.5",
+		"typescript": "7.1.1-rc"
+	},
+	"scripts": {
+		"typecheck": "tsc --noEmit -p .",
+		"format": "biome check --write .",
+		"check": "tsc --noEmit -p . && biome check --error-on-warnings . && pi-roam plugin check .",
+		"test": "node --disable-warning=ExperimentalWarning --import @earendil-works/pi-roam/v1/testing/register --test --test-timeout=120000 --test-force-exit \"*/test/*.test.ts\" \"shared/*/test/*.test.ts\"",
+		"link": "sh scripts/link-release.sh"
+	},
+	"description": "Zero-fork Pi Roam 1.10.0 plugin suite: Ascend workspace UI, Stats, Instabox UI, Amp, Capy, ACP (Antigravity & Mistral Vibe), and Fleet Instabox VM runner.",
+	"exports": {
+		"./ascend/contract": "./ascend/contract.ts",
+		"./ascend/contract.web": "./ascend/contract.web.ts",
+		"./stats/contract": "./stats/contract.ts",
+		"./stats/contract.web": "./stats/contract.web.ts",
+		"./amp/contract": "./amp/contract.ts",
+		"./capy/contract": "./capy/contract.ts",
+		"./instabox-ui/contract": "./instabox-ui/contract.ts",
+		"./acp/contract": "./acp/contract.ts",
+		"./fleet-instabox/contract": "./fleet-instabox/contract.ts"
+	}
+}

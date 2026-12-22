@@ -1,0 +1,63 @@
+/* Elanor's tokens only: the section and the button show in Pi's own app too. */
+.button {
+	display: inline-grid;
+	place-items: center;
+	inline-size: 26px;
+	block-size: 26px;
+	border: 1px solid var(--semantic-color-border-secondary);
+	border-radius: 999px;
+	background: none;
+	color: var(--semantic-color-text-secondary);
+	font: 500 13px var(--semantic-font-family-ui);
+	cursor: pointer;
+}
+
+.item {
+	display: flex;
+	align-items: baseline;
+	gap: 10px;
+	font: 500 13px var(--semantic-font-family-ui);
+}
+
+.item small {
+	margin-inline-start: auto;
+	color: var(--semantic-color-text-secondary);
+}
+
+.section {
+	display: grid;
+	justify-items: start;
+	gap: 14px;
+}
+
+.section > p {
+	margin: 0;
+	color: var(--semantic-color-text-secondary);
+}
+
+.section ul {
+	display: grid;
+	gap: 6px;
+	inline-size: 100%;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.section li {
+	display: grid;
+	grid-template-columns: 110px minmax(0, 1fr) auto auto auto;
+	align-items: center;
+	gap: 4px;
+}
+
+.model {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	min-inline-size: 0;
+}
+
+.model small {
+	color: var(--semantic-color-text-secondary);
+}
