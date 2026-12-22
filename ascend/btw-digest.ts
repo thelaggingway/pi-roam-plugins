@@ -1,87 +1,146 @@
-// Pure context-digest builder for Side chat (BTW): extracts readable user & assistant snippets from
-// Durable's conversation entries without touching the main transcript or dumping raw binary/tool payloads.
+// Context-digest builder for Side chat (BTW): parses Pi Roam's real Durable `EntryRecord` format
+// (`entry.model` messages, compaction summaries, chat entries, and compact tool-call file trails)
+// without ever writing to the main session's transcript or dumping raw binary/toolResult payloads.
 
-const MAX_SNIPPET_CHARS = 450;
-const MAX_TOTAL_CHARS = 3_500;
+const MAX_SNIPPET_CHARS = 700;
+const MAX_TOTAL_CHARS = 8_000;
 
-function extractText(raw: unknown): string {
-	if (typeof raw === "string") return raw.trim();
-	if (Array.isArray(raw)) {
-		const parts: string[] = [];
-		for (const item of raw) {
-			if (typeof item === "string") {
-				parts.push(item);
-			} else if (typeof item === "object" && item !== null) {
-				const rec = item as Record<string, unknown>;
-				if (rec.type === "text" && typeof rec.text === "string") parts.push(rec.text);
-			}
+function extractTextParts(content: unknown): { readonly text: string; readonly toolHints: readonly string[] } {
+	if (typeof content === "string") return { text: content.trim(), toolHints: [] };
+	if (!Array.isArray(content)) return { text: "", toolHints: [] };
+	const texts: string[] = [];
+	const toolHints: string[] = [];
+	for (const part of content) {
+		if (typeof part === "string") {
+			texts.push(part);
+			continue;
 		}
-		return parts.join("\n").trim();
+		if (typeof part !== "object" || part === null) continue;
+		const rec = part as Record<string, unknown>;
+		if (rec.type === "text" && typeof rec.text === "string") {
+			const trimmed = rec.text.trim();
+			// Skip Pi Roam's internal `<sender ...>` envelope block in user inputs.
+			if (trimmed !== "" && !trimmed.startsWith("<sender ")) texts.push(trimmed);
+		} else if (rec.type === "toolCall" && typeof rec.name === "string") {
+			const args =
+				typeof rec.arguments === "object" && rec.arguments !== null
+					? (rec.arguments as Record<string, unknown>)
+					: undefined;
+			const path =
+				typeof args?.path === "string" ? args.path : typeof args?.file === "string" ? args.file : undefined;
+			toolHints.push(path ? `${rec.name}(${path})` : rec.name);
+		}
 	}
-	return "";
+	return { text: texts.join("\n").trim(), toolHints };
 }
 
-function summarizeEntry(entry: unknown): { readonly role: string; readonly text: string } | undefined {
-	if (typeof entry !== "object" || entry === null) return undefined;
-	const rec = entry as Record<string, unknown>;
-	const msg =
-		typeof rec.message === "object" && rec.message !== null
-			? (rec.message as Record<string, unknown>)
-			: typeof rec.data === "object" && rec.data !== null
-				? (rec.data as Record<string, unknown>)
-				: rec;
-	const roleRaw = typeof msg.role === "string" ? msg.role : typeof rec.kind === "string" ? rec.kind : "";
+function summarizeModelMessage(
+	msg: Record<string, unknown>,
+	entryKind: string,
+): { readonly role: string; readonly text: string } | undefined {
+	const roleRaw = typeof msg.role === "string" ? msg.role : "";
 	if (roleRaw === "toolResult" || roleRaw === "tool") return undefined;
-	const text =
-		extractText(msg.content) ||
-		(typeof msg.said === "string" ? msg.said.trim() : "") ||
-		(typeof msg.text === "string" ? msg.text.trim() : "");
-	if (text === "") return undefined;
+	const { text, toolHints } = extractTextParts(msg.content);
+	if (text === "" && toolHints.length === 0) return undefined;
 	const role =
-		roleRaw === "assistant"
-			? "Assistant"
-			: roleRaw === "user" || roleRaw.includes("input") || roleRaw.includes("chat")
-				? "User"
-				: "Context";
+		entryKind === "pi.compaction"
+			? "Summary"
+			: roleRaw === "assistant"
+				? "Assistant"
+				: roleRaw === "user"
+					? "User"
+					: "Context";
 	const clipped = text.length > MAX_SNIPPET_CHARS ? `${text.slice(0, MAX_SNIPPET_CHARS)}…` : text;
-	return { role, text: clipped };
+	const toolsSuffix = toolHints.length > 0 ? ` [tools: ${toolHints.slice(0, 6).join(", ")}]` : "";
+	return { role, text: `${clipped}${toolsSuffix}`.trim() };
 }
 
-/** Formats a compact read-only context block for seeding a Side chat (BTW) session's first message. */
+function summarizeEntry(entry: unknown): { readonly role: string; readonly text: string }[] {
+	if (typeof entry !== "object" || entry === null) return [];
+	const rec = entry as Record<string, unknown>;
+	const kind = typeof rec.kind === "string" ? rec.kind : "";
+	if (kind === "pi.tool-result") return [];
+
+	// Pi Roam `ChatEntry` (`pi.sessions.chat`): `{ kind, data: { said } }`
+	if (typeof rec.data === "object" && rec.data !== null) {
+		const data = rec.data as Record<string, unknown>;
+		if (typeof data.said === "string" && data.said.trim() !== "") {
+			const clipped =
+				data.said.trim().length > MAX_SNIPPET_CHARS
+					? `${data.said.trim().slice(0, MAX_SNIPPET_CHARS)}…`
+					: data.said.trim();
+			return [{ role: "User", text: clipped }];
+		}
+	}
+
+	// Pi Roam Durable `EntryRecord`: `{ kind, model?: Message[] }`
+	if (Array.isArray(rec.model)) {
+		const out: { readonly role: string; readonly text: string }[] = [];
+		for (const item of rec.model) {
+			if (typeof item !== "object" || item === null) continue;
+			const summary = summarizeModelMessage(item as Record<string, unknown>, kind);
+			if (summary !== undefined) out.push(summary);
+		}
+		if (out.length > 0) return out;
+	}
+
+	// Fallback for generic `{ message }` shapes
+	if (typeof rec.message === "object" && rec.message !== null) {
+		const summary = summarizeModelMessage(rec.message as Record<string, unknown>, kind);
+		return summary === undefined ? [] : [summary];
+	}
+	return [];
+}
+
+/** Builds the formatted context lines from oldest-to-newest entries, keeping the newest within budget. */
+export function extractBtwDigestLines(entries: readonly unknown[]): string[] {
+	const all: string[] = [];
+	for (const entry of entries) {
+		for (const item of summarizeEntry(entry)) {
+			all.push(`[${item.role}]: ${item.text}`);
+		}
+	}
+	// Keep the most recent turns within `MAX_TOTAL_CHARS` while preserving chronological order.
+	const kept: string[] = [];
+	let total = 0;
+	for (let i = all.length - 1; i >= 0; i--) {
+		const line = all[i]!;
+		if (total + line.length > MAX_TOTAL_CHARS && kept.length > 0) break;
+		kept.push(line);
+		total += line.length;
+	}
+	return kept.reverse();
+}
+
+/** Formats a compact read-only context block for seeding or refreshing a Side chat (BTW) session. */
 export function buildBtwPrompt({
 	question,
 	includeContext,
 	sessionName,
 	folder,
 	entries,
+	isRefresh = false,
 }: {
 	readonly question: string;
 	readonly includeContext: boolean;
 	readonly sessionName?: string;
 	readonly folder?: string;
 	readonly entries: readonly unknown[];
+	readonly isRefresh?: boolean;
 }): string {
 	const trimmed = question.trim();
 	if (!includeContext) return trimmed;
-	const lines: string[] = [];
-	let total = 0;
-	for (const entry of entries) {
-		const summary = summarizeEntry(entry);
-		if (summary === undefined) continue;
-		const line = `[${summary.role}]: ${summary.text}`;
-		if (total + line.length > MAX_TOTAL_CHARS) break;
-		lines.push(line);
-		total += line.length;
-	}
+	const lines = extractBtwDigestLines(entries);
 	const meta: string[] = [];
 	if (sessionName && sessionName.trim() !== "") meta.push(`Parent session: ${sessionName.trim()}`);
 	if (folder && folder.trim() !== "") meta.push(`Working folder: ${folder.trim()}`);
 	const header = meta.length > 0 ? `${meta.join("\n")}\n\n` : "";
 	if (lines.length === 0 && header === "") return trimmed;
+	const intro = isRefresh
+		? "Updated snapshot of the user's main session so this side chat has the latest context. Acknowledge briefly and wait for the next question unless one is asked below."
+		: "This is a quick side chat (BTW) spun off from the user's main session. Use the main session context below to answer concisely without modifying files unless explicitly asked.";
 	return `<btw-side-chat-context>
-This is a quick side chat (BTW) spun off from the user's main session. Answer concisely without modifying files unless explicitly asked.
+${intro}
 ${header}${lines.length > 0 ? `Recent main conversation excerpt:\n${lines.join("\n")}` : ""}
-</btw-side-chat-context>
-
-${trimmed}`;
+</btw-side-chat-context>${trimmed === "" ? "" : `\n\n${trimmed}`}`;
 }

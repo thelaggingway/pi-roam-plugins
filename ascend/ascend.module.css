@@ -2103,6 +2103,12 @@ html:not([data-yash-ascend]) .appearance {
 	font-size: 11px;
 }
 
+.btwHeadActions {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+}
+
 .btwBody {
 	display: flex;
 	flex: 1;

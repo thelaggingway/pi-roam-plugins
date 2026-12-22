@@ -40,21 +40,29 @@ export function BtwSidePane({ session, conversation }: SidePartProps<undefined>)
 	const [includeContext, setIncludeContext] = useState(true);
 	const [question, setQuestion] = useState("");
 	const [pendingFirst, setPendingFirst] = useState<PendingFirst>();
+	const [syncNote, setSyncNote] = useState<string>();
 	const action = useAction();
 
 	const make = root.kind === "ready" ? root.held.can.make : undefined;
 	const move = root.kind === "ready" ? root.held.can.move : undefined;
+	const btwConv = useHeld(
+		AgentConversation,
+		existingBtw === undefined ? undefined : { session: existingBtw, conversation: ROOT_MAIN },
+		NO_READ,
+	);
+
+	const readParentEntries = async (): Promise<readonly unknown[]> => {
+		if (parentConv.kind !== "ready" || parentConv.held.can.read === undefined) return [];
+		const readRes = await action.run((ctx) =>
+			parentConv.held.can.read!.entries({ order: "descending", limit: 30 }, ctx),
+		);
+		return readRes.kind === "done" ? readRes.value.items.toReversed() : [];
+	};
 
 	const startBtw = async () => {
 		const trimmed = question.trim();
 		if (trimmed === "" || make === undefined || model === null || model === undefined) return;
-		let entries: readonly unknown[] = [];
-		if (includeContext && parentConv.kind === "ready" && parentConv.held.can.read !== undefined) {
-			const readRes = await action.run((ctx) =>
-				parentConv.held.can.read!.entries({ order: "descending", limit: 16 }, ctx),
-			);
-			if (readRes.kind === "done") entries = readRes.value.items.toReversed();
-		}
+		const entries = includeContext ? await readParentEntries() : [];
 		const chosenLoc = loc.kind === "ready" ? loc.chosen : null;
 		const seeded = buildBtwPrompt({
 			question: trimmed,
@@ -81,12 +89,35 @@ export function BtwSidePane({ session, conversation }: SidePartProps<undefined>)
 		const btwId = sessionOf(created.value.workspace);
 		await triage.setBtw(session, btwId);
 		setQuestion("");
+		setSyncNote(undefined);
 		setPendingFirst({ btw: btwId, text: seeded });
+	};
+
+	const syncLatestContext = async () => {
+		if (existingBtw === undefined || btwConv.kind !== "ready" || btwConv.held.can.send === undefined) return;
+		const entries = await readParentEntries();
+		const chosenLoc = loc.kind === "ready" ? loc.chosen : null;
+		const digest = buildBtwPrompt({
+			question: "",
+			includeContext: true,
+			sessionName: parentName,
+			folder: chosenLoc?.folder,
+			entries,
+			isRefresh: true,
+		});
+		const res = await action.run((ctx) =>
+			btwConv.held.can.send!.submit(
+				{ parts: [digest], whenBusy: "followUp", requestId: `ascend-btw-sync-${existingBtw}-${Date.now()}` },
+				ctx,
+			),
+		);
+		if (res.kind === "done") setSyncNote("Synced latest main context");
 	};
 
 	const resetBtw = async () => {
 		if (existingBtw === undefined) return;
 		setPendingFirst(undefined);
+		setSyncNote(undefined);
 		await triage.setBtw(session, undefined);
 		if (move !== undefined) {
 			await action.run((ctx) => move.archiveWorkspace({ workspace: existingBtw, archived: true }, ctx));
@@ -99,17 +130,30 @@ export function BtwSidePane({ session, conversation }: SidePartProps<undefined>)
 				<header className={styles.btwHead}>
 					<span>
 						<b>Side chat (BTW)</b>
-						<small>Isolated from main transcript</small>
+						<small>{syncNote ?? "Seeded with main context · isolated from main transcript"}</small>
 					</span>
-					<Button
-						density="compact"
-						hierarchy="tertiary"
-						onClick={() => void resetBtw()}
-						pending={action.pending}
-						type="button"
-					>
-						Clear / New
-					</Button>
+					<div className={styles.btwHeadActions}>
+						<Button
+							density="compact"
+							disabled={btwConv.kind !== "ready" || btwConv.held.can.send === undefined}
+							hierarchy="secondary"
+							onClick={() => void syncLatestContext()}
+							pending={action.pending}
+							title="Pull latest turns from the main conversation into this side chat"
+							type="button"
+						>
+							Sync context
+						</Button>
+						<Button
+							density="compact"
+							hierarchy="tertiary"
+							onClick={() => void resetBtw()}
+							pending={action.pending}
+							type="button"
+						>
+							Clear / New
+						</Button>
+					</div>
 				</header>
 				<ErrorLine text={action.error ?? triage.error} />
 				{pendingFirst !== undefined && pendingFirst.btw === existingBtw ? (
