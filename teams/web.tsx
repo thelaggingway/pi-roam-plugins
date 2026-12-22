@@ -14,7 +14,6 @@ export default defineFacet((_host, self) => {
 			icon: GroupIcon,
 			key: "KeyT",
 			order: 3,
-			primary: true,
 			component: Teams,
 		},
 	]);

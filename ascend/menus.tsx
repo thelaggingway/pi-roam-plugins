@@ -1,12 +1,10 @@
-// The two menus at the window's top right (on a phone, in its bar): Views, every view, page and way to start in one
-// searched list; Layout, the five designs, mixed as one likes, with the theme, the rows' density and the background.
+// The Views switcher at the window's top right and footer: every enabled view, recent sessions (Pi + ACP),
+// and the full Settings grid in one searched directory. Layout menu and duplicate Start section removed.
 
-import { SegmentedControl } from "@earendil-works/elanor-react";
 import type { ThingId } from "@earendil-works/pi-roam/v1";
 import { CodingApp } from "@earendil-works/pi-roam/v1/coding";
 import { ModelProvider } from "@earendil-works/pi-roam/v1/providers";
 import {
-	AddIcon,
 	AppsIcon,
 	BoltIcon,
 	CheckIcon,
@@ -25,20 +23,20 @@ import {
 	Popover,
 	PublicIcon,
 	SettingsIcon,
-	useAction,
+	SmartToyIcon,
 	usePopup,
 	useRegistry,
 	useThings,
 	ViewColumn2Icon,
 } from "@earendil-works/pi-roam/v1/web";
-import { MeModalRoute, PluginsApp, Theme } from "@earendil-works/pi-roam/v1/web/chrome";
+import { MeModalRoute, PluginsApp } from "@earendil-works/pi-roam/v1/web/chrome";
 import { useModalRouteHref } from "@earendil-works/pi-roam/v1/web/kit";
-import { PreferenceSections, usePreference } from "@earendil-works/pi-roam/v1/web/preferences";
+import { PreferenceSections } from "@earendil-works/pi-roam/v1/web/preferences";
 import { type ComponentType, type ReactNode, useState } from "react";
+import { AcpProviderKind } from "../acp/contract.ts";
+import { acpHarnessLabel } from "./acp-sessions.tsx";
 import styles from "./ascend.module.css";
-import { DESIGNS, type Design, SCENES, sceneOfLook } from "./look.ts";
-import { ALL_SETTINGS, sessionSpot } from "./route.ts";
-import { Scene } from "./scenes.tsx";
+import { ALL_SETTINGS, acpSpot, sessionSpot } from "./route.ts";
 import type { Shell } from "./shell.tsx";
 
 type MenuProps = { readonly shell: Shell; readonly side: "top" | "bottom"; readonly children: ReactNode };
@@ -73,8 +71,27 @@ export function ViewsMenu({ shell, side, children }: MenuProps) {
 }
 
 function Directory({ shell, close }: { readonly shell: Shell; readonly close: () => void }) {
-	const { views, spot, go, sessions, zen } = shell;
+	const { views, spot, go, sessions, acpSessions, zen } = shell;
 	const [query, setQuery] = useState("");
+	const limit = query === "" ? 4 : 12;
+	const recentEntries: Entry[] = [
+		...sessions.rows.slice(0, limit).map(
+			(session): Entry => ({
+				id: session.id,
+				label: session.name,
+				to: () => go(sessionSpot(session.id)),
+			}),
+		),
+		...acpSessions.slice(0, limit).map(
+			(item): Entry => ({
+				id: `acp:${item.id}`,
+				label: item.name,
+				note: acpHarnessLabel(item.harness),
+				icon: SmartToyIcon,
+				to: () => go(acpSpot(item.id, item.workspace)),
+			}),
+		),
+	];
 	const sections: readonly (readonly [string, readonly Entry[]])[] = [
 		[
 			"Workspace",
@@ -93,17 +110,7 @@ function Directory({ shell, close }: { readonly shell: Shell; readonly close: ()
 				{ id: "zen", label: "Zen mode", note: "Only what you are looking at", icon: OpenInFullIcon, to: zen },
 			],
 		],
-		["Start", [{ id: "new", label: "New session", icon: AddIcon, to: () => go({ view: "new", piece: [] }) }]],
-		[
-			"Sessions",
-			sessions.rows.slice(0, query === "" ? 4 : 12).map(
-				(session): Entry => ({
-					id: session.id,
-					label: session.name,
-					to: () => go(sessionSpot(session.id)),
-				}),
-			),
-		],
+		["Sessions", recentEntries],
 	];
 	const words = query.toLowerCase().split(/\s+/);
 	const found = sections
@@ -181,7 +188,6 @@ function Directory({ shell, close }: { readonly shell: Shell; readonly close: ()
 								"data-ascend-entry": id,
 								title: note,
 							};
-							// Pi's own pages and sections are addresses: a link opens elsewhere too, as any does.
 							return typeof to === "string" ? (
 								<a {...same} href={to} key={id} onClick={close}>
 									{inner}
@@ -208,11 +214,12 @@ const AT_PI = [
 	["address", "Public address", "pi.public-address.address", PublicIcon, "The names this Pi answers on"],
 ] as const;
 
-/** Every settings page there is: the person's own sections, Pi's things, Pi itself. One that isn't here isn't listed. */
-function useSettings({ go, spot, pi }: Shell): readonly Entry[] {
+/** Every settings page there is: the person's own sections, Pi's things, ACP providers, Fleet controller, Pi itself. */
+function useSettings({ go, spot, pi, fleet }: Shell): readonly Entry[] {
 	const mine = useModalRouteHref();
 	const things = useThings(pi);
 	const providers = useThings(pi, { kind: ModelProvider });
+	const acpProviders = useThings(pi, { kind: AcpProviderKind });
 	const own = (id: string, label: string, icon: ComponentType, note: string): Entry => ({
 		id,
 		label,
@@ -232,22 +239,35 @@ function useSettings({ go, spot, pi }: Shell): readonly Entry[] {
 	const presets = sections.some(({ name }) => name === "presets");
 	const rows = things.kind === "ready" ? things.rows : [];
 	const provider = providers.kind === "ready" ? providers.rows[0] : undefined;
+	const acpProvider = acpProviders.kind === "ready" ? acpProviders.rows[0] : undefined;
 	return [
-		own("appearance", "Appearance", ViewColumn2Icon, "Layout, background, theme"),
+		own("appearance", "Appearance", ViewColumn2Icon, "Theme, custom colors, wallpaper"),
 		own("preferences", "Preferences", SettingsIcon, "Theme, language, transcript"),
 		own("keys", "Keybindings", KeyboardIcon, "Every keyboard shortcut"),
-		...(presets ? [own("presets", "Presets", BoltIcon, "Models under an @name")] : []),
+		...(presets ? [own("presets", "Presets", BoltIcon, "Favorite models and @aliases")] : []),
 		own("profile", "Profile", PersonIcon, "Your name and role"),
 		own("another-device", "Add a device", LinkIcon, "Sign in on another device"),
 		own("sign-ins", "Sign-ins", HistoryIcon, "Browsers and devices signed in as you"),
 		...(provider === undefined
 			? []
-			: [thing("providers", "Providers", NeurologyIcon, "Your model provider", provider.thing)]),
+			: [thing("providers", "Providers", NeurologyIcon, "Your model providers", provider.thing)]),
+		...(acpProvider === undefined
+			? []
+			: [thing("acp", "ACP Agents", SmartToyIcon, "Antigravity & Mistral Vibe ACP", acpProvider.thing)]),
+		...(fleet.controllerId === undefined
+			? []
+			: [thing("fleet", "InstaBox Fleet", ComputerIcon, "Cloud sandbox execution provider", fleet.controllerId)]),
 		...AT_PI.flatMap(([id, label, kind, icon, note]) => {
 			const row = rows.find((one) => one.kind === kind);
 			return row === undefined ? [] : [thing(id, label, icon, note, row.thing)];
 		}),
-		{ id: "plugins", label: "Plugins", icon: AppsIcon, note: "What this Pi runs", to: homePath([], PluginsApp) },
+		{
+			id: "plugins",
+			label: "Plugins",
+			icon: AppsIcon,
+			note: "Toggle optional plugins live",
+			to: homePath([], PluginsApp),
+		},
 		{
 			id: "settings",
 			label: "Global",
@@ -258,156 +278,4 @@ function useSettings({ go, spot, pi }: Shell): readonly Entry[] {
 		},
 		{ id: "coding", label: "Pi's own app", icon: OpenInNewIcon, to: homePath([], CodingApp) },
 	];
-}
-
-export function LayoutMenu({ shell, side, children }: MenuProps) {
-	const popup = usePopup();
-	return (
-		<Popover.Root popup={popup}>
-			<Popover.Trigger aria-label="Layout" className={styles.menuButton} data-ascend-layout-menu="">
-				{children}
-			</Popover.Trigger>
-			<Popover.Portal>
-				<Popover.Positioner align="end" side={side} sideOffset={6}>
-					<Popover.Popup aria-label="Layout" className={styles.layouts}>
-						<Layouts look={shell.look} setLook={shell.setLook} />
-					</Popover.Popup>
-				</Popover.Positioner>
-			</Popover.Portal>
-		</Popover.Root>
-	);
-}
-
-/** The look as a person sets it: in the Layout menu, and as the Appearance section of their settings. */
-export function Layouts({ look, setLook }: Pick<Shell, "look" | "setLook">) {
-	const [theme, setTheme] = usePreference(Theme);
-	const action = useAction();
-	return (
-		<>
-			<h2>Ascend layouts</h2>
-			{DESIGNS.map(({ key, label, sidebar, home }) => (
-				<button
-					aria-pressed={look.sidebar === key && look.home === key}
-					className={styles.layout}
-					data-ascend-design={key}
-					key={key}
-					onClick={() => setLook({ sidebar: key, home: key })}
-					type="button"
-				>
-					<Thumbnail design={key} />
-					<span className={styles.names}>
-						<span>
-							<b>{label}</b> · {sidebar}
-						</span>
-						<small>Home: {home.toLowerCase()}</small>
-					</span>
-				</button>
-			))}
-			<hr />
-			<h2>Mix and match</h2>
-			<div className={styles.mix}>
-				{(["sidebar", "home"] as const).map((part) => (
-					<label key={part}>
-						{part === "sidebar" ? "Sidebar" : "Home"}
-						<select
-							data-ascend-mix={part}
-							onChange={(event) => setLook({ [part]: event.currentTarget.value as Design })}
-							value={look[part]}
-						>
-							{DESIGNS.map(({ key, label }) => (
-								<option key={key} value={key}>
-									{label}
-								</option>
-							))}
-						</select>
-					</label>
-				))}
-			</div>
-			<hr />
-			<div className={styles.setting}>
-				Session rows
-				<SegmentedControl.Root
-					aria-label="Session rows"
-					density="compact"
-					onValueChange={([next]) => next !== undefined && setLook({ compact: next === "compact" })}
-					value={[look.compact ? "compact" : "comfortable"]}
-				>
-					<SegmentedControl.Item value="comfortable">Comfortable</SegmentedControl.Item>
-					<SegmentedControl.Item value="compact">Compact</SegmentedControl.Item>
-				</SegmentedControl.Root>
-			</div>
-			<div className={styles.setting}>
-				Theme
-				<SegmentedControl.Root
-					aria-label="Theme"
-					density="compact"
-					onValueChange={([next]) => {
-						if (next === "light" || next === "dark" || next === "system")
-							void action.overlap((ctx) => setTheme(next, ctx));
-					}}
-					value={[theme]}
-				>
-					<SegmentedControl.Item value="light">Light</SegmentedControl.Item>
-					<SegmentedControl.Item value="dark">Dark</SegmentedControl.Item>
-					<SegmentedControl.Item value="system">System</SegmentedControl.Item>
-				</SegmentedControl.Root>
-			</div>
-			<hr />
-			<h2>Background</h2>
-			<div className={styles.swatches}>
-				{SCENES.map(({ key, label }) => (
-					<button
-						aria-pressed={sceneOfLook(look) === key}
-						data-ascend-scene={key}
-						key={key}
-						onClick={() => setLook({ scene: key })}
-						type="button"
-					>
-						<Scene scene={key} small />
-						{label}
-					</button>
-				))}
-			</div>
-		</>
-	);
-}
-
-/** A design drawn small, in the live palette. */
-function Thumbnail({ design }: { readonly design: Design }) {
-	const side = { ridge: 21, vista: 8, traverse: 24, drift: 24, horizon: 21 }[design];
-	const box = design === "vista" ? [14, 14, 25, 12] : [side + 11, design === "drift" ? 20 : 16, 72 - side - 20, 9];
-	return (
-		<svg aria-hidden="true" className={styles.thumbnail} viewBox="0 0 72 46">
-			<path
-				d={design === "horizon" ? "M0 0h72v15l-13-4-12 5-14-4-12 3-21-6z" : "M0 46V36l12 5 13-2 14-1 33-7v15z"}
-				data-part="peak"
-			/>
-			<rect
-				data-part="side"
-				height={design === "drift" ? 41 : 46}
-				rx={design === "drift" ? 3 : 0}
-				width={design === "drift" ? 20 : side}
-				x={design === "drift" ? 2.5 : 0}
-				y={design === "drift" ? 2.5 : 0}
-			/>
-			{design === "traverse" ? <rect data-part="accent" height="46" width="7" /> : null}
-			{design === "vista"
-				? null
-				: [9, 16, 23, 30, 37].map((y) => (
-						<rect
-							data-part="line"
-							height="1.6"
-							key={y}
-							rx="0.8"
-							width={design === "traverse" ? 11 : 13}
-							x={design === "traverse" ? 10 : design === "drift" ? 6 : 4}
-							y={y}
-						/>
-					))}
-			<rect data-part="box" height={box[3]} rx="2.2" width={box[2]} x={box[0]} y={box[1]} />
-			{design === "vista"
-				? [14, 18.5, 23].map((y) => <rect data-part="line" height="1.6" key={y} rx="0.8" width="21" x="45" y={y} />)
-				: null}
-		</svg>
-	);
 }

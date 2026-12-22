@@ -1,6 +1,7 @@
-// Ascend's piece of the address: a view, then that view's own piece. A session is a view with its id.
+// Ascend's piece of the address: a view, then that view's own piece. Both Pi sessions (`/session/<id>`)
+// and ACP sessions (`/acp/<thingId>[/<workspaceId>]`) open inside Ascend cleanly.
 
-import { checkValue, type SessionId } from "@earendil-works/pi-roam/v1";
+import { checkValue, type SessionId, type ThingId, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { ConversationKey } from "@earendil-works/pi-roam/v1/harness";
 import type { RouteShape } from "@earendil-works/pi-roam/v1/web";
 
@@ -11,6 +12,8 @@ export const HOME: Spot = { view: "home", piece: [] };
 export const SETTINGS: Spot = { view: "settings", piece: [] };
 /** Pi's own, whatever the address is on. */
 export const ALL_SETTINGS: Spot = { view: "settings", piece: ["all"] };
+
+const UUID = /^[0-9a-f-]{36}$/;
 
 export const ascendRoute: RouteShape<Spot> = {
 	parse: ([view = "home", ...piece]) =>
@@ -23,6 +26,11 @@ export function sessionSpot(session: SessionId, helper?: ConversationKey): Spot 
 	return { view: "session", piece: helper === undefined ? [session] : [session, helper] };
 }
 
+/** An ACP session (`yash.acp.session`) opened inside Ascend. */
+export function acpSpot(thing: ThingId, workspace?: WorkspaceId): Spot {
+	return { view: "acp", piece: workspace === undefined ? [thing] : [thing, workspace] };
+}
+
 /** The subagent's conversation `spot` shows, checked: the address is a trust boundary. */
 export function shownHelper({ view, piece: [, key] }: Spot): ConversationKey | undefined {
 	return view === "session" && key !== undefined && checkValue(ConversationKey, key) === undefined
@@ -30,8 +38,18 @@ export function shownHelper({ view, piece: [, key] }: Spot): ConversationKey | u
 		: undefined;
 }
 
-/** The session `spot` shows; `undefined` for any other view. */
+/** The Pi session `spot` shows; `undefined` for any other view. */
 export function shownSession({ view, piece: [id] }: Spot): SessionId | undefined {
-	// Cast: an id's characters, checked; its own hold says whether it is a session the reader may see.
-	return view === "session" && id !== undefined && /^[0-9a-f-]{36}$/.test(id) ? (id as SessionId) : undefined;
+	return view === "session" && id !== undefined && UUID.test(id) ? (id as SessionId) : undefined;
+}
+
+/** The ACP session `spot` shows; `undefined` for any other view. */
+export function shownAcp(
+	{ view, piece: [thing, workspace] }: Spot,
+	fallbackWorkspace: WorkspaceId,
+): { readonly thing: ThingId; readonly workspace: WorkspaceId } | undefined {
+	if (view !== "acp" || thing === undefined || !UUID.test(thing)) return undefined;
+	const resolvedWorkspace =
+		workspace !== undefined && UUID.test(workspace) ? (workspace as WorkspaceId) : fallbackWorkspace;
+	return { thing: thing as ThingId, workspace: resolvedWorkspace };
 }

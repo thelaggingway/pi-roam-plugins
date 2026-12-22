@@ -13,19 +13,20 @@ export const STATUSES = [
 ] as const;
 export type Status = (typeof STATUSES)[number][0];
 
-/** "" of a place, group or machine: any. */
+/** "" of a place, group or machine: any. `vmOnly`: only sessions running on registered Fleet InstaBox VMs. */
 export type Filter = {
 	readonly query: string;
 	readonly status: Status;
 	readonly project: string;
 	readonly group: string;
 	readonly machine: string;
+	readonly vmOnly?: boolean;
 };
-export const NO_FILTER: Filter = { query: "", status: "open", project: "", group: "", machine: "" };
+export const NO_FILTER: Filter = { query: "", status: "open", project: "", group: "", machine: "", vmOnly: false };
 
 /** How many of its choices differ from what the list shows by itself; the search counts apart. */
-export function filtersOn({ status, project, group, machine }: Filter): number {
-	return [status !== "open", project !== "", group !== "", machine !== ""].filter(Boolean).length;
+export function filtersOn({ status, project, group, machine, vmOnly }: Filter): number {
+	return [status !== "open", project !== "", group !== "", machine !== "", vmOnly === true].filter(Boolean).length;
 }
 
 type Listed = Pick<Session, "id" | "name" | "project" | "projectName" | "state" | "answeredAt">;
@@ -44,6 +45,7 @@ export function sectionsOf<S extends Listed>({
 	triage,
 	groups,
 	machineOf,
+	vmMachines,
 	filter,
 	by,
 	now,
@@ -53,6 +55,7 @@ export function sectionsOf<S extends Listed>({
 	readonly triage: ReadonlyMap<string, Triage>;
 	readonly groups: readonly SessionGroup[];
 	readonly machineOf: (session: string) => string | undefined;
+	readonly vmMachines?: ReadonlySet<string>;
 	readonly filter: Filter;
 	readonly by: "none" | "project" | "group";
 	readonly now: number;
@@ -63,6 +66,7 @@ export function sectionsOf<S extends Listed>({
 		const kept = triage.get(session.id);
 		const text = `${session.name} ${session.projectName}`.toLowerCase();
 		const away = isAway(session, kept, now);
+		const machine = machineOf(session.id);
 		return (
 			words.every((word) => text.includes(word)) &&
 			(filter.status === "settled"
@@ -75,7 +79,8 @@ export function sectionsOf<S extends Listed>({
 							!away || filter.query.trim() !== "") &&
 			(filter.project === "" || session.project === filter.project) &&
 			(filter.group === "" || kept?.group === filter.group) &&
-			(filter.machine === "" || machineOf(session.id) === filter.machine)
+			(filter.machine === "" || machine === filter.machine) &&
+			(filter.vmOnly !== true || (machine !== undefined && (vmMachines?.has(machine) ?? false)))
 		);
 	};
 	const known = new Set<string>(sessions.map(({ id }) => id));
@@ -112,6 +117,28 @@ export function sectionsOf<S extends Listed>({
 		for (const [key, section] of held) sections.push({ key: `${by}:${key}`, ...section });
 	}
 	return sections.filter((section) => section.nodes.length > 0);
+}
+
+/** Filters ACP sessions by query and status so they live seamlessly in Ascend's single sidebar list. */
+export function filterAcpSessions<
+	T extends {
+		readonly name: string;
+		readonly harness: string;
+		readonly model: string;
+		readonly folder: string;
+		readonly state: "waiting" | "failed" | "working" | "quiet";
+	},
+>(items: readonly T[], filter: Filter): T[] {
+	if (filter.status === "archived" || filter.status === "settled" || filter.vmOnly === true) return [];
+	if (filter.project !== "" || filter.group !== "" || filter.machine !== "") return [];
+	const words = filter.query.toLowerCase().split(/\s+/).filter(Boolean);
+	return items.filter((item) => {
+		if (filter.status === "working" && item.state !== "working") return false;
+		if (filter.status === "needs" && item.state !== "waiting" && item.state !== "failed") return false;
+		if (words.length === 0) return true;
+		const hay = `${item.name} ${item.harness} ${item.model} ${item.folder} acp`.toLowerCase();
+		return words.every((word) => hay.includes(word));
+	});
 }
 
 /** The tab `step` away from `shown` among `tabs`, round the ends; the first when none shows. */

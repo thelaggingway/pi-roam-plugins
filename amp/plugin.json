@@ -4,5 +4,6 @@
 	"version": "0.1.0",
 	"title": "Amp",
 	"description": "Your AmpCode threads in Pi: read one as it is written, and follow up. The key stays in Pi's vault.",
-	"icon": "bolt"
+	"icon": "bolt",
+	"default": "off"
 }

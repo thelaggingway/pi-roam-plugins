@@ -1,4 +1,4 @@
-// The questions a session's menu asks: a new name, another machine or folder, a group, and whether it really goes.
+// The questions a session's menu and the top-left `+` menu ask: rename, move, delete, group, new project, new ACP session.
 
 import { Button, Input } from "@earendil-works/elanor-react";
 import type { SessionId } from "@earendil-works/pi-roam/v1";
@@ -6,19 +6,22 @@ import { Project } from "@earendil-works/pi-roam/v1/coding";
 import { AddThing, ConfirmSheet, ErrorLine, SheetFrame, useAction, useWorkspace } from "@earendil-works/pi-roam/v1/web";
 import { SessionLocation } from "@earendil-works/pi-roam/v1/web/sessions";
 import { useState } from "react";
+import { AcpSessionKind } from "../acp/contract.ts";
 import type { Session } from "../shared/sessions/sessions.ts";
 import styles from "./ascend.module.css";
 import { COLORS, type SessionGroup } from "./contract.ts";
-import { HOME, shownSession } from "./route.ts";
+import { acpSpot, HOME, shownSession } from "./route.ts";
 import type { Shell } from "./shell.tsx";
 
-/** `group`: `id` one to change, else a new one, for `session` if one was meant. `project`: new project at this Pi. */
+/** `group`: `id` one to change, else a new one, for `session` if one was meant. `project`/`acp`: create upfront at Pi. */
 export type Asked =
 	| { readonly kind: "rename" | "move" | "delete"; readonly session: SessionId }
 	| { readonly kind: "group"; readonly id?: string; readonly session?: SessionId }
-	| { readonly kind: "project" };
+	| { readonly kind: "project" }
+	| { readonly kind: "acp" };
 
 const MAKE_PROJECT = { kind: Project.name } as const;
+const MAKE_ACP = { kind: AcpSessionKind.name } as const;
 
 export function Dialogs({
 	shell,
@@ -32,6 +35,20 @@ export function Dialogs({
 	if (asked === undefined) return null;
 	if (asked.kind === "project") {
 		return <AddThing onAdded={onClose} onClose={onClose} opens start={MAKE_PROJECT} workspace={shell.pi} />;
+	}
+	if (asked.kind === "acp") {
+		return (
+			<AddThing
+				onAdded={(added) => {
+					onClose();
+					if (added.kind === "thing") shell.go(acpSpot(added.thing, shell.pi));
+				}}
+				onClose={onClose}
+				opens
+				start={MAKE_ACP}
+				workspace={shell.pi}
+			/>
+		);
 	}
 	if (asked.kind === "group") {
 		const group = shell.triage.groups.find(({ id }) => id === asked.id);

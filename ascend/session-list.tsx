@@ -1,12 +1,13 @@
-// The sessions of the sidebar: searched, filtered in one small panel, in sections, each with its subagents and nested
-// sessions below it. A right click anywhere on a row opens that session's menu.
+// The unified sidebar session list: native Pi sessions + folded ACP sessions (Antigravity, Mistral Vibe)
+// searched and filtered in one small panel. A right click anywhere on a Pi session row opens its triage menu.
 
-import type { SessionId, WorkspaceId } from "@earendil-works/pi-roam/v1";
+import type { EpochMs, SessionId, WorkspaceId } from "@earendil-works/pi-roam/v1";
 import {
 	ChevronRightIcon,
 	ContextMenu,
 	EditIcon,
 	ErrorLine,
+	SmartToyIcon,
 	useAction,
 	useArchived,
 	usePopup,
@@ -16,13 +17,23 @@ import {
 import { markOf, reasonOf, SessionMark, TimeAgo } from "@earendil-works/pi-roam/v1/web/sessions";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import type { Session } from "../shared/sessions/sessions.ts";
+import { type AcpSessionItem, acpHarnessLabel, acpStatusToState } from "./acp-sessions.tsx";
 import type { Agent } from "./agents.tsx";
 import styles from "./ascend.module.css";
 import type { Look } from "./look.ts";
-import { sessionSpot, shownSession } from "./route.ts";
+import { acpSpot, sessionSpot, shownAcp, shownSession } from "./route.ts";
 import { SessionItems } from "./session-menu.tsx";
 import type { Shell } from "./shell.tsx";
-import { filtersOn, isAway, NO_FILTER, type Node, STATUSES, type Status, sectionsOf } from "./tree.ts";
+import {
+	filterAcpSessions,
+	filtersOn,
+	isAway,
+	NO_FILTER,
+	type Node,
+	STATUSES,
+	type Status,
+	sectionsOf,
+} from "./tree.ts";
 
 type Props = { readonly shell: Shell };
 
@@ -38,8 +49,8 @@ function useNow(): number {
 	return now;
 }
 
-export function SessionList({ shell, timeline = false }: Props & { readonly timeline?: boolean }) {
-	const { sessions, triage, agents, look, filter, setFilter } = shell;
+export function SessionList({ shell }: Props) {
+	const { sessions, acpSessions, triage, agents, fleet, look, filter, setFilter } = shell;
 	const [open, setOpen] = useState(false);
 	const more = useAction();
 	const now = useNow();
@@ -51,14 +62,25 @@ export function SessionList({ shell, timeline = false }: Props & { readonly time
 				triage: triage.of,
 				groups: triage.groups,
 				machineOf: (id) => agents.get(id)?.machine,
+				vmMachines: fleet.machineIds,
 				filter,
 				by,
 				now,
 			}),
-		[sessions.rows, triage.of, triage.groups, agents, filter, by, now],
+		[sessions.rows, triage.of, triage.groups, agents, fleet.machineIds, filter, by, now],
+	);
+	const visibleAcp = useMemo(
+		() =>
+			filterAcpSessions(
+				acpSessions.map((item) => ({ ...item, state: acpStatusToState(item.status) })),
+				filter,
+			),
+		[acpSessions, filter],
 	);
 	const on = filtersOn(filter);
 	const loadMore = sessions.more;
+	const totalVisible = sections.length + visibleAcp.length;
+	const totalAll = sessions.rows.length + acpSessions.length;
 	return (
 		<section aria-label="Sessions" className={styles.sessions} data-compact={look.compact ? "" : undefined}>
 			<div className={styles.find}>
@@ -82,18 +104,30 @@ export function SessionList({ shell, timeline = false }: Props & { readonly time
 					{on === 0 ? null : on}
 				</button>
 			</div>
+			{filter.vmOnly === true ? (
+				<div className={styles.activeChipRow}>
+					<button
+						className={styles.activeFilterChip}
+						onClick={() => setFilter({ ...filter, vmOnly: false })}
+						type="button"
+					>
+						InstaBox VMs only ×
+					</button>
+				</div>
+			) : null}
 			{open ? <Filters shell={shell} by={by} on={on} /> : null}
 			{filter.status === "archived" ? (
 				<Archived pi={shell.pi} query={filter.query} />
 			) : (
 				<WithMenu shell={shell}>
-					<div className={styles.rows} data-timeline={timeline ? "" : undefined}>
+					<div className={styles.rows}>
 						{sections.map(({ key, title, nodes }) => (
 							<SessionSection key={key} nodes={nodes} now={now} shell={shell} title={title} />
 						))}
-						{sections.length === 0 && !sessions.loading ? (
+						{visibleAcp.length > 0 ? <AcpSection items={visibleAcp} shell={shell} /> : null}
+						{totalVisible === 0 && !sessions.loading ? (
 							<p className={styles.quiet}>
-								{sessions.rows.length === 0 ? (
+								{totalAll === 0 ? (
 									"No sessions yet."
 								) : (
 									<>
@@ -122,6 +156,62 @@ export function SessionList({ shell, timeline = false }: Props & { readonly time
 				</WithMenu>
 			)}
 		</section>
+	);
+}
+
+function AcpSection({
+	items,
+	shell,
+}: Props & {
+	readonly items: readonly (AcpSessionItem & { readonly state: "waiting" | "failed" | "working" | "quiet" })[];
+}) {
+	const [open, setOpen] = useState(true);
+	const current = shownAcp(shell.spot, shell.pi);
+	return (
+		<>
+			<button aria-expanded={open} className={styles.group} onClick={() => setOpen(!open)} type="button">
+				<ChevronRightIcon />
+				<span className={styles.grow}>ACP Agents</span>
+				{items.length}
+			</button>
+			{open
+				? items.map((item) => {
+						const active = current?.thing === item.id;
+						const label = acpHarnessLabel(item.harness);
+						return (
+							<div className={styles.line} key={item.id}>
+								<button
+									aria-current={active ? "page" : undefined}
+									className={styles.session}
+									data-ascend-acp={item.id}
+									data-state={item.state}
+									onClick={() => shell.go(acpSpot(item.id, item.workspace))}
+									type="button"
+								>
+									<span className={styles.mark}>
+										<i className={styles.acpDot} data-status={item.status} />
+									</span>
+									<span className={styles.names}>
+										<span>{item.name}</span>
+										<small>
+											<span className={styles.acpTag}>
+												<SmartToyIcon />
+												{label}
+											</span>
+											{item.model === "" ? "" : ` · ${item.model}`}
+										</small>
+									</span>
+									{item.updatedAt > 0 ? (
+										<time>
+											<TimeAgo at={item.updatedAt as EpochMs} />
+										</time>
+									) : null}
+								</button>
+							</div>
+						);
+					})
+				: null}
+		</>
 	);
 }
 
@@ -220,7 +310,7 @@ function Filters({
 	);
 }
 
-/** One menu for every row in `children`: the row under the pointer, or with the focus, says whose. */
+/** One menu for every Pi session row in `children`. */
 export function WithMenu({ shell, children }: Props & { readonly children: ReactNode }) {
 	const popup = usePopup();
 	const [target, setTarget] = useState<SessionId>();
@@ -232,7 +322,6 @@ export function WithMenu({ shell, children }: Props & { readonly children: React
 				onContextMenuCapture={(event) => {
 					const row = (event.target as Element).closest<HTMLElement>("[data-ascend-session]");
 					setTarget(row?.dataset.ascendSession as SessionId | undefined);
-					// Elsewhere the browser's own menu.
 					if (row === null) event.stopPropagation();
 				}}
 				render={<div />}
@@ -352,7 +441,6 @@ export function Row({
 }: Props & {
 	readonly session: Session;
 	readonly end?: ReactNode;
-	/** The button that opens what is below it. */
 	readonly fold?: ReactNode;
 	readonly away?: boolean;
 }) {

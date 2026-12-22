@@ -25,7 +25,6 @@ export default defineFacet((_host, self) => {
 			hue: "light-dark(#0b7a75, #4fd1c5)",
 			key: "KeyI",
 			order: 50,
-			primary: true,
 			component: InstaboxView,
 		},
 	]);

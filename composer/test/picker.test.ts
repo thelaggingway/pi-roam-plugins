@@ -1,0 +1,169 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import type { ModelId, ProviderId, ProviderRows } from "@earendil-works/pi-roam/v1/providers";
+import type { AcpProviderId } from "../../acp/contract.ts";
+import type { AcpBridgeProvider } from "../../shared/acp-bridge.ts";
+import {
+	buildProviderTabs,
+	filterPickerItems,
+	groupPickerItems,
+	initialTabId,
+	shortProviderLabel,
+	toggleFavoritePreset,
+	updateFavoriteThinking,
+} from "../picker-logic.ts";
+import type { Preset } from "../presets.ts";
+
+const ZERO_COST = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+
+const MODELS: readonly ProviderRows[] = [
+	{
+		provider: "prov-anthropic" as ProviderId,
+		name: "Anthropic",
+		providerName: "anthropic",
+		models: [
+			{
+				model: "claude-sonnet-4-6" as ModelId,
+				name: "Claude Sonnet 4.6",
+				reasoning: true,
+				contextWindow: 200_000,
+				cost: ZERO_COST,
+			},
+		],
+	},
+	{
+		provider: "prov-bifrost" as ProviderId,
+		name: "bifrost-opencode-go",
+		providerName: "bifrost-opencode-go",
+		models: [
+			{
+				model: "Coralbricks/deepseek-v4.1-flash" as ModelId,
+				name: "DeepSeek v4.1 Flash",
+				reasoning: true,
+				contextWindow: 128_000,
+				cost: ZERO_COST,
+			},
+			{
+				model: "Boundless/glm-5.3-flash" as ModelId,
+				name: "GLM 5.3 Flash",
+				reasoning: false,
+				contextWindow: 128_000,
+				cost: ZERO_COST,
+			},
+		],
+	},
+];
+
+const ACP: readonly AcpBridgeProvider[] = [
+	{
+		providerId: "acp-agy" as AcpProviderId,
+		name: "Antigravity",
+		harness: "antigravity",
+		ready: true,
+		statusLabel: "Ready",
+		models: [{ id: "gemini-4-neon", name: "Gemini 4 Neon", thoughtLevels: ["low", "medium", "high"] }],
+	},
+	{
+		providerId: "acp-vibe" as AcpProviderId,
+		name: "Mistral Vibe",
+		harness: "mistral-vibe",
+		ready: true,
+		statusLabel: "Ready",
+		models: [{ id: "devstral-2", name: "Devstral 2" }],
+	},
+];
+
+const PRESETS: readonly Preset[] = [
+	{ alias: "flash", provider: "prov-bifrost", model: "Coralbricks/deepseek-v4.1-flash", thinking: "low" },
+];
+
+describe("tabbed model picker logic", () => {
+	it("builds horizontal tabs for Favorites, native/Bifrost providers, and bridged ACP providers", () => {
+		const tabs = buildProviderTabs(MODELS, PRESETS, ACP);
+		assert.deepEqual(
+			tabs.map((t) => [t.kind, t.label]),
+			[
+				["favorites", "Favorites"],
+				["native", "Anthropic"],
+				["native", "opencode-go"],
+				["acp", "Antigravity"],
+				["acp", "Mistral Vibe"],
+			],
+		);
+		assert.equal(shortProviderLabel("bifrost-opencode-go"), "opencode-go");
+		assert.equal(
+			initialTabId(tabs, {
+				provider: "prov-bifrost" as ProviderId,
+				model: "Boundless/glm-5.3-flash" as ModelId,
+				thinking: "low",
+			}),
+			"native:prov-bifrost",
+		);
+	});
+
+	it("filters per-tab when search is empty and across ALL native + ACP providers when searching", () => {
+		const favs = filterPickerItems({
+			tabId: "favorites",
+			query: "",
+			models: MODELS,
+			presets: PRESETS,
+			acpProviders: ACP,
+		});
+		assert.equal(favs.length, 1);
+		assert.equal(favs[0]?.kind, "native");
+
+		const acpItems = filterPickerItems({
+			tabId: "acp:acp-vibe",
+			query: "",
+			models: MODELS,
+			presets: PRESETS,
+			acpProviders: ACP,
+		});
+		assert.equal(acpItems.length, 1);
+		assert.equal(acpItems[0]?.kind, "acp");
+
+		const crossSearch = filterPickerItems({
+			tabId: "native:prov-anthropic",
+			query: "devstral",
+			models: MODELS,
+			presets: PRESETS,
+			acpProviders: ACP,
+		});
+		assert.equal(crossSearch.length, 1);
+		assert.equal(crossSearch[0]?.kind, "acp");
+	});
+
+	it("groups multi-vendor gateway models into clean sub-sections", () => {
+		const bifrostItems = filterPickerItems({
+			tabId: "native:prov-bifrost",
+			query: "",
+			models: MODELS,
+			presets: PRESETS,
+		});
+		const sections = groupPickerItems(bifrostItems, "", "native:prov-bifrost");
+		assert.deepEqual(
+			sections.map((s) => s.label),
+			["Coralbricks", "Boundless"],
+		);
+	});
+
+	it("toggles favorite presets and updates their thinking level inline", () => {
+		const added = toggleFavoritePreset(PRESETS, {
+			provider: "prov-anthropic" as ProviderId,
+			model: "claude-sonnet-4-6",
+			thinking: "high",
+		});
+		assert.equal(added.length, 2);
+		assert.equal(added[1]?.alias, "claude-sonnet-4-6");
+
+		const updated = updateFavoriteThinking(added, "prov-anthropic" as ProviderId, "claude-sonnet-4-6", "xhigh");
+		assert.equal(updated?.[1]?.thinking, "xhigh");
+
+		const removed = toggleFavoritePreset(added, {
+			provider: "prov-anthropic" as ProviderId,
+			model: "claude-sonnet-4-6",
+			thinking: "high",
+		});
+		assert.equal(removed.length, 1);
+	});
+});

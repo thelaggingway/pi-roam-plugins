@@ -1,0 +1,476 @@
+/* T3-inspired horizontal-tabbed Model Picker using Pi Roam & Elanor semantic tokens. */
+
+.loadingGhost,
+.loadingField,
+.readOnly {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	font: 500 13px var(--semantic-font-family-ui);
+	color: var(--semantic-color-text-secondary);
+}
+
+.ghostTrigger,
+.fieldTrigger {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	max-inline-size: 100%;
+	border-radius: 8px;
+	font: 500 12.5px / 1.3 var(--semantic-font-family-ui);
+	color: var(--semantic-color-text-primary);
+	cursor: pointer;
+	transition: background-color 120ms ease;
+}
+
+.ghostTrigger {
+	padding: 4px 8px;
+	border: 0;
+	background: transparent;
+}
+
+.ghostTrigger:hover {
+	background: var(--semantic-color-background-fill-secondary);
+}
+
+.fieldTrigger {
+	padding: 6px 10px;
+	border: 1px solid var(--semantic-color-border-secondary);
+	background: var(--semantic-color-background-surface);
+}
+
+.fieldTrigger:hover {
+	background: var(--semantic-color-background-fill-secondary);
+}
+
+.triggerName {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.triggerProvider {
+	color: var(--semantic-color-text-secondary);
+	font-size: 11.5px;
+	white-space: nowrap;
+}
+
+.triggerThinking {
+	padding: 1px 6px;
+	border-radius: 999px;
+	background: var(--semantic-color-background-fill-secondary);
+	color: var(--semantic-color-text-secondary);
+	font-size: 11px;
+	font-weight: 600;
+	white-space: nowrap;
+}
+
+.rowValue small {
+	color: var(--semantic-color-text-secondary);
+}
+
+.popup {
+	z-index: 60;
+	padding: 0;
+	border: 1px solid var(--semantic-color-border-secondary);
+	border-radius: 12px;
+	background: var(--semantic-color-background-surface);
+	color: var(--semantic-color-text-primary);
+	box-shadow: 0 16px 40px rgb(0 0 0 / 24%);
+	overflow: hidden;
+}
+
+.panel {
+	display: flex;
+	flex-direction: column;
+	inline-size: min(440px, calc(100vw - 16px));
+	block-size: min(450px, calc(100dvh - 32px));
+	font-family: var(--semantic-font-family-ui);
+}
+
+.tabBar {
+	display: flex;
+	flex: none;
+	align-items: center;
+	gap: 4px;
+	padding: 6px 8px;
+	border-block-end: 1px solid var(--semantic-color-border-secondary);
+	background: var(--semantic-color-background-fill-secondary);
+}
+
+.tabScroll {
+	display: flex;
+	flex: 1;
+	min-inline-size: 0;
+	align-items: center;
+	gap: 4px;
+	overflow-x: auto;
+	scrollbar-width: none;
+}
+
+.tabScroll::-webkit-scrollbar {
+	display: none;
+}
+
+.tab {
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	gap: 5px;
+	block-size: 28px;
+	padding: 0 9px;
+	border: 1px solid transparent;
+	border-radius: 8px;
+	background: transparent;
+	color: var(--semantic-color-text-secondary);
+	font: 500 12px var(--semantic-font-family-ui);
+	white-space: nowrap;
+	cursor: pointer;
+}
+
+.tab svg {
+	inline-size: 13px;
+	block-size: 13px;
+}
+
+.tab:hover {
+	background: var(--semantic-color-background-fill-secondary-hover);
+	color: var(--semantic-color-text-primary);
+}
+
+.tab[data-active] {
+	border-color: var(--semantic-color-border-information);
+	background: var(--semantic-color-background-surface);
+	color: var(--semantic-color-text-primary);
+	font-weight: 600;
+}
+
+.tab small {
+	color: var(--semantic-color-text-secondary);
+	font-size: 10.5px;
+}
+
+.starIcon {
+	color: #d97706;
+	font-size: 13px;
+}
+
+.acpTabTag {
+	padding: 0 4px;
+	border-radius: 4px;
+	background: var(--semantic-color-background-fill-secondary);
+	font-size: 9.5px;
+	font-weight: 700;
+}
+
+.addProviderBtn {
+	display: inline-grid;
+	flex: none;
+	place-items: center;
+	inline-size: 28px;
+	block-size: 28px;
+	border: 0;
+	border-radius: 8px;
+	background: transparent;
+	color: var(--semantic-color-text-secondary);
+	cursor: pointer;
+}
+
+.addProviderBtn:hover {
+	background: var(--semantic-color-background-fill-secondary-hover);
+	color: var(--semantic-color-text-primary);
+}
+
+.searchBar {
+	display: flex;
+	flex: none;
+	align-items: center;
+	gap: 6px;
+	padding: 6px 10px;
+	border-block-end: 1px solid var(--semantic-color-border-secondary);
+}
+
+.searchInput {
+	flex: 1;
+	min-inline-size: 0;
+	border: 0;
+	background: transparent;
+	color: var(--semantic-color-text-primary);
+	font: 500 12.5px var(--semantic-font-family-ui);
+	outline: none;
+}
+
+.clearBtn {
+	inline-size: 20px;
+	block-size: 20px;
+	border: 0;
+	border-radius: 5px;
+	background: transparent;
+	color: var(--semantic-color-text-secondary);
+	cursor: pointer;
+}
+
+.clearBtn:hover {
+	background: var(--semantic-color-background-fill-secondary);
+	color: var(--semantic-color-text-primary);
+}
+
+.noModelBtn {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	padding: 7px 12px;
+	border: 0;
+	border-block-end: 1px solid var(--semantic-color-border-secondary);
+	background: transparent;
+	color: var(--semantic-color-text-secondary);
+	font: 500 12.5px var(--semantic-font-family-ui);
+	cursor: pointer;
+}
+
+.noModelBtn:hover {
+	background: var(--semantic-color-background-fill-secondary);
+	color: var(--semantic-color-text-primary);
+}
+
+.list {
+	flex: 1;
+	min-block-size: 0;
+	overflow-y: auto;
+	padding: 6px;
+}
+
+.empty {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 8px;
+	min-block-size: 160px;
+	padding: 16px;
+	text-align: center;
+	color: var(--semantic-color-text-secondary);
+	font-size: 12.5px;
+}
+
+.empty p {
+	margin: 0;
+}
+
+.section + .section {
+	margin-block-start: 8px;
+}
+
+.sectionLabel {
+	padding: 4px 8px 3px;
+	color: var(--semantic-color-text-secondary);
+	font-size: 11px;
+	font-weight: 600;
+	letter-spacing: 0.02em;
+	text-transform: uppercase;
+}
+
+.row {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	padding: 3px 6px;
+	border-radius: 8px;
+}
+
+.row[data-highlighted],
+.row:hover {
+	background: var(--semantic-color-background-fill-secondary);
+}
+
+.row[data-selected] {
+	background: color-mix(in oklab, var(--semantic-color-background-fill-primary) 13%, transparent);
+}
+
+.starBtn {
+	flex: none;
+	inline-size: 24px;
+	block-size: 24px;
+	padding: 0;
+	border: 0;
+	border-radius: 6px;
+	background: transparent;
+	color: var(--semantic-color-text-secondary);
+	font-size: 14px;
+	line-height: 1;
+	cursor: pointer;
+}
+
+.starBtn:hover {
+	background: var(--semantic-color-background-fill-secondary-hover);
+	color: #d97706;
+}
+
+.starBtn[data-starred] {
+	color: #d97706;
+}
+
+.rowMain {
+	display: flex;
+	flex: 1;
+	min-inline-size: 0;
+	align-items: center;
+	gap: 6px;
+	padding: 4px 2px;
+	border: 0;
+	background: transparent;
+	color: var(--semantic-color-text-primary);
+	text-align: start;
+	font: 500 12.5px / 1.3 var(--semantic-font-family-ui);
+	cursor: pointer;
+}
+
+.rowTitle {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	min-inline-size: 0;
+}
+
+.rowTitle > span {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.rowTitle small {
+	color: var(--semantic-color-text-secondary);
+	font-size: 11px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.aliasTag {
+	padding: 0 5px;
+	border-radius: 999px;
+	background: color-mix(in oklab, #d97706 16%, transparent);
+	color: light-dark(#9a5204, #fbbf24);
+	font-size: 10.5px;
+	font-weight: 600;
+}
+
+.acpBadge {
+	display: inline-grid;
+	flex: none;
+	place-items: center;
+	inline-size: 22px;
+	block-size: 22px;
+	border-radius: 6px;
+	background: var(--semantic-color-background-fill-secondary);
+	color: var(--semantic-color-text-link);
+}
+
+.acpBadge svg {
+	inline-size: 14px;
+	block-size: 14px;
+}
+
+.check {
+	flex: none;
+	color: var(--semantic-color-text-link);
+}
+
+.check svg {
+	inline-size: 15px;
+	block-size: 15px;
+}
+
+.effortPills {
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	gap: 2px;
+	padding: 2px;
+	border-radius: 7px;
+	background: color-mix(in srgb, var(--semantic-color-text-primary) 5%, transparent);
+}
+
+.effortPills button {
+	padding: 2px 5px;
+	border: 0;
+	border-radius: 5px;
+	background: transparent;
+	color: var(--semantic-color-text-secondary);
+	font: 500 10.5px var(--semantic-font-family-ui);
+	cursor: pointer;
+}
+
+.effortPills button:hover {
+	background: var(--semantic-color-background-surface);
+	color: var(--semantic-color-text-primary);
+}
+
+.effortPills button[aria-pressed="true"] {
+	background: var(--semantic-color-background-fill-primary);
+	color: #fff;
+	font-weight: 600;
+}
+
+.footer {
+	display: flex;
+	flex: none;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	padding: 7px 10px;
+	border-block-start: 1px solid var(--semantic-color-border-secondary);
+	background: var(--semantic-color-background-fill-secondary);
+}
+
+.thinkingStrip {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.footerLabel,
+.footerHint {
+	color: var(--semantic-color-text-secondary);
+	font-size: 11px;
+}
+
+.thinkingGroup {
+	display: inline-flex;
+	gap: 2px;
+	padding: 2px;
+	border-radius: 7px;
+	background: var(--semantic-color-background-surface);
+	border: 1px solid var(--semantic-color-border-secondary);
+}
+
+.thinkingGroup button {
+	padding: 2px 6px;
+	border: 0;
+	border-radius: 5px;
+	background: transparent;
+	color: var(--semantic-color-text-secondary);
+	font: 500 11px var(--semantic-font-family-ui);
+	cursor: pointer;
+}
+
+.thinkingGroup button[aria-pressed="true"] {
+	background: var(--semantic-color-background-fill-primary);
+	color: #fff;
+	font-weight: 600;
+}
+
+.editPresetsLink {
+	color: var(--semantic-color-text-link);
+	font-size: 11.5px;
+	font-weight: 500;
+	text-decoration: none;
+}
+
+.editPresetsLink:hover {
+	text-decoration: underline;
+}

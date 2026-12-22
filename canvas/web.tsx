@@ -14,7 +14,6 @@ export default defineFacet((_host, self) => {
 			icon: LanIcon,
 			key: "KeyC",
 			order: 2,
-			primary: true,
 			component: Canvas,
 		},
 	]);

@@ -5,5 +5,6 @@
 	"title": "Teams",
 	"description": "Several models on one thing: a council that argues a question and decides, or a swarm that splits a job up. Each is an ordinary session with subagents. A view of Ascend.",
 	"icon": "group",
+	"default": "off",
 	"requires": ["yash.ascend"]
 }

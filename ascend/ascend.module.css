@@ -54,68 +54,7 @@ html:root[data-yash-ascend][data-yash-ascend] {
 	--semantic-color-text-information: var(--ascend-accent);
 }
 
-/* The accent that suits each scene; `mountains` and `none` keep the blue above. */
-html:root[data-yash-ascend][data-yash-scene]:not([data-yash-scene="mountains"], [data-yash-scene="none"]) {
-	--ascend-side: light-dark(
-		color-mix(in oklab, var(--scene-primary) 3.5%, #fff),
-		color-mix(in oklab, var(--scene-accent) 5%, #0d1017)
-	);
-	--ascend-soft: light-dark(
-		color-mix(in oklab, var(--scene-primary) 11%, #fff),
-		color-mix(in oklab, var(--scene-accent) 17%, #10141c)
-	);
-	--ascend-hover: light-dark(
-		color-mix(in oklab, var(--scene-primary) 7%, #fff),
-		color-mix(in oklab, var(--scene-accent) 9%, #10141c)
-	);
-	--ascend-line: light-dark(
-		color-mix(in oklab, var(--scene-primary) 15%, #fff),
-		color-mix(in oklab, var(--scene-accent) 17%, #141821)
-	);
-	--ascend-accent: light-dark(var(--scene-primary), var(--scene-accent));
-	--ascend-primary: light-dark(var(--scene-primary), var(--scene-primary-dark));
-	--semantic-color-background-canvas: light-dark(
-		color-mix(in oklab, var(--scene-primary) 1.2%, #fff),
-		color-mix(in oklab, var(--scene-accent) 3%, #0a0d13)
-	);
-	--semantic-color-background-surface: light-dark(#fff, color-mix(in oklab, var(--scene-accent) 7%, #11151d));
-	--semantic-color-background-fill-primary-hover: color-mix(in oklab, var(--ascend-primary) 88%, #000);
-	--semantic-color-background-fill-primary-active: color-mix(in oklab, var(--ascend-primary) 78%, #000);
-	--semantic-color-background-fill-secondary: var(--ascend-hover);
-	--semantic-color-background-fill-secondary-hover: var(--ascend-soft);
-	--semantic-color-background-fill-secondary-active: var(--ascend-line);
-	--semantic-color-focus-halo: color-mix(in srgb, var(--ascend-primary) 30%, transparent);
-}
-
-html[data-yash-scene="contours"] {
-	--scene-primary: #1d6a57;
-	--scene-primary-dark: #2a7d66;
-	--scene-accent: #86d4bd;
-}
-
-html[data-yash-scene="aurora"] {
-	--scene-primary: #5b3fd0;
-	--scene-primary-dark: #6a4fe0;
-	--scene-accent: #b9a9ff;
-}
-
-html[data-yash-scene="paper"] {
-	--scene-primary: #8a4b1f;
-	--scene-primary-dark: #a05a2a;
-	--scene-accent: #e8b48a;
-}
-
-html[data-yash-scene="coast"] {
-	--scene-primary: #0b6a8a;
-	--scene-primary-dark: #1b7a9c;
-	--scene-accent: #7fcbe6;
-}
-
-html[data-yash-scene="dusk"] {
-	--scene-primary: #4a4fb5;
-	--scene-primary-dark: #565ccf;
-	--scene-accent: #a9b4ff;
-}
+/* User-chosen custom appearance overrides are applied inline via `appearanceVarsOf` in `look.ts`. */
 
 /* The window */
 
@@ -1635,7 +1574,8 @@ html:not([data-yash-ascend]) .appearance {
 .phoneBar {
 	display: grid;
 	flex: none;
-	grid-template-columns: repeat(5, 1fr);
+	grid-auto-flow: column;
+	grid-auto-columns: 1fr;
 	padding-block-end: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
 	border-block-start: 1px solid var(--ascend-line);
 	background: var(--ascend-side);
@@ -1697,9 +1637,369 @@ html:not([data-yash-ascend]) .appearance {
 	font-weight: 600;
 }
 
-:is(.app, .drawer, .directory, .layouts, .flyout) button:focus-visible {
+:is(.app, .drawer, .directory, .appearance, .flyout) button:focus-visible {
 	outline: 2px solid var(--ascend-primary);
 	outline-offset: 1px;
+}
+
+/* Custom wallpaper layer */
+.wallpaper {
+	position: absolute;
+	inset: -20px;
+	z-index: 0;
+	background-position: center;
+	background-size: cover;
+	pointer-events: none;
+}
+
+/* Inline status link on Home */
+.inlineLink {
+	padding: 0;
+	border: 0;
+	background: none;
+	color: var(--ascend-accent);
+	font: inherit;
+	font-weight: 600;
+	text-decoration: underline;
+	text-underline-offset: 2px;
+	cursor: pointer;
+}
+
+/* Custom Appearance controls */
+.palettes {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	padding: 4px 6px 8px;
+}
+
+.paletteButton {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	padding: 5px 10px;
+	border: 1px solid var(--ascend-line);
+	border-radius: 999px;
+	background: var(--semantic-color-background-surface);
+	color: var(--semantic-color-text-primary);
+	font-size: 12px;
+	font-weight: 500;
+	cursor: pointer;
+}
+
+.paletteButton[aria-pressed="true"] {
+	border-color: var(--ascend-primary);
+	background: var(--ascend-soft);
+	color: var(--ascend-accent);
+}
+
+.paletteDot {
+	inline-size: 10px;
+	block-size: 10px;
+	border-radius: 999px;
+}
+
+.colorGrid {
+	display: grid;
+	gap: 8px;
+	padding: 4px 6px 8px;
+}
+
+.colorField {
+	display: grid;
+	grid-template-columns: 92px 32px minmax(0, 1fr) auto;
+	align-items: center;
+	gap: 8px;
+	font-size: 12.5px;
+}
+
+.colorSwatch {
+	inline-size: 30px;
+	block-size: 28px;
+	padding: 0;
+	border: 1px solid var(--ascend-line);
+	border-radius: 7px;
+	background: none;
+	cursor: pointer;
+}
+
+.resetColor {
+	inline-size: 24px;
+	block-size: 24px;
+	border: 1px solid var(--ascend-line);
+	border-radius: 6px;
+	background: none;
+	color: var(--semantic-color-text-secondary);
+	cursor: pointer;
+}
+
+.resetColor:hover {
+	background: var(--ascend-hover);
+	color: var(--semantic-color-text-primary);
+}
+
+.wallpaperControls {
+	display: grid;
+	gap: 10px;
+	padding: 4px 6px 8px;
+}
+
+.wallpaperUrlRow {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	gap: 8px;
+	align-items: center;
+}
+
+.wallpaperActions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	padding: 2px 6px;
+}
+
+.sliders {
+	display: grid;
+	gap: 8px;
+}
+
+.sliders label {
+	display: grid;
+	gap: 4px;
+	color: var(--semantic-color-text-secondary);
+	font-size: 12px;
+}
+
+.importBox {
+	display: grid;
+	gap: 8px;
+	padding: 6px;
+}
+
+.importBox textarea {
+	padding: 8px;
+	border: 1px solid var(--ascend-line);
+	border-radius: 8px;
+	background: var(--semantic-color-background-surface);
+	color: var(--semantic-color-text-primary);
+	font:
+		500 12px / 1.4 ui-monospace,
+		SFMono-Regular,
+		Menlo,
+		monospace;
+	resize: vertical;
+}
+
+/* Folded ACP sessions in sidebar & main area */
+.acpMain {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	min-block-size: 0;
+	overflow: auto;
+	padding: 12px 16px;
+}
+
+.acpDot {
+	display: inline-block;
+	inline-size: 8px;
+	block-size: 8px;
+	border-radius: 999px;
+	background: var(--semantic-color-text-secondary);
+}
+
+.acpDot[data-status="running"] {
+	background: var(--ascend-live);
+}
+
+.acpDot[data-status="waiting_permission"],
+.acpDot[data-status="waiting_elicitation"] {
+	background: var(--ascend-wait);
+}
+
+.acpDot[data-status="error"] {
+	background: #e11d48;
+}
+
+.acpTag {
+	display: inline-flex;
+	align-items: center;
+	gap: 3px;
+	color: var(--ascend-accent);
+	font-weight: 600;
+}
+
+.acpTag svg {
+	inline-size: 11px;
+	block-size: 11px;
+}
+
+/* Architecture-C ACP launch composer on Home */
+.acpComposer {
+	display: grid;
+	gap: 10px;
+	padding: 12px 14px;
+	border: 1px solid var(--ascend-line);
+	border-radius: 14px;
+	background: var(--semantic-color-background-surface);
+	box-shadow: 0 8px 24px rgb(0 0 0 / 8%);
+}
+
+.acpComposerHead {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+}
+
+.acpChip {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	padding: 3px 9px;
+	border-radius: 999px;
+	background: var(--ascend-soft);
+	color: var(--ascend-accent);
+	font-size: 12px;
+}
+
+.acpChip svg {
+	inline-size: 14px;
+	block-size: 14px;
+}
+
+.acpThoughtBar {
+	display: inline-flex;
+	gap: 2px;
+	padding: 2px;
+	border: 1px solid var(--ascend-line);
+	border-radius: 8px;
+	background: var(--ascend-side);
+}
+
+.acpThoughtBar button {
+	padding: 2px 7px;
+	border: 0;
+	border-radius: 6px;
+	background: none;
+	color: var(--semantic-color-text-secondary);
+	font-size: 11px;
+	font-weight: 500;
+	cursor: pointer;
+}
+
+.acpThoughtBar button[aria-pressed="true"] {
+	background: var(--ascend-soft);
+	color: var(--ascend-accent);
+	font-weight: 600;
+}
+
+.acpSwitchBack {
+	margin-inline-start: auto;
+	padding: 3px 8px;
+	border: 1px solid var(--ascend-line);
+	border-radius: 7px;
+	background: none;
+	color: var(--semantic-color-text-secondary);
+	font-size: 11.5px;
+	cursor: pointer;
+}
+
+.acpSwitchBack:hover {
+	background: var(--ascend-hover);
+	color: var(--semantic-color-text-primary);
+}
+
+.acpTextarea {
+	inline-size: 100%;
+	padding: 8px 10px;
+	border: 1px solid var(--ascend-line);
+	border-radius: 10px;
+	background: var(--semantic-color-background-canvas);
+	color: var(--semantic-color-text-primary);
+	font: 500 13px / 1.45 var(--semantic-font-family-ui);
+	resize: vertical;
+}
+
+.acpComposerFoot {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
+}
+
+.acpFolderField {
+	display: flex;
+	flex: 1;
+	align-items: center;
+	gap: 6px;
+	min-inline-size: 180px;
+	color: var(--semantic-color-text-secondary);
+	font-size: 12px;
+}
+
+.acpFolderField input {
+	flex: 1;
+	min-inline-size: 0;
+	padding: 5px 8px;
+	border: 1px solid var(--ascend-line);
+	border-radius: 7px;
+	background: var(--semantic-color-background-canvas);
+	color: var(--semantic-color-text-primary);
+	font:
+		500 12px ui-monospace,
+		SFMono-Regular,
+		Menlo,
+		monospace;
+}
+
+/* Fleet InstaBox VM footer chip & active filter pill */
+.fleetChip {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	padding: 2px 8px;
+	border: 1px solid var(--ascend-line);
+	border-radius: 999px;
+	background: none;
+	color: var(--semantic-color-text-secondary);
+	font-size: 11.5px;
+	font-weight: 500;
+	cursor: pointer;
+}
+
+.fleetChip svg {
+	inline-size: 13px;
+	block-size: 13px;
+}
+
+.fleetChip:hover {
+	background: var(--ascend-hover);
+	color: var(--semantic-color-text-primary);
+}
+
+.fleetChip[data-active] {
+	border-color: var(--ascend-primary);
+	background: var(--ascend-soft);
+	color: var(--ascend-accent);
+	font-weight: 600;
+}
+
+.activeChipRow {
+	display: flex;
+	padding: 0 2px 4px;
+}
+
+.activeFilterChip {
+	padding: 2px 8px;
+	border: 1px solid var(--ascend-primary);
+	border-radius: 999px;
+	background: var(--ascend-soft);
+	color: var(--ascend-accent);
+	font-size: 11px;
+	font-weight: 600;
+	cursor: pointer;
 }
 
 @media (width < 48rem) {

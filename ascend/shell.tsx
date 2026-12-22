@@ -1,41 +1,52 @@
-// Ascend: one window around everything. The sidebar lists the views and the sessions, the bar at the top names what
-// shows and has Views and Layout at its end, the main area shows one view, and the foot says what is going on. Every
-// plugin's view is drawn in here (`AscendViews`), so moving between them never leaves the window.
+// Ascend: one streamlined ADE shell around everything. Single crisp Ridge sidebar, unified Pi + ACP session list,
+// searchable Views switcher (no Layout menu bloat), customizable appearance tokens, Fleet InstaBox VM footer chip,
+// and a clean 3-tab mobile triage bar (Home / Feed / Session).
 
 import { Drawer } from "@earendil-works/elanor-react";
 import { PI_WORKSPACE, type SessionId, type ThingId, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import {
-	AddIcon,
 	type AppProps,
 	AppsIcon,
 	ArrowBackIcon,
+	ComputerIcon,
 	ForumIcon,
 	HomeIcon,
-	LayersIcon,
+	HostedView,
 	MenuIcon,
 	PageConnection,
 	Settings,
+	SmartToyIcon,
 	useAction,
 	useNarrowViewport,
 	useRegistry,
 	useSheet,
+	ViewAgendaIcon,
 } from "@earendil-works/pi-roam/v1/web";
 import { useChrome } from "@earendil-works/pi-roam/v1/web/chrome";
 import { SessionFrame, StartComposer } from "@earendil-works/pi-roam/v1/web/coding";
 import { usePreference } from "@earendil-works/pi-roam/v1/web/preferences";
 import { type ReactNode, useEffect, useEffectEvent, useMemo, useState } from "react";
+import { AcpSessionView } from "../acp/contract.ts";
+import type { AcpBridgeProvider, AcpLaunchPick, AcpPickerBridge } from "../shared/acp-bridge.ts";
+import { AcpPickerBridgeContext } from "../shared/acp-bridge.ts";
 import { type Sessions, usePi, useSessions } from "../shared/sessions/sessions.ts";
 import { Talk } from "../shared/sessions/talk.tsx";
+import {
+	type AcpSessionItem,
+	acpHarnessLabel,
+	acpStatusToState,
+	useAcpProviders,
+	useAcpSessions,
+} from "./acp-sessions.tsx";
 import { type Agent, useAgents } from "./agents.tsx";
 import styles from "./ascend.module.css";
 import { type AscendView, AscendViews } from "./contract.web.ts";
 import { type Asked, Dialogs } from "./dialogs.tsx";
-import { Home } from "./home.tsx";
-import { type Look, LookPreference, lookLabel, type SceneKey, sceneOfLook } from "./look.ts";
-import { LayoutMenu, ViewsMenu } from "./menus.tsx";
-import { ALL_SETTINGS, HOME, type Spot, sessionSpot, shownHelper, shownSession } from "./route.ts";
-import { sceneOf } from "./scenery.ts";
-import { Scene } from "./scenes.tsx";
+import { type FleetStatus, useFleetStatus } from "./fleet-status.tsx";
+import { AcpStartComposer, Home, Wallpaper } from "./home.tsx";
+import { appearanceVarsOf, type Look, LookPreference, MANAGED_APPEARANCE_VARS } from "./look.ts";
+import { ViewsMenu } from "./menus.tsx";
+import { ALL_SETTINGS, acpSpot, HOME, type Spot, sessionSpot, shownAcp, shownHelper, shownSession } from "./route.ts";
 import { SessionMenu } from "./session-menu.tsx";
 import { Sidebar } from "./sidebar.tsx";
 import { Tabs } from "./tabs.tsx";
@@ -46,20 +57,24 @@ import { type TriageDesk, useTriage } from "./use-triage.ts";
 const HOME_VIEW: AscendView = {
 	id: "home",
 	label: "Home",
-	description: "Start work, see what waits on you",
+	description: "Start a Pi or ACP session",
 	icon: HomeIcon,
 	key: "KeyH",
 	order: 0,
 	primary: true,
 	component: () => null,
 };
+
 /** What every part of the window needs: where it is, how it moves, what there is. */
 export type Shell = {
 	readonly spot: Spot;
 	readonly go: (spot: Spot) => void;
 	readonly views: readonly AscendView[];
 	readonly sessions: Sessions;
-	/** Pi's own id: `PI_WORKSPACE` stands for it in a few lists only. "" until known. */
+	readonly acpSessions: readonly AcpSessionItem[];
+	readonly acpProviders: readonly AcpBridgeProvider[];
+	readonly fleet: FleetStatus;
+	/** Pi's own id: `PI_WORKSPACE` stands for it in a few lists only. */
 	readonly pi: WorkspaceId;
 	readonly look: Look;
 	readonly setLook: (change: Partial<Look>) => void;
@@ -70,7 +85,7 @@ export type Shell = {
 	readonly agents: ReadonlyMap<string, Agent>;
 	readonly filter: Filter;
 	readonly setFilter: (filter: Filter) => void;
-	/** Asks something about a session in a sheet. */
+	/** Asks something about a session or creates a project/group/ACP session in a sheet. */
 	readonly ask: (asked: Asked) => void;
 };
 
@@ -80,6 +95,9 @@ export function AscendShell({ route, focus }: AppProps<Spot>) {
 	const views = useMemo(() => [HOME_VIEW, ...(added ?? [])], [added]);
 	const pi = usePi();
 	const sessions = useSessions(pi);
+	const acp = useAcpSessions(pi);
+	const acpProv = useAcpProviders(pi);
+	const fleet = useFleetStatus(pi);
 	const triage = useTriage();
 	const { agents, watch } = useAgents(sessions.rows);
 	const [filter, setFilter] = useState(NO_FILTER);
@@ -90,8 +108,7 @@ export function AscendShell({ route, focus }: AppProps<Spot>) {
 	const narrow = useNarrowViewport();
 	const drawer = useSheet();
 	const { value: spot, go: move } = route;
-	useTheme(sceneOfLook(look));
-	// A session's address opened in Ascend (a link, a search) shows that session, not Home.
+	useTheme(look);
 	const focused = focus?.kind === "workspace" && focus.workspace !== pi ? focus.workspace : undefined;
 	const at = spot.view === "home" && focused !== undefined ? sessionSpot(focused as SessionId) : spot;
 	const go = (next: Spot) => {
@@ -103,6 +120,9 @@ export function AscendShell({ route, focus }: AppProps<Spot>) {
 		go,
 		views,
 		sessions,
+		acpSessions: acp.items,
+		acpProviders: acpProv.providers,
+		fleet,
 		pi,
 		look,
 		setLook: (change) => void save.overlap((ctx) => saveLook({ ...look, ...change }, ctx)),
@@ -117,7 +137,6 @@ export function AscendShell({ route, focus }: AppProps<Spot>) {
 	const read = useEffectEvent((session: SessionId) => {
 		if (triage.of.get(session)?.unread === true) triage.set({ session, unread: false });
 	});
-	// Opened, not marked while it shows: the mark a person just set stays until they come back.
 	useEffect(() => {
 		if (shown !== undefined) read(shown);
 	}, [shown]);
@@ -157,8 +176,11 @@ export function AscendShell({ route, focus }: AppProps<Spot>) {
 			</div>
 		);
 	return (
-		<div className={styles.app} data-design={look.sidebar} data-ascend={at.view}>
+		<div className={styles.app} data-ascend={at.view} data-design="ridge">
 			{watch}
+			{acp.watch}
+			{acpProv.watch}
+			{fleet.watch}
 			<Dialogs asked={asked} onClose={() => setAsked(undefined)} shell={shell} />
 			{narrow ? (
 				<Drawer.Root
@@ -170,13 +192,13 @@ export function AscendShell({ route, focus }: AppProps<Spot>) {
 						<Drawer.Backdrop />
 						<Drawer.Viewport>
 							<Drawer.Popup aria-label="Ascend" className={styles.drawer}>
-								<Sidebar design={look.sidebar === "vista" ? "ridge" : look.sidebar} shell={shell} />
+								<Sidebar shell={shell} />
 							</Drawer.Popup>
 						</Drawer.Viewport>
 					</Drawer.Portal>
 				</Drawer.Root>
 			) : (
-				<Sidebar design={look.sidebar} shell={shell} />
+				<Sidebar shell={shell} />
 			)}
 			<div className={styles.column}>
 				<header className={styles.top}>
@@ -192,18 +214,10 @@ export function AscendShell({ route, focus }: AppProps<Spot>) {
 					) : null}
 					<Title shell={shell} />
 					<span className={styles.gap} />
-					{narrow ? null : (
-						<>
-							<ViewsMenu shell={shell} side="bottom">
-								<AppsIcon />
-								Views
-							</ViewsMenu>
-							<LayoutMenu shell={shell} side="bottom">
-								<i className={styles.dot} />
-								{lookLabel(look)}
-							</LayoutMenu>
-						</>
-					)}
+					<ViewsMenu shell={shell} side="bottom">
+						<AppsIcon />
+						Views
+					</ViewsMenu>
 				</header>
 				<Tabs shell={shell} />
 				<main className={styles.main}>{main}</main>
@@ -215,12 +229,26 @@ export function AscendShell({ route, focus }: AppProps<Spot>) {
 
 /** What shows, by its view. */
 function Main({ shell, route, focus }: Pick<AppProps<Spot>, "route" | "focus"> & { readonly shell: Shell }): ReactNode {
-	const { spot, go, views } = shell;
+	const { spot, go, views, pi } = shell;
 	const session = shownSession(spot);
 	const helper = shownHelper(spot);
 	if (session !== undefined && helper !== undefined)
 		return <Talk conversation={helper} key={helper} session={session} />;
 	if (session !== undefined) return <SessionFrame key={session} session={session} />;
+	const acp = shownAcp(spot, pi);
+	if (acp !== undefined) {
+		return (
+			<div className={styles.acpMain}>
+				<HostedView
+					key={acp.thing}
+					onPiece={() => {}}
+					piece={[]}
+					target={{ kind: "thing", workspace: acp.workspace, thing: acp.thing }}
+					view={AcpSessionView}
+				/>
+			</div>
+		);
+	}
 	if (spot.view === "settings") return <SettingsView focus={focus} shell={shell} />;
 	if (spot.view === "new") return <NewSession shell={shell} />;
 	const view = views.find(({ id }) => id === spot.view);
@@ -240,8 +268,7 @@ function SettingsView({ shell: { pi, spot, go }, focus }: Pick<AppProps<Spot>, "
 	const [at] = spot.piece;
 	const target: Parameters<typeof Settings>[0]["target"] =
 		at !== undefined && /^[0-9a-f-]{36}$/.test(at)
-			? // Cast: an id's characters, checked; Settings says itself when the reader may not see it.
-				{ kind: "thing", workspace: pi, thing: at as ThingId }
+			? { kind: "thing", workspace: pi, thing: at as ThingId }
 			: at === undefined && (focus?.kind === "thing" || focus?.kind === "workspace")
 				? focus
 				: { kind: "workspace", workspace: pi };
@@ -258,41 +285,70 @@ function SettingsView({ shell: { pi, spot, go }, focus }: Pick<AppProps<Spot>, "
 	);
 }
 
-/** `/new/<session>`: nested under that one once it starts. */
-function NewSession({ shell: { go, pi, look, spot, sessions, triage } }: { readonly shell: Shell }) {
+/** `/new/<session>`: nested under that one once it starts; also supports picking an ACP provider tab. */
+function NewSession({ shell: { go, pi, look, spot, sessions, acpProviders, triage } }: { readonly shell: Shell }) {
 	const parent = sessions.rows.find(({ id }) => id === spot.piece[0]);
+	const [acpPick, setAcpPick] = useState<AcpLaunchPick>();
+	const bridge = useMemo<AcpPickerBridge>(
+		() => ({
+			providers: acpProviders,
+			active: acpPick,
+			onPickAcp: (pick) => setAcpPick(pick),
+			onClearAcp: () => setAcpPick(undefined),
+		}),
+		[acpProviders, acpPick],
+	);
 	return pi === PI_WORKSPACE ? null : (
 		<div className={`${styles.scroll} ${styles.start}`}>
-			<Scene scene={sceneOfLook(look)} />
+			<Wallpaper look={look} />
 			{parent === undefined ? null : (
 				<p className={styles.nestNote}>
 					It will be nested under <b>{parent.name}</b>.
 				</p>
 			)}
-			<StartComposer
-				onStarted={(session) => {
-					if (parent !== undefined) triage.set({ session, parent: parent.id });
-					go(sessionSpot(session));
-				}}
-				place={parent?.project ?? pi}
-			/>
+			<AcpPickerBridgeContext.Provider value={bridge}>
+				{acpPick !== undefined ? (
+					<div className={styles.composer}>
+						<AcpStartComposer
+							onBack={() => setAcpPick(undefined)}
+							onPickChange={setAcpPick}
+							onStarted={(thing, workspace) => go(acpSpot(thing, workspace))}
+							pi={pi}
+							pick={acpPick}
+						/>
+					</div>
+				) : (
+					<StartComposer
+						onStarted={(session) => {
+							if (parent !== undefined) triage.set({ session, parent: parent.id });
+							go(sessionSpot(session));
+						}}
+						place={parent?.project ?? pi}
+					/>
+				)}
+			</AcpPickerBridgeContext.Provider>
 		</div>
 	);
 }
 
 /** The name of what shows, with the way back to Home. */
 function Title({ shell }: { readonly shell: Shell }) {
-	const { spot, views, sessions, agents } = shell;
+	const { spot, views, sessions, acpSessions, agents, pi } = shell;
 	const session = shownSession(spot);
+	const acp = shownAcp(spot, pi);
 	const row = session === undefined ? undefined : sessions.rows.find(({ id }) => id === session);
+	const acpRow = acp === undefined ? undefined : acpSessions.find(({ id }) => id === acp.thing);
 	const helper = agents.get(session ?? "")?.helpers.find(({ key }) => key === shownHelper(spot));
 	const view = views.find(({ id }) => id === spot.view);
-	const Icon = session === undefined ? (view?.icon ?? ForumIcon) : ForumIcon;
-	// A session names itself right below, with its own actions: the bar says only where it is.
+	const Icon = acp !== undefined ? SmartToyIcon : session === undefined ? (view?.icon ?? ForumIcon) : ForumIcon;
 	const name =
-		session !== undefined
-			? (helper?.name ?? row?.projectName ?? "Session")
-			: (view?.label ?? (spot.view === "settings" ? "Settings" : "New session"));
+		acp !== undefined
+			? acpRow === undefined
+				? "ACP Session"
+				: `${acpRow.name} · ${acpHarnessLabel(acpRow.harness)}`
+			: session !== undefined
+				? (helper?.name ?? row?.projectName ?? "Session")
+				: (view?.label ?? (spot.view === "settings" ? "Settings" : "New session"));
 	return (
 		<>
 			<h1 className={styles.title} data-ascend-title="">
@@ -304,27 +360,66 @@ function Title({ shell }: { readonly shell: Shell }) {
 	);
 }
 
-/** The window's foot: the connection, what works, what waits. */
+/** The window's foot: connection, Fleet InstaBox VM status chip, working count, needs-you shortcut, Views switcher. */
 function StatusBar({ shell }: { readonly shell: Shell }) {
 	const connection = useRegistry(PageConnection);
 	const { rows } = shell.sessions;
-	const working = rows.filter(({ state }) => state === "working");
-	const waiting = rows.filter(({ state }) => state === "waiting" || state === "failed");
+	const { acpSessions, fleet, filter, setFilter, go, views } = shell;
+	const working =
+		rows.filter(({ state }) => state === "working").length +
+		acpSessions.filter(({ status }) => status === "running").length;
+	const waitingPi = rows.filter(({ state }) => state === "waiting" || state === "failed");
+	const waitingAcp = acpSessions.filter(({ status }) => {
+		const s = acpStatusToState(status);
+		return s === "waiting" || s === "failed";
+	});
+	const waitingCount = waitingPi.length + waitingAcp.length;
 	const online = connection === undefined || connection === "connected";
+	const hasFeed = views.some((v) => v.id === "feed");
+	const vmActiveCount = Math.max(fleet.ready, fleet.running);
 	return (
 		<footer className={styles.status}>
 			<span className={styles.inline}>
 				<i className={styles.dot} data-tone={online ? "live" : "wait"} />
 				{online ? "Connected" : "Reconnecting"}
 			</span>
+			{fleet.total > 0 || fleet.controllerId !== undefined ? (
+				<button
+					aria-pressed={filter.vmOnly === true}
+					className={styles.fleetChip}
+					data-active={filter.vmOnly === true ? "" : undefined}
+					data-ascend-fleet=""
+					onClick={() => setFilter({ ...filter, vmOnly: filter.vmOnly !== true })}
+					title={
+						fleet.total === 0
+							? "InstaBox Fleet ready (no VMs attached yet)"
+							: `Click to filter sidebar to InstaBox VM sessions (${vmActiveCount}/${fleet.total} live)`
+					}
+					type="button"
+				>
+					<ComputerIcon />
+					<span>
+						{fleet.total} {fleet.total === 1 ? "VM" : "VMs"}
+						{vmActiveCount > 0 ? ` · ${vmActiveCount} live` : ""}
+					</span>
+				</button>
+			) : null}
 			<span className={styles.gap} />
-			<span className={styles.inline} data-tone={working.length > 0 ? "live" : undefined}>
-				<i className={styles.dot} data-tone={working.length > 0 ? "live" : undefined} />
-				{working.length} working
+			<span className={styles.inline} data-tone={working > 0 ? "live" : undefined}>
+				<i className={styles.dot} data-tone={working > 0 ? "live" : undefined} />
+				{working} working
 			</span>
-			{waiting[0] === undefined ? null : (
-				<button className={styles.need} onClick={() => shell.go(sessionSpot(waiting[0]!.id))} type="button">
-					{waiting.length} need you
+			{waitingCount === 0 ? null : (
+				<button
+					className={styles.need}
+					onClick={() => {
+						if (hasFeed) go({ view: "feed", piece: [] });
+						else if (waitingPi[0] !== undefined) go(sessionSpot(waitingPi[0].id));
+						else if (waitingAcp[0] !== undefined) go(acpSpot(waitingAcp[0].id, waitingAcp[0].workspace));
+					}}
+					type="button"
+				>
+					{waitingCount} need you
 				</button>
 			)}
 			<ViewsMenu shell={shell} side="top">
@@ -335,37 +430,44 @@ function StatusBar({ shell }: { readonly shell: Shell }) {
 	);
 }
 
+/** Mobile triage bottom bar: strictly Home / Feed / Session (3 high-value tabs, zero chrome bloat). */
 function PhoneBar({ shell }: { readonly shell: Shell }) {
-	const { spot, go } = shell;
-	const tab = (label: string, icon: ReactNode, to: Spot, on: boolean) => (
+	const { spot, go, views, sessions, acpSessions } = shell;
+	const hasFeed = views.some((v) => v.id === "feed");
+	const waiting =
+		sessions.rows.filter(({ state }) => state === "waiting" || state === "failed").length +
+		acpSessions.filter(({ status }) => {
+			const s = acpStatusToState(status);
+			return s === "waiting" || s === "failed";
+		}).length;
+	const lastPi = sessions.rows[0];
+	const lastAcp = acpSessions[0];
+	const latestSpot: Spot =
+		lastPi !== undefined
+			? sessionSpot(lastPi.id)
+			: lastAcp !== undefined
+				? acpSpot(lastAcp.id, lastAcp.workspace)
+				: HOME;
+	const tab = (label: string, icon: ReactNode, to: Spot, on: boolean, badge?: number) => (
 		<button aria-current={on ? "page" : undefined} onClick={() => go(to)} type="button">
 			{icon}
-			{label}
+			<span>
+				{label}
+				{badge !== undefined && badge > 0 ? ` (${badge})` : ""}
+			</span>
 		</button>
 	);
-	const last = shell.sessions.rows[0];
 	return (
 		<nav aria-label="Ascend" className={styles.phoneBar} data-ascend-bar="">
 			{tab("Home", <HomeIcon />, HOME, spot.view === "home")}
-			{tab("Session", <ForumIcon />, last === undefined ? HOME : sessionSpot(last.id), spot.view === "session")}
-			{tab("New", <AddIcon />, { view: "new", piece: [] }, spot.view === "new")}
-			<ViewsMenu shell={shell} side="top">
-				<AppsIcon />
-				Views
-			</ViewsMenu>
-			<LayoutMenu shell={shell} side="top">
-				<LayersIcon />
-				Layout
-			</LayoutMenu>
+			{hasFeed ? tab("Feed", <ViewAgendaIcon />, { view: "feed", piece: [] }, spot.view === "feed", waiting) : null}
+			{tab("Session", <ForumIcon />, latestSpot, spot.view === "session" || spot.view === "acp")}
 		</nav>
 	);
 }
 
-/**
- * Ascend's palette and face on the whole page while it shows, the popovers outside its window included; the scene in
- * the palette's colours, painted again when the scheme changes.
- */
-function useTheme(scene: SceneKey): void {
+/** Applies Ascend's palette and user-chosen custom theme tokens while Ascend is mounted. */
+function useTheme(look: Look): void {
 	useEffect(() => {
 		const root = document.documentElement;
 		root.dataset.yashAscend = "";
@@ -375,38 +477,14 @@ function useTheme(scene: SceneKey): void {
 	}, []);
 	useEffect(() => {
 		const root = document.documentElement;
-		root.dataset.yashScene = scene;
+		const vars = appearanceVarsOf(look);
+		for (const key of MANAGED_APPEARANCE_VARS) {
+			const value = vars[key];
+			if (value !== undefined) root.style.setProperty(key, value);
+			else root.style.removeProperty(key);
+		}
 		return () => {
-			delete root.dataset.yashScene;
+			for (const key of MANAGED_APPEARANCE_VARS) root.style.removeProperty(key);
 		};
-	}, [scene]);
-	useEffect(() => {
-		const root = document.documentElement;
-		// The mountains alone are painted; the others are CSS and SVG (`scenes.tsx`).
-		if (scene !== "mountains") return;
-		let address: string | undefined;
-		let round = 0;
-		const draw = async () => {
-			const mine = ++round;
-			const next = await sceneOf(root);
-			if (mine !== round || next === undefined) return next === undefined ? undefined : URL.revokeObjectURL(next);
-			const before = address;
-			address = next;
-			root.style.setProperty("--ascend-scene", `url("${next}")`);
-			if (before !== undefined) URL.revokeObjectURL(before);
-		};
-		void draw();
-		const scheme = matchMedia("(prefers-color-scheme: dark)");
-		const again = () => void draw();
-		scheme.addEventListener("change", again);
-		const observer = new MutationObserver(again);
-		observer.observe(root, { attributes: true, attributeFilter: ["data-color-scheme"] });
-		return () => {
-			round = -1;
-			scheme.removeEventListener("change", again);
-			observer.disconnect();
-			root.style.removeProperty("--ascend-scene");
-			if (address !== undefined) URL.revokeObjectURL(address);
-		};
-	}, [scene]);
+	}, [look]);
 }

@@ -27,7 +27,6 @@ export default defineFacet((_host, self) => {
 			icon: MonitoringIcon,
 			key: "KeyU",
 			order: 10,
-			primary: true,
 			component: StatsView,
 		},
 	]);

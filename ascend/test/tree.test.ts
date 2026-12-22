@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { Triage } from "../contract.ts";
-import { filtersOn, isAway, NO_FILTER, sectionsOf, tabFrom } from "../tree.ts";
+import { filterAcpSessions, filtersOn, isAway, NO_FILTER, sectionsOf, tabFrom } from "../tree.ts";
 
 type Listed = Parameters<typeof isAway>[0];
 const session = (id: string, more: Partial<Listed> = {}): Listed => ({
@@ -113,5 +113,37 @@ describe("the sidebar's list", () => {
 		assert.equal(tabFrom(["a", "b"], "a", -1), "b");
 		assert.equal(tabFrom(["a", "b"], "elsewhere", 1), "a");
 		assert.equal(tabFrom([], undefined, 1), undefined);
+	});
+
+	it("filters VM-only sessions using registered Fleet machine ids", () => {
+		const rows = [session("a"), session("b")];
+		const vmOnly = { ...NO_FILTER, vmOnly: true };
+		assert.equal(filtersOn(vmOnly), 1);
+		assert.deepEqual(
+			show(rows, [], {
+				filter: vmOnly,
+				machineOf: (id) => (id === "a" ? "vm-1" : "local"),
+				vmMachines: new Set(["vm-1"]),
+			}),
+			[["", "a"]],
+		);
+	});
+
+	it("filters folded ACP sessions by query and status", () => {
+		const acp = [
+			{
+				name: "Fix auth",
+				harness: "antigravity",
+				model: "gemini-4-neon",
+				folder: "/work",
+				state: "working" as const,
+			},
+			{ name: "Audit CSS", harness: "mistral-vibe", model: "devstral-2", folder: "/app", state: "waiting" as const },
+		];
+		assert.equal(filterAcpSessions(acp, NO_FILTER).length, 2);
+		assert.equal(filterAcpSessions(acp, { ...NO_FILTER, status: "working" }).length, 1);
+		assert.equal(filterAcpSessions(acp, { ...NO_FILTER, status: "needs" }).length, 1);
+		assert.equal(filterAcpSessions(acp, { ...NO_FILTER, query: "mistral" })[0]?.name, "Audit CSS");
+		assert.equal(filterAcpSessions(acp, { ...NO_FILTER, vmOnly: true }).length, 0);
 	});
 });

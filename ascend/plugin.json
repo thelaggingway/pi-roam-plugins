@@ -3,7 +3,7 @@
 	"name": "yash.ascend",
 	"version": "0.1.0",
 	"title": "Ascend",
-	"description": "One window around everything: Home, every view and session in a sidebar, five layouts and seven backgrounds. Other plugins add their views to it.",
+	"description": "One streamlined ADE shell around everything: clean Home composer, single Feed triage queue, unified Pi + ACP session list, custom appearance, and live VM status.",
 	"icon": "view_column_2",
 	"requires": ["pi.coding"]
 }

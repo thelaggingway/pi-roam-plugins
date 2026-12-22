@@ -4,21 +4,22 @@ A zero-fork plugin suite for **Pi Roam `1.10.0`** (build `202612211633`), organi
 
 ## Plugins (11 total)
 
-| Folder | Plugin ID | Role | Depends on |
-| --- | --- | --- | --- |
-| [`ascend/`](ascend/README.md) | `yash.ascend` | Unified workspace shell: Home, sidebar (filters, subagent & 1-level session nesting, right-click menu, flat colored groups, hidden-when-empty pinned tabs), five layouts, seven backgrounds, Views switcher with 3-column Settings grid | — |
-| [`feed/`](feed/README.md) | `yash.feed` | Action-first triage feed (sessions waiting on you first) | `yash.ascend` |
-| [`canvas/`](canvas/README.md) | `yash.canvas` | Spatial board showing every session and its subagents | `yash.ascend` |
-| [`teams/`](teams/README.md) | `yash.teams` | Multi-model councils and swarms | `yash.ascend` |
-| [`composer/`](composer/README.md) | `yash.composer` | One-press `@alias` model presets beside Pi's model picker + native `preferenceSection` | — |
-| [`stats/`](stats/README.md) | `yash.stats` | Per-session speed/TTFT/context breakdown chip + cross-session usage & cost history charts (intentionally separate from Ascend so UI changes cannot disrupt usage recording) | — |
-| [`instabox-ui/`](instabox-ui/README.md) | `yash.instabox-ui` | InstaBox fleet management UI backed by the local authenticated `instabox` CLI (sandboxes, snapshots, ports, secrets, and read-only `instabox help` command catalogue with secret redaction) | — |
-| [`amp/`](amp/README.md) | `yash.amp` | Live AmpCode threads via server-side Secrets vault & cursor-paginated ETag streaming | — |
-| [`capy/`](capy/README.md) | `yash.capy` | Live Capy folders, needs-you queue, captain SSE chat (with directional cursor pagination), and usage | — |
-| [`acp/`](acp/README.md) | `yash.acp` | Standalone **Agent Client Protocol (ACP v1)** plugin supervising unmodified `agy acp` (Google Antigravity) and `vibe-acp` (Mistral Vibe) subprocesses, with strict single-owner Antigravity TOS enforcement and Code Mode `thingTools` delegation | — |
-| [`fleet-instabox/`](fleet-instabox/README.md) | `fleet.instabox` | Native Pi Roam `Machine` v1 execution provider for ephemeral InstaBox cloud sandboxes (strictly non-waking passive reads, `beforeTool` single-flight wake + activity leases, `0600` SSH launcher with `hostTrust` `known_hosts`, fail-closed 48h deletion gate in audit-only default) | — |
+| Folder | Plugin ID | Default | Role | Depends on |
+| --- | --- | --- | --- | --- |
+| [`ascend/`](ascend/README.md) | `yash.ascend` | **On** | Streamlined ADE shell: single Ridge layout, clean Home composer (Pi + ACP launch), unified Pi + ACP sidebar list, top-left `+` Create menu, customizable colors + wallpaper (with JSON export/import), Fleet VM footer chip, searchable Views + 3-column Settings grid | `pi.coding` |
+| [`feed/`](feed/README.md) | `yash.feed` | **On** | Single action-first triage queue (sessions waiting on you first) | `yash.ascend` |
+| [`composer/`](composer/README.md) | `yash.composer` | **On** | T3-style horizontal-tabbed `ModelPicker` (★ Favorites, native/Bifrost provider tabs, ACP launch tabs on Home, cross-provider search, inline reasoning levels) + `@alias` quick presets | — |
+| [`stats/`](stats/README.md) | `yash.stats` | **On** | Per-session speed/TTFT/context breakdown chip + cross-session usage & cost history charts | — |
+| [`instabox-ui/`](instabox-ui/README.md) | `yash.instabox-ui` | **On** | InstaBox fleet management UI backed by the local authenticated `instabox` CLI (sandboxes, snapshots, ports, secrets, read-only `instabox help` command catalogue with secret redaction) | — |
+| [`acp/`](acp/README.md) | `yash.acp` | **On** | Standalone **Agent Client Protocol (ACP v1)** plugin supervising unmodified `agy acp` (Google Antigravity) and `vibe-acp` (Mistral Vibe) subprocesses, folded into Ascend's sidebar and Home picker tabs while preserving strict single-owner Antigravity TOS enforcement | — |
+| [`fleet-instabox/`](fleet-instabox/README.md) | `fleet.instabox` | **On** | Native Pi Roam `Machine` v1 execution provider for ephemeral InstaBox cloud sandboxes (non-waking passive reads, `beforeTool` wake + activity leases, `0600` SSH launcher with `hostTrust` `known_hosts`, fail-closed 48h deletion gate in audit-only default) | — |
+| [`canvas/`](canvas/README.md) | `yash.canvas` | Off (toggle live) | Spatial board showing every session and its subagents | `yash.ascend` |
+| [`teams/`](teams/README.md) | `yash.teams` | Off (toggle live) | Multi-model councils and swarms | `yash.ascend` |
+| [`amp/`](amp/README.md) | `yash.amp` | Off (toggle live) | Live AmpCode threads via server-side Secrets vault & cursor-paginated ETag streaming | — |
+| [`capy/`](capy/README.md) | `yash.capy` | Off (toggle live) | Live Capy folders, needs-you queue, captain SSE chat (with directional cursor pagination), and usage | — |
 
 ### Shared Modules
+- `shared/acp-bridge.ts` — lightweight cross-bundle React context bridge letting Ascend's Home/New composer surface ACP provider tabs inside `yash.composer`'s `TabbedModelPicker` without violating Architecture C.
 - `shared/service/` — server-side Secrets vault, `admitOwner` admission, cursor-paginated ETag polling, and SSE relay shared by `yash.amp` and `yash.capy`.
 - `shared/sessions/` — shared session-list helpers used by `yash.ascend`, `yash.feed`, `yash.canvas`, and `yash.teams`.
 

@@ -1,0 +1,654 @@
+// T3-style horizontal-tabbed Model Picker replacing Pi Roam's `ModelPicker` component token:
+// - Horizontal provider tabs (★ Favorites + every native/Bifrost provider + ACP provider tabs on Home)
+// - Instant search across all providers with keyboard navigation (Up/Down/Enter, Left/Right tabs)
+// - Inline reasoning/thinking level selection right inside the picker + active thinking footer strip
+// - One-click ★ favorite saving/unsaving synced live with `yash.composer`'s `@alias` presets
+
+import { Button, Skeleton, Text } from "@earendil-works/elanor-react";
+import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
+import { ModelProvider, type ProviderRows } from "@earendil-works/pi-roam/v1/providers";
+import {
+	AddIcon,
+	AddThing,
+	CheckIcon,
+	Popover,
+	SmartToyIcon,
+	useAction,
+	usePopup,
+	ValueRow,
+} from "@earendil-works/pi-roam/v1/web";
+import { MeModalRoute } from "@earendil-works/pi-roam/v1/web/chrome";
+import { useModalRouteHref } from "@earendil-works/pi-roam/v1/web/kit";
+import { usePreference } from "@earendil-works/pi-roam/v1/web/preferences";
+import type { ModelPickerProps } from "@earendil-works/pi-roam/v1/web/providers";
+import { useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
+import { type AcpPickerBridge, useAcpPickerBridge } from "../shared/acp-bridge.ts";
+import styles from "./model-picker.module.css";
+import {
+	ALL_THINKING_LEVELS,
+	buildProviderTabs,
+	filterPickerItems,
+	groupPickerItems,
+	initialTabId,
+	type NativePickerItem,
+	type PickerItem,
+	type PickerTab,
+	QUICK_THINKING_LEVELS,
+	shortProviderLabel,
+	type ThinkingLevel,
+	toggleFavoritePreset,
+	updateFavoriteThinking,
+} from "./picker-logic.ts";
+import { Presets } from "./presets.ts";
+
+const DEFAULT_THINKING: ThinkingLevel = "medium";
+const MAKE_PROVIDER = { kind: ModelProvider.name } as const;
+
+function findOffered(models: readonly ProviderRows[], value: ModelChoice | null) {
+	if (value === null) return undefined;
+	for (const row of models) {
+		if (row.provider !== value.provider) continue;
+		const info = row.models.find((m) => m.model === value.model);
+		if (info !== undefined) {
+			return {
+				info,
+				providerLabel: shortProviderLabel(row.name || row.providerName || "Provider"),
+			};
+		}
+	}
+	return undefined;
+}
+
+function showsThinking(chosen: ReturnType<typeof findOffered>, value: ModelChoice | null): boolean {
+	if (value === null) return false;
+	return chosen === undefined || chosen.info.reasoning;
+}
+
+export function TabbedModelPicker({
+	models,
+	value,
+	onChange,
+	onNone,
+	returnFocus,
+	variant = "field",
+	addProvidersAt,
+	ref,
+}: ModelPickerProps) {
+	const popup = usePopup();
+	const acpBridge = useAcpPickerBridge();
+	const [addOpen, setAddOpen] = useState(false);
+
+	useImperativeHandle(
+		ref,
+		() => ({
+			open: () => popup.onOpenChange(true),
+		}),
+		[popup],
+	);
+
+	if (models === undefined) {
+		return variant === "ghost" ? (
+			<span className={styles.loadingGhost} data-providers-picker="loading">
+				<Skeleton>Model…</Skeleton>
+			</span>
+		) : (
+			<span className={styles.loadingField} data-providers-picker="loading">
+				<Skeleton>Loading models…</Skeleton>
+			</span>
+		);
+	}
+
+	const hasAnyModel = models.some((row) => row.models.length > 0) || (acpBridge?.providers.length ?? 0) > 0;
+	const chosen = findOffered(models, value);
+	const displayLabel = chosen !== undefined ? chosen.info.name : value !== null ? value.model : "Choose model";
+	const displayProvider = chosen?.providerLabel;
+	const canReason = showsThinking(chosen, value);
+
+	if (!hasAnyModel && onChange === undefined) {
+		return variant === "ghost" ? null : <Text data-providers-picker="none">No model providers</Text>;
+	}
+
+	if (onChange === undefined) {
+		if (variant === "rows") {
+			return (
+				<>
+					<ValueRow label="Model" value={displayLabel} />
+					{canReason && value !== null ? <ValueRow label="Thinking" value={value.thinking} /> : null}
+				</>
+			);
+		}
+		return (
+			<span className={styles.readOnly} data-providers-picker="read">
+				<span>{displayLabel}</span>
+				{canReason && value !== null ? <small>{value.thinking}</small> : null}
+			</span>
+		);
+	}
+
+	const close = () => {
+		popup.onOpenChange(false);
+		returnFocus?.();
+	};
+
+	const trigger =
+		variant === "rows" ? (
+			<ValueRow
+				data={{ "data-providers-model-trigger": "", "data-providers-picker": "pick" }}
+				label="Model"
+				onChoose={() => popup.onOpenChange(true)}
+				value={
+					<span className={styles.rowValue}>
+						{displayLabel}
+						{canReason && value !== null ? <small> · {value.thinking}</small> : null}
+					</span>
+				}
+			/>
+		) : (
+			<Popover.Trigger
+				aria-label="Choose model and thinking level"
+				className={variant === "ghost" ? styles.ghostTrigger : styles.fieldTrigger}
+				data-providers-model-trigger=""
+				data-providers-picker="pick"
+			>
+				<span className={styles.triggerName}>{displayLabel}</span>
+				{displayProvider !== undefined ? <span className={styles.triggerProvider}>({displayProvider})</span> : null}
+				{canReason && value !== null ? (
+					<span className={styles.triggerThinking} data-providers-thinking="">
+						{value.thinking}
+					</span>
+				) : null}
+			</Popover.Trigger>
+		);
+
+	return (
+		<>
+			<Popover.Root popup={popup}>
+				{trigger}
+				<Popover.Portal>
+					<Popover.Positioner align="start" side={variant === "ghost" ? "top" : "bottom"} sideOffset={6}>
+						<Popover.Popup aria-label="Model picker" className={styles.popup} data-composer-model-picker="">
+							<PickerPanel
+								acpBridge={acpBridge}
+								addProvidersAt={addProvidersAt}
+								models={models}
+								onAddProvider={
+									addProvidersAt === undefined
+										? undefined
+										: () => {
+												popup.onOpenChange(false);
+												setAddOpen(true);
+											}
+								}
+								onChange={onChange}
+								onClose={close}
+								onNone={onNone}
+								value={value}
+							/>
+						</Popover.Popup>
+					</Popover.Positioner>
+				</Popover.Portal>
+			</Popover.Root>
+			{addOpen && addProvidersAt !== undefined ? (
+				<AddThing
+					onAdded={() => setAddOpen(false)}
+					onClose={() => setAddOpen(false)}
+					opens
+					start={MAKE_PROVIDER}
+					workspace={addProvidersAt}
+				/>
+			) : null}
+		</>
+	);
+}
+
+function PickerPanel({
+	models,
+	value,
+	onChange,
+	onNone,
+	onClose,
+	onAddProvider,
+	acpBridge,
+}: {
+	readonly models: readonly ProviderRows[];
+	readonly value: ModelChoice | null;
+	readonly onChange: (choice: ModelChoice) => void;
+	readonly onNone: (() => void) | undefined;
+	readonly onClose: () => void;
+	readonly onAddProvider: (() => void) | undefined;
+	readonly addProvidersAt: ModelPickerProps["addProvidersAt"];
+	readonly acpBridge: AcpPickerBridge | undefined;
+}) {
+	const [presets, setPresets] = usePreference(Presets);
+	const savePreset = useAction();
+	const settingsHref = useModalRouteHref();
+	const acpProviders = acpBridge?.providers ?? [];
+
+	const tabs = useMemo(() => buildProviderTabs(models, presets, acpProviders), [models, presets, acpProviders]);
+	const [selectedTab, setSelectedTab] = useState<string>(() =>
+		initialTabId(tabs, value, acpBridge?.active?.providerId),
+	);
+	const [query, setQuery] = useState("");
+	const [highlight, setHighlight] = useState(0);
+	const searchRef = useRef<HTMLInputElement>(null);
+
+	// Keep selected tab valid if providers reload while open.
+	const activeTab = tabs.some((t) => t.id === selectedTab) ? selectedTab : (tabs[0]?.id ?? "favorites");
+
+	const items = useMemo(
+		() =>
+			filterPickerItems({
+				tabId: activeTab,
+				query,
+				models,
+				presets,
+				acpProviders,
+			}),
+		[activeTab, query, models, presets, acpProviders],
+	);
+
+	const sections = useMemo(() => groupPickerItems(items, query, activeTab), [items, query, activeTab]);
+
+	// Auto-focus search on non-touch screens (avoids popping up virtual keyboard on mobile).
+	useEffect(() => {
+		if (typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches) return;
+		searchRef.current?.focus({ preventScroll: true });
+	}, []);
+
+	const chosen = findOffered(models, value);
+	const canReason = showsThinking(chosen, value);
+	const currentThinking: ThinkingLevel = value?.thinking ?? DEFAULT_THINKING;
+
+	const pickNative = (item: NativePickerItem, level?: ThinkingLevel) => {
+		const thinking = level ?? item.preset?.thinking ?? value?.thinking ?? DEFAULT_THINKING;
+		acpBridge?.onClearAcp();
+		onChange({ provider: item.provider, model: item.model.model, thinking });
+		if (level !== undefined) {
+			const updated = updateFavoriteThinking(presets, item.provider, item.model.model, level);
+			if (updated !== undefined) void savePreset.overlap((ctx) => setPresets(updated, ctx));
+		}
+		onClose();
+	};
+
+	const pickAcp = (item: Extract<PickerItem, { kind: "acp" }>, level?: string) => {
+		if (acpBridge === undefined) return;
+		acpBridge.onPickAcp({
+			providerId: item.acp.providerId,
+			providerName: item.acp.name,
+			harness: item.acp.harness,
+			model: item.modelId,
+			modelName: item.modelName,
+			thoughtLevel: level ?? item.thoughtLevels[0] ?? "",
+			thoughtLevels: item.thoughtLevels,
+		});
+		onClose();
+	};
+
+	const toggleStar = (item: NativePickerItem) => {
+		const next = toggleFavoritePreset(presets, {
+			provider: item.provider,
+			model: item.model.model,
+			thinking:
+				value !== null && value.provider === item.provider && value.model === item.model.model
+					? value.thinking
+					: DEFAULT_THINKING,
+		});
+		void savePreset.overlap((ctx) => setPresets(next, ctx));
+	};
+
+	const onSearchKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
+		if (event.key === "ArrowDown") {
+			event.preventDefault();
+			setHighlight((i) => Math.min(Math.max(items.length - 1, 0), i + 1));
+			return;
+		}
+		if (event.key === "ArrowUp") {
+			event.preventDefault();
+			setHighlight((i) => Math.max(0, i - 1));
+			return;
+		}
+		if (event.key === "Enter") {
+			const target = items[highlight];
+			if (target === undefined) return;
+			event.preventDefault();
+			if (target.kind === "native") pickNative(target);
+			else pickAcp(target);
+			return;
+		}
+		if ((event.key === "ArrowLeft" || event.key === "ArrowRight") && query === "" && tabs.length > 1) {
+			event.preventDefault();
+			const idx = tabs.findIndex((t) => t.id === activeTab);
+			const delta = event.key === "ArrowRight" ? 1 : -1;
+			const next = tabs[(idx + delta + tabs.length) % tabs.length];
+			if (next !== undefined) setSelectedTab(next.id);
+		}
+	};
+
+	let flatIndex = 0;
+
+	return (
+		<div className={styles.panel}>
+			{/* Row 1: Horizontal Provider Tabs */}
+			<div className={styles.tabBar}>
+				<div
+					className={styles.tabScroll}
+					onWheel={(event) => {
+						if (Math.abs(event.deltaY) > Math.abs(event.deltaX)) {
+							event.currentTarget.scrollLeft += event.deltaY;
+						}
+					}}
+					role="tablist"
+				>
+					{tabs.map((tab) => (
+						<TabButton
+							active={tab.id === activeTab && query.trim() === ""}
+							key={tab.id}
+							onSelect={() => {
+								setSelectedTab(tab.id);
+								setQuery("");
+								setHighlight(0);
+								searchRef.current?.focus({ preventScroll: true });
+							}}
+							tab={tab}
+						/>
+					))}
+				</div>
+				{onAddProvider !== undefined ? (
+					<button
+						aria-label="Add model provider"
+						className={styles.addProviderBtn}
+						onClick={onAddProvider}
+						title="Add model provider"
+						type="button"
+					>
+						<AddIcon />
+					</button>
+				) : null}
+			</div>
+
+			{/* Row 2: Instant Search Across Providers */}
+			<div className={styles.searchBar}>
+				<input
+					aria-label="Search models"
+					className={styles.searchInput}
+					data-providers-search=""
+					onChange={(event) => {
+						setQuery(event.currentTarget.value);
+						setHighlight(0);
+					}}
+					onKeyDown={onSearchKeyDown}
+					placeholder="Search models across all providers…"
+					ref={searchRef}
+					value={query}
+				/>
+				{query !== "" ? (
+					<button
+						aria-label="Clear search"
+						className={styles.clearBtn}
+						onClick={() => {
+							setQuery("");
+							searchRef.current?.focus({ preventScroll: true });
+						}}
+						type="button"
+					>
+						×
+					</button>
+				) : null}
+			</div>
+
+			{onNone !== undefined ? (
+				<button
+					className={styles.noModelBtn}
+					data-providers-no-model=""
+					onClick={() => {
+						onNone();
+						onClose();
+					}}
+					type="button"
+				>
+					<span>No model</span>
+					{value === null ? <CheckIcon /> : null}
+				</button>
+			) : null}
+
+			{/* Row 3: Scrollable Model Rows */}
+			<div className={styles.list} data-providers-models="">
+				{items.length === 0 ? (
+					<div className={styles.empty}>
+						{activeTab === "favorites" && query.trim() === "" ? (
+							<p>No favorites yet — click ★ on any model to save it.</p>
+						) : models.length === 0 && acpProviders.length === 0 ? (
+							<>
+								<p>No models offered here yet.</p>
+								{onAddProvider !== undefined ? (
+									<Button density="compact" hierarchy="secondary" onClick={onAddProvider} type="button">
+										Add a model provider
+									</Button>
+								) : null}
+							</>
+						) : (
+							<p>No matching models.</p>
+						)}
+					</div>
+				) : (
+					sections.map((section, sectionIdx) => (
+						<div className={styles.section} key={section.label ?? `sec-${sectionIdx}`}>
+							{section.label !== null ? <div className={styles.sectionLabel}>{section.label}</div> : null}
+							{section.items.map((item) => {
+								const idx = flatIndex++;
+								const isHighlighted = idx === highlight;
+								if (item.kind === "acp") {
+									return (
+										<div
+											className={styles.row}
+											data-highlighted={isHighlighted ? "" : undefined}
+											key={item.key}
+										>
+											<button
+												className={styles.rowMain}
+												data-picker-acp={item.modelId || "default"}
+												onClick={() => pickAcp(item)}
+												onMouseEnter={() => setHighlight(idx)}
+												type="button"
+											>
+												<span className={styles.acpBadge}>
+													<SmartToyIcon />
+												</span>
+												<span className={styles.rowTitle}>
+													<span>{item.modelName}</span>
+													{query.trim() !== "" || item.description !== undefined ? (
+														<small>
+															{query.trim() !== "" ? `${item.acp.name} · ACP` : item.description}
+														</small>
+													) : null}
+												</span>
+											</button>
+											{item.thoughtLevels.length > 0 ? (
+												<div className={styles.effortPills}>
+													{item.thoughtLevels.map((lvl) => (
+														<button
+															key={lvl}
+															onClick={() => pickAcp(item, lvl)}
+															title={`Start with ${lvl} reasoning`}
+															type="button"
+														>
+															{shortLevel(lvl)}
+														</button>
+													))}
+												</div>
+											) : null}
+										</div>
+									);
+								}
+								const isSelected =
+									value !== null && value.provider === item.provider && value.model === item.model.model;
+								const activeLevel = isSelected ? value.thinking : item.preset?.thinking;
+								const showProviderMeta = query.trim() !== "" || activeTab === "favorites";
+								return (
+									<div
+										className={styles.row}
+										data-highlighted={isHighlighted ? "" : undefined}
+										data-selected={isSelected ? "" : undefined}
+										key={item.key}
+									>
+										<button
+											aria-label={
+												item.preset !== undefined
+													? `Remove ${item.model.name} from favorites`
+													: `Save ${item.model.name} as favorite`
+											}
+											aria-pressed={item.preset !== undefined}
+											className={styles.starBtn}
+											data-starred={item.preset !== undefined ? "" : undefined}
+											onClick={() => toggleStar(item)}
+											title={
+												item.preset !== undefined
+													? `Saved as @${item.preset.alias} (${item.preset.thinking}) — click to remove`
+													: "Save to Favorites"
+											}
+											type="button"
+										>
+											{item.preset !== undefined ? "★" : "☆"}
+										</button>
+										<button
+											className={styles.rowMain}
+											data-providers-model={item.model.model}
+											onClick={() => pickNative(item)}
+											onMouseEnter={() => setHighlight(idx)}
+											type="button"
+										>
+											<span className={styles.rowTitle}>
+												<span>
+													{item.model.name}
+													{item.preset !== undefined ? (
+														<b className={styles.aliasTag}>@{item.preset.alias}</b>
+													) : null}
+												</span>
+												{showProviderMeta ? <small>{item.providerLabel}</small> : null}
+											</span>
+											{isSelected ? (
+												<span className={styles.check}>
+													<CheckIcon />
+												</span>
+											) : null}
+										</button>
+										{item.model.reasoning ? (
+											<div className={styles.effortPills}>
+												{QUICK_THINKING_LEVELS.map((lvl) => (
+													<button
+														aria-pressed={activeLevel === lvl}
+														key={lvl}
+														onClick={() => pickNative(item, lvl)}
+														title={`Pick ${item.model.name} with ${lvl} reasoning`}
+														type="button"
+													>
+														{shortLevel(lvl)}
+													</button>
+												))}
+											</div>
+										) : null}
+									</div>
+								);
+							})}
+						</div>
+					))
+				)}
+			</div>
+
+			{/* Row 4: Inline Reasoning Level Strip + Presets Settings Link */}
+			<div className={styles.footer}>
+				{canReason && value !== null ? (
+					<div className={styles.thinkingStrip}>
+						<span className={styles.footerLabel}>Reasoning</span>
+						<div className={styles.thinkingGroup}>
+							{ALL_THINKING_LEVELS.map((level) => (
+								<button
+									aria-pressed={currentThinking === level}
+									data-providers-level={level}
+									key={level}
+									onClick={() => {
+										onChange({ ...value, thinking: level });
+										const updated = updateFavoriteThinking(presets, value.provider, value.model, level);
+										if (updated !== undefined) void savePreset.overlap((ctx) => setPresets(updated, ctx));
+									}}
+									type="button"
+								>
+									{shortLevel(level)}
+								</button>
+							))}
+						</div>
+					</div>
+				) : (
+					<span className={styles.footerHint}>
+						{acpProviders.length > 0
+							? "ACP tabs start a dedicated ACP session"
+							: "Star any model to save a preset"}
+					</span>
+				)}
+				<a className={styles.editPresetsLink} href={settingsHref(MeModalRoute, ["presets"])} onClick={onClose}>
+					Edit @aliases
+				</a>
+			</div>
+		</div>
+	);
+}
+
+function TabButton({
+	tab,
+	active,
+	onSelect,
+}: {
+	readonly tab: PickerTab;
+	readonly active: boolean;
+	readonly onSelect: () => void;
+}) {
+	return (
+		<button
+			aria-selected={active}
+			className={styles.tab}
+			data-active={active ? "" : undefined}
+			data-picker-tab={tab.id}
+			onClick={onSelect}
+			role="tab"
+			title={
+				tab.kind === "favorites"
+					? "Favorite models & @presets"
+					: tab.kind === "acp"
+						? `${tab.acp.name} (ACP · ${tab.acp.statusLabel})`
+						: `${tab.fullName} (${tab.count} models)`
+			}
+			type="button"
+		>
+			{tab.kind === "favorites" ? (
+				<>
+					<span className={styles.starIcon}>★</span>
+					{tab.count > 0 ? <small>{tab.count}</small> : null}
+				</>
+			) : tab.kind === "acp" ? (
+				<>
+					<SmartToyIcon />
+					<span>{tab.label}</span>
+					<small className={styles.acpTabTag}>ACP</small>
+				</>
+			) : (
+				<>
+					<span>{tab.label}</span>
+					<small>{tab.count}</small>
+				</>
+			)}
+		</button>
+	);
+}
+
+function shortLevel(level: string): string {
+	switch (level) {
+		case "minimal":
+			return "min";
+		case "medium":
+			return "med";
+		case "xhigh":
+			return "max";
+		default:
+			return level;
+	}
+}

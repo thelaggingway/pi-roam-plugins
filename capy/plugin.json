@@ -4,5 +4,6 @@
 	"version": "0.1.0",
 	"title": "Capy",
 	"description": "Capy in Pi: folders and their threads, what needs you, a captain's conversation live, and usage. The key stays in Pi's vault.",
-	"icon": "auto_awesome"
+	"icon": "auto_awesome",
+	"default": "off"
 }

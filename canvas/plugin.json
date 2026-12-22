@@ -5,5 +5,6 @@
 	"title": "Canvas",
 	"description": "Every session on one board, by state or project, its subagents beside it. Zoom, drag, and read or answer one beside the board. A view of Ascend.",
 	"icon": "lan",
+	"default": "off",
 	"requires": ["yash.ascend"]
 }

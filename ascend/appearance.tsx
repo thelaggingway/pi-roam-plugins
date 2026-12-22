@@ -1,18 +1,379 @@
-// Ascend's look as a section of the person's own settings: the Layout menu's choices, over whatever page shows.
+// Ascend Appearance settings: theme mode, density, customizable foreground/background/accent colors,
+// custom wallpaper (URL or uploaded image with opacity & blur), and JSON theme export/import.
 
+import { Button, Input, SegmentedControl } from "@earendil-works/elanor-react";
 import { ErrorLine, useAction } from "@earendil-works/pi-roam/v1/web";
+import { Theme } from "@earendil-works/pi-roam/v1/web/chrome";
 import { usePreference } from "@earendil-works/pi-roam/v1/web/preferences";
+import { type ChangeEvent, useRef, useState } from "react";
 import styles from "./ascend.module.css";
-import { LookPreference } from "./look.ts";
-import { Layouts } from "./menus.tsx";
+import {
+	DEFAULT_LOOK,
+	exportThemeJson,
+	type Look,
+	LookPreference,
+	parseThemeJson,
+	STARTER_PALETTES,
+	sanitizeHexColor,
+	sanitizeWallpaperUrl,
+	WALLPAPER_MAX_BYTES,
+} from "./look.ts";
 
 export function Appearance() {
 	const [look, setLook] = usePreference(LookPreference);
+	const [theme, setTheme] = usePreference(Theme);
 	const save = useAction();
+	const themeAction = useAction();
+	const fileInput = useRef<HTMLInputElement>(null);
+	const [urlDraft, setUrlDraft] = useState(() =>
+		look.wallpaperUrl?.startsWith("data:") ? "" : (look.wallpaperUrl ?? ""),
+	);
+	const [notice, setNotice] = useState<string>();
+	const [importOpen, setImportOpen] = useState(false);
+	const [importText, setImportText] = useState("");
+
+	const update = (change: Partial<Look>) => {
+		setNotice(undefined);
+		void save.overlap((ctx) => setLook({ ...look, ...change }, ctx));
+	};
+
+	const onUpload = (event: ChangeEvent<HTMLInputElement>) => {
+		const file = event.currentTarget.files?.[0];
+		event.currentTarget.value = "";
+		if (file === undefined) return;
+		if (!file.type.startsWith("image/")) {
+			setNotice("Pick an image file (PNG, JPEG, WebP, GIF, or AVIF).");
+			return;
+		}
+		if (file.size > 1_000_000) {
+			setNotice("Image must be 1 MB or smaller so it syncs cleanly across devices.");
+			return;
+		}
+		const reader = new FileReader();
+		reader.onload = () => {
+			const result = typeof reader.result === "string" ? reader.result : "";
+			const safe = sanitizeWallpaperUrl(result);
+			if (safe === "" || safe.length > WALLPAPER_MAX_BYTES) {
+				setNotice("Unsupported image format or size.");
+				return;
+			}
+			setUrlDraft("");
+			update({ wallpaperUrl: safe });
+		};
+		reader.readAsDataURL(file);
+	};
+
+	const applyWallpaperUrl = () => {
+		const trimmed = urlDraft.trim();
+		if (trimmed === "") {
+			update({ wallpaperUrl: "" });
+			return;
+		}
+		const safe = sanitizeWallpaperUrl(trimmed);
+		if (safe === "") {
+			setNotice("Enter a valid https:// or http:// image URL.");
+			return;
+		}
+		update({ wallpaperUrl: safe });
+	};
+
+	const hasWallpaper = sanitizeWallpaperUrl(look.wallpaperUrl) !== "";
+	const opacity = look.wallpaperOpacity ?? 18;
+	const blur = look.wallpaperBlur ?? 4;
+
 	return (
 		<div className={styles.appearance} data-ascend-appearance="">
-			<Layouts look={look} setLook={(change) => void save.overlap((ctx) => setLook({ ...look, ...change }, ctx))} />
-			<ErrorLine text={save.error} />
+			<div className={styles.setting}>
+				Theme
+				<SegmentedControl.Root
+					aria-label="Theme"
+					density="compact"
+					onValueChange={([next]) => {
+						if (next === "light" || next === "dark" || next === "system")
+							void themeAction.overlap((ctx) => setTheme(next, ctx));
+					}}
+					value={[theme]}
+				>
+					<SegmentedControl.Item value="light">Light</SegmentedControl.Item>
+					<SegmentedControl.Item value="dark">Dark</SegmentedControl.Item>
+					<SegmentedControl.Item value="system">System</SegmentedControl.Item>
+				</SegmentedControl.Root>
+			</div>
+
+			<div className={styles.setting}>
+				Session rows
+				<SegmentedControl.Root
+					aria-label="Session rows"
+					density="compact"
+					onValueChange={([next]) => next !== undefined && update({ compact: next === "compact" })}
+					value={[look.compact ? "compact" : "comfortable"]}
+				>
+					<SegmentedControl.Item value="comfortable">Comfortable</SegmentedControl.Item>
+					<SegmentedControl.Item value="compact">Compact</SegmentedControl.Item>
+				</SegmentedControl.Root>
+			</div>
+
+			<hr />
+
+			<h2>Starter palettes</h2>
+			<div className={styles.palettes}>
+				{STARTER_PALETTES.map((preset) => {
+					const active =
+						(look.accentColor ?? "") === preset.accentColor &&
+						(look.backgroundColor ?? "") === preset.backgroundColor &&
+						(look.foregroundColor ?? "") === preset.foregroundColor;
+					return (
+						<button
+							aria-pressed={active}
+							className={styles.paletteButton}
+							data-ascend-palette={preset.id}
+							key={preset.id}
+							onClick={() =>
+								update({
+									accentColor: preset.accentColor,
+									backgroundColor: preset.backgroundColor,
+									foregroundColor: preset.foregroundColor,
+								})
+							}
+							type="button"
+						>
+							<span
+								className={styles.paletteDot}
+								style={{ background: preset.accentColor || "var(--ascend-primary)" }}
+							/>
+							{preset.label}
+						</button>
+					);
+				})}
+			</div>
+
+			<h2>Custom colors</h2>
+			<p className={styles.quietLine}>Leave any color blank to follow the light/dark default.</p>
+			<div className={styles.colorGrid}>
+				<ColorField
+					fallback="#1651ed"
+					label="Accent"
+					onChange={(accentColor) => update({ accentColor })}
+					value={look.accentColor ?? ""}
+				/>
+				<ColorField
+					fallback="#0b0f18"
+					label="Background"
+					onChange={(backgroundColor) => update({ backgroundColor })}
+					value={look.backgroundColor ?? ""}
+				/>
+				<ColorField
+					fallback="#e6ebf5"
+					label="Foreground"
+					onChange={(foregroundColor) => update({ foregroundColor })}
+					value={look.foregroundColor ?? ""}
+				/>
+			</div>
+
+			<hr />
+
+			<h2>Wallpaper</h2>
+			<div className={styles.wallpaperControls}>
+				<div className={styles.wallpaperUrlRow}>
+					<Input
+						aria-label="Wallpaper image URL"
+						onChange={(event) => setUrlDraft(event.currentTarget.value)}
+						onKeyDown={(event) => event.key === "Enter" && applyWallpaperUrl()}
+						placeholder="https://… image URL"
+						value={urlDraft}
+					/>
+					<Button density="compact" hierarchy="secondary" onClick={applyWallpaperUrl} type="button">
+						Apply URL
+					</Button>
+				</div>
+				<div className={styles.wallpaperActions}>
+					<input accept="image/*" hidden onChange={onUpload} ref={fileInput} type="file" />
+					<Button density="compact" hierarchy="secondary" onClick={() => fileInput.current?.click()} type="button">
+						Upload image
+					</Button>
+					{hasWallpaper ? (
+						<Button
+							density="compact"
+							hierarchy="tertiary"
+							onClick={() => {
+								setUrlDraft("");
+								update({ wallpaperUrl: "" });
+							}}
+							type="button"
+						>
+							Clear wallpaper
+						</Button>
+					) : null}
+				</div>
+				{hasWallpaper ? (
+					<div className={styles.sliders}>
+						<label>
+							<span>Opacity ({opacity}%)</span>
+							<input
+								max={60}
+								min={0}
+								onChange={(event) => update({ wallpaperOpacity: Number(event.currentTarget.value) })}
+								type="range"
+								value={opacity}
+							/>
+						</label>
+						<label>
+							<span>Blur ({blur}px)</span>
+							<input
+								max={24}
+								min={0}
+								onChange={(event) => update({ wallpaperBlur: Number(event.currentTarget.value) })}
+								type="range"
+								value={blur}
+							/>
+						</label>
+					</div>
+				) : null}
+			</div>
+
+			<hr />
+
+			<h2>Share or reset theme</h2>
+			<div className={styles.wallpaperActions}>
+				<Button
+					density="compact"
+					hierarchy="secondary"
+					onClick={() => {
+						void navigator.clipboard?.writeText(exportThemeJson(look));
+						setNotice("Copied theme JSON to clipboard.");
+					}}
+					type="button"
+				>
+					Copy theme JSON
+				</Button>
+				<Button
+					density="compact"
+					hierarchy="secondary"
+					onClick={() => setImportOpen((open) => !open)}
+					type="button"
+				>
+					Import JSON
+				</Button>
+				<Button
+					density="compact"
+					hierarchy="tertiary"
+					onClick={() => {
+						setUrlDraft("");
+						update({
+							accentColor: DEFAULT_LOOK.accentColor,
+							backgroundColor: DEFAULT_LOOK.backgroundColor,
+							foregroundColor: DEFAULT_LOOK.foregroundColor,
+							wallpaperUrl: DEFAULT_LOOK.wallpaperUrl,
+							wallpaperOpacity: DEFAULT_LOOK.wallpaperOpacity,
+							wallpaperBlur: DEFAULT_LOOK.wallpaperBlur,
+							compact: DEFAULT_LOOK.compact,
+						});
+						setNotice("Reset appearance to defaults.");
+					}}
+					type="button"
+				>
+					Reset all
+				</Button>
+			</div>
+
+			{importOpen ? (
+				<div className={styles.importBox}>
+					<textarea
+						aria-label="Paste theme JSON"
+						onChange={(event) => setImportText(event.currentTarget.value)}
+						placeholder='{"accentColor":"#1d7a62","backgroundColor":"#0c0f16","foregroundColor":"#e6ebf5"}'
+						rows={4}
+						value={importText}
+					/>
+					<Button
+						density="compact"
+						hierarchy="primary"
+						onClick={() => {
+							const parsed = parseThemeJson(importText);
+							if (parsed === undefined) {
+								setNotice("Invalid theme JSON.");
+								return;
+							}
+							update(parsed);
+							setImportOpen(false);
+							setImportText("");
+							setNotice("Imported theme.");
+						}}
+						type="button"
+					>
+						Apply imported theme
+					</Button>
+				</div>
+			) : null}
+
+			{notice === undefined ? null : <p className={styles.quietLine}>{notice}</p>}
+			<ErrorLine text={save.error ?? themeAction.error} />
+		</div>
+	);
+}
+
+function ColorField({
+	label,
+	value,
+	fallback,
+	onChange,
+}: {
+	readonly label: string;
+	readonly value: string;
+	readonly fallback: string;
+	readonly onChange: (next: string) => void;
+}) {
+	const [draft, setDraft] = useState(value);
+	const clean = sanitizeHexColor(value);
+	const commit = (raw: string) => {
+		const trimmed = raw.trim();
+		if (trimmed === "") {
+			setDraft("");
+			onChange("");
+			return;
+		}
+		const hex = sanitizeHexColor(trimmed);
+		if (hex !== "") {
+			setDraft(hex);
+			onChange(hex);
+		} else {
+			setDraft(value);
+		}
+	};
+	return (
+		<div className={styles.colorField}>
+			<span>{label}</span>
+			<input
+				aria-label={`${label} color picker`}
+				className={styles.colorSwatch}
+				onChange={(event) => {
+					setDraft(event.currentTarget.value);
+					onChange(event.currentTarget.value);
+				}}
+				type="color"
+				value={clean || fallback}
+			/>
+			<Input
+				aria-label={`${label} hex`}
+				onBlur={() => commit(draft)}
+				onChange={(event) => setDraft(event.currentTarget.value)}
+				onKeyDown={(event) => event.key === "Enter" && commit(draft)}
+				placeholder="Default"
+				value={draft}
+			/>
+			{clean === "" ? null : (
+				<button
+					aria-label={`Reset ${label}`}
+					className={styles.resetColor}
+					onClick={() => {
+						setDraft("");
+						onChange("");
+					}}
+					type="button"
+				>
+					×
+				</button>
+			)}
 		</div>
 	);
 }
