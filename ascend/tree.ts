@@ -1,8 +1,11 @@
-// The sidebar's list: which sessions show under the filters, in which sections, and which stand below another. Plain
-// data in, plain data out, so it is tested without a page.
+// The sidebar's list: which sessions show under the filters (status, time window, project, group, label, machine, VM),
+// in which sections, and which stand below another. Plain data in, plain data out, so it is tested without a page.
 
 import type { Session } from "../shared/sessions/sessions.ts";
 import type { SessionGroup, Triage } from "./contract.ts";
+
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
 
 export const STATUSES = [
 	["open", "Open"],
@@ -13,23 +16,59 @@ export const STATUSES = [
 ] as const;
 export type Status = (typeof STATUSES)[number][0];
 
-/** "" of a place, group or machine: any. `vmOnly`: only sessions running on registered Fleet InstaBox VMs. */
+export const TIME_WINDOWS = [
+	["all", "Any time", Number.POSITIVE_INFINITY],
+	["1h", "1h", HOUR],
+	["6h", "6h", 6 * HOUR],
+	["24h", "24h", DAY],
+	["3d", "3d", 3 * DAY],
+	["7d", "7d", 7 * DAY],
+	["30d", "30d", 30 * DAY],
+] as const;
+export type TimeWindow = (typeof TIME_WINDOWS)[number][0];
+
+export function windowMsOf(window: TimeWindow): number {
+	return TIME_WINDOWS.find(([key]) => key === window)?.[2] ?? Number.POSITIVE_INFINITY;
+}
+
+/** "" of a place, group, label or machine: any. `window`: `"all"` = any time. `vmOnly`: Fleet InstaBox VMs only. */
 export type Filter = {
 	readonly query: string;
 	readonly status: Status;
+	readonly window: TimeWindow;
 	readonly project: string;
 	readonly group: string;
+	readonly label: string;
 	readonly machine: string;
 	readonly vmOnly?: boolean;
 };
-export const NO_FILTER: Filter = { query: "", status: "open", project: "", group: "", machine: "", vmOnly: false };
+export const NO_FILTER: Filter = {
+	query: "",
+	status: "open",
+	window: "all",
+	project: "",
+	group: "",
+	label: "",
+	machine: "",
+	vmOnly: false,
+};
 
 /** How many of its choices differ from what the list shows by itself; the search counts apart. */
-export function filtersOn({ status, project, group, machine, vmOnly }: Filter): number {
-	return [status !== "open", project !== "", group !== "", machine !== "", vmOnly === true].filter(Boolean).length;
+export function filtersOn({ status, window, project, group, label, machine, vmOnly }: Filter): number {
+	return [
+		status !== "open",
+		window !== "all",
+		project !== "",
+		group !== "",
+		label !== "",
+		machine !== "",
+		vmOnly === true,
+	].filter(Boolean).length;
 }
 
-type Listed = Pick<Session, "id" | "name" | "project" | "projectName" | "state" | "answeredAt">;
+type Listed = Pick<Session, "id" | "name" | "project" | "projectName" | "state" | "answeredAt"> & {
+	readonly at?: number;
+};
 
 /** Out of the way: settled with no answer since, or snoozed; never while it works or asks for someone. */
 export function isAway({ state, answeredAt }: Listed, triage: Triage | undefined, now: number): boolean {
@@ -44,6 +83,7 @@ export function sectionsOf<S extends Listed>({
 	sessions,
 	triage,
 	groups,
+	labelsOf,
 	machineOf,
 	vmMachines,
 	filter,
@@ -54,6 +94,7 @@ export function sectionsOf<S extends Listed>({
 	readonly sessions: readonly S[];
 	readonly triage: ReadonlyMap<string, Triage>;
 	readonly groups: readonly SessionGroup[];
+	readonly labelsOf?: ReadonlyMap<string, readonly string[]>;
 	readonly machineOf: (session: string) => string | undefined;
 	readonly vmMachines?: ReadonlySet<string>;
 	readonly filter: Filter;
@@ -62,23 +103,28 @@ export function sectionsOf<S extends Listed>({
 }): Section<S>[] {
 	const words = filter.query.toLowerCase().split(/\s+/);
 	const groupOf = new Map(groups.map((group) => [group.id, group]));
+	const spanMs = windowMsOf(filter.window);
+	const since = Number.isFinite(spanMs) ? now - spanMs : Number.NEGATIVE_INFINITY;
 	const fits = (session: S): boolean => {
 		const kept = triage.get(session.id);
-		const text = `${session.name} ${session.projectName}`.toLowerCase();
+		const sessionLabels = labelsOf?.get(session.id) ?? [];
+		const text = `${session.name} ${session.projectName} ${sessionLabels.join(" ")}`.toLowerCase();
 		const away = isAway(session, kept, now);
 		const machine = machineOf(session.id);
+		const touched = session.at ?? session.answeredAt;
 		return (
 			words.every((word) => text.includes(word)) &&
+			(filter.window === "all" || touched >= since) &&
 			(filter.status === "settled"
 				? away
 				: filter.status === "working"
 					? session.state === "working"
 					: filter.status === "needs"
 						? session.state === "waiting" || session.state === "failed"
-						: // A search looks through what was put away too.
-							!away || filter.query.trim() !== "") &&
+						: !away || filter.query.trim() !== "") &&
 			(filter.project === "" || session.project === filter.project) &&
 			(filter.group === "" || kept?.group === filter.group) &&
+			(filter.label === "" || sessionLabels.includes(filter.label)) &&
 			(filter.machine === "" || machine === filter.machine) &&
 			(filter.vmOnly !== true || (machine !== undefined && (vmMachines?.has(machine) ?? false)))
 		);
@@ -88,13 +134,11 @@ export function sectionsOf<S extends Listed>({
 	const tops: S[] = [];
 	for (const session of sessions) {
 		const parent = triage.get(session.id)?.parent ?? "";
-		// A parent not listed (archived, not loaded yet) hides none of its own.
 		if (parent === "" || !known.has(parent)) tops.push(session);
 		else below.set(parent, [...(below.get(parent) ?? []), session]);
 	}
 	const nodes = tops.flatMap((session): Node<S>[] => {
 		const children = (below.get(session.id) ?? []).filter(fits);
-		// One that doesn't fit stands over a child that does, so the child is seen where it belongs.
 		return fits(session) || children.length > 0 ? [{ session, children }] : [];
 	});
 	const pinned = nodes.filter(({ session }) => triage.get(session.id)?.pinned === true);
@@ -103,7 +147,6 @@ export function sectionsOf<S extends Listed>({
 	if (by === "none") sections.push({ key: "rest", title: pinned.length === 0 ? "" : "Recent", nodes: rest });
 	else {
 		const held = new Map<string, { title: string; nodes: Node<S>[] }>();
-		// Groups in their own order, the ones in none last; projects as their newest session comes.
 		if (by === "group") for (const { id, name } of groups) held.set(id, { title: name, nodes: [] });
 		if (by === "group") held.set("", { title: "No group", nodes: [] });
 		for (const node of rest) {
@@ -119,20 +162,24 @@ export function sectionsOf<S extends Listed>({
 	return sections.filter((section) => section.nodes.length > 0);
 }
 
-/** Filters ACP sessions by query and status so they live seamlessly in Ascend's single sidebar list. */
+/** Filters ACP sessions by query, status, and time window so they live seamlessly in Ascend's single sidebar list. */
 export function filterAcpSessions<
 	T extends {
 		readonly name: string;
 		readonly harness: string;
 		readonly model: string;
 		readonly folder: string;
+		readonly updatedAt?: number;
 		readonly state: "waiting" | "failed" | "working" | "quiet";
 	},
->(items: readonly T[], filter: Filter): T[] {
+>(items: readonly T[], filter: Filter, now = Date.now()): T[] {
 	if (filter.status === "archived" || filter.status === "settled" || filter.vmOnly === true) return [];
-	if (filter.project !== "" || filter.group !== "" || filter.machine !== "") return [];
+	if (filter.project !== "" || filter.group !== "" || filter.label !== "" || filter.machine !== "") return [];
+	const spanMs = windowMsOf(filter.window);
+	const since = Number.isFinite(spanMs) ? now - spanMs : Number.NEGATIVE_INFINITY;
 	const words = filter.query.toLowerCase().split(/\s+/).filter(Boolean);
 	return items.filter((item) => {
+		if (filter.window !== "all" && (item.updatedAt ?? 0) < since) return false;
 		if (filter.status === "working" && item.state !== "working") return false;
 		if (filter.status === "needs" && item.state !== "waiting" && item.state !== "failed") return false;
 		if (words.length === 0) return true;

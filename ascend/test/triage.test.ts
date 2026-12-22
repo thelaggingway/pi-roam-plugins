@@ -83,3 +83,17 @@ it("groups are flat, a person's own, and leave their sessions when they go", asy
 		assert.deepEqual([mine.rows.value[0]?.session, mine.rows.value[0]?.group], [a, ""]);
 	}, context);
 });
+
+it("keeps per-person manual labels, trims and deduplicates them, and clears cleanly", async () => {
+	await (await t.client(owner, context)).root(async (ctx) => {
+		const mine = await ctx.get(MyTriage, {});
+		await mine.setLabels({ session: a, labels: [" #urgent ", "backend", "URGENT"] }, ctx);
+		await until(() => mine.labels.value.length === 2);
+		assert.deepEqual(mine.labels.value.map((row) => row.label).sort(), ["backend", "urgent"]);
+		await (await t.client(ann, context)).root(async (hers) => {
+			assert.deepEqual((await hers.get(MyTriage, {})).labels.value, []);
+		}, context);
+		await mine.setLabels({ session: a, labels: [] }, ctx);
+		await until(() => mine.labels.value.length === 0);
+	}, context);
+});

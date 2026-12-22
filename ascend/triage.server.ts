@@ -3,6 +3,7 @@
 
 import {
 	allow,
+	and,
 	constant,
 	deny,
 	eq,
@@ -20,7 +21,17 @@ import {
 	uuidv7,
 } from "@earendil-works/pi-roam/v1";
 import type { SessionRemovedStep } from "@earendil-works/pi-roam/v1/server/sessions";
-import { COLORS, GROUP_CHANGE, MyTriage, SessionGroup, TRIAGE_CHANGE, TRIAGE_FIELDS, Triage } from "./contract.ts";
+import {
+	COLORS,
+	GROUP_CHANGE,
+	LABELS_CHANGE,
+	MyTriage,
+	SessionGroup,
+	SessionLabel,
+	TRIAGE_CHANGE,
+	TRIAGE_FIELDS,
+	Triage,
+} from "./contract.ts";
 import { messages } from "./messages.ts";
 import { ascendPlugin } from "./plugin.ts";
 
@@ -36,11 +47,18 @@ const Groups = ascendPlugin.table("groups", {
 	columns: { person: PersonId, id: str(), name: str(), color: str(), madeAt: int() },
 	key: ["person", "id"],
 });
+const SessionLabels = ascendPlugin.table("session-labels", {
+	version: 1,
+	columns: { person: PersonId, session: SessionId, label: str() },
+	key: ["person", "session", "label"],
+	indexes: { by_session: ["session"] },
+});
 const TRIAGE = Object.keys(TRIAGE_FIELDS) as (keyof Triage)[];
 
 /** The most sessions one person keeps something about; past it the oldest say nothing on the page. */
 const ROWS_MAX = 2000;
 const GROUPS_MAX = 50;
+const LABELS_MAX = 4000;
 
 const TriageStore = ascendPlugin.local("triage-store", {
 	version: 1,
@@ -48,7 +66,9 @@ const TriageStore = ascendPlugin.local("triage-store", {
 	members: {
 		rows: queries(Triage, { of: obj({ person: PersonId }) }),
 		groups: queries(SessionGroup, { of: obj({ person: PersonId }) }),
+		labels: queries(SessionLabel, { of: obj({ person: PersonId }) }),
 		set: method(obj({ person: PersonId, ...TRIAGE_CHANGE })),
+		setLabels: method(obj({ person: PersonId, ...LABELS_CHANGE })),
 		saveGroup: method(obj({ person: PersonId, ...GROUP_CHANGE }), obj({ id: str() })),
 		dropGroup: method(obj({ person: PersonId, id: str() })),
 		forget: method(obj({ session: SessionId })),
@@ -72,6 +92,7 @@ export function serveTriage(host: FacetHost<PiRoamPrincipal>): void {
 	host.serve(TriageStore, (_params, self) => {
 		const rows = self.table(Rows);
 		const groups = self.table(Groups);
+		const labelsTable = self.table(SessionLabels);
 		return {
 			rows: self.queries(
 				rows,
@@ -95,6 +116,11 @@ export function serveTriage(host: FacetHost<PiRoamPrincipal>): void {
 							.where((row) => eq(row.person, person))
 							.orderBy((row) => row.madeAt, "asc"),
 				},
+			),
+			labels: self.queries(
+				labelsTable,
+				{ reads: ["session", "label"], map: ({ session, label }): SessionLabel => ({ session, label }) },
+				{ of: ({ person }: { person: PersonId }) => query(SessionLabels).where((row) => eq(row.person, person)) },
 			),
 			set: ({ person, session, settled, tab, ...change }, ctx) =>
 				self.tx(async (tx) => {
@@ -131,6 +157,22 @@ export function serveTriage(host: FacetHost<PiRoamPrincipal>): void {
 					};
 					if (says(next)) tx.put(rows, { ...next, person });
 					else if (old !== undefined) tx.delete(rows, { person, session });
+					return null;
+				}, ctx),
+			setLabels: ({ person, session, labels }, ctx) =>
+				self.tx(async (tx) => {
+					const clean: string[] = [];
+					const seen = new Set<string>();
+					for (const raw of labels) {
+						const trimmed = raw.trim().replace(/^#+/, "").slice(0, 32);
+						if (trimmed === "") continue;
+						const key = trimmed.toLowerCase();
+						if (seen.has(key)) continue;
+						seen.add(key);
+						clean.push(trimmed);
+					}
+					tx.deleteWhere(labelsTable, (row) => and(eq(row.person, person), eq(row.session, session)));
+					for (const label of clean) tx.put(labelsTable, { person, session, label });
 					return null;
 				}, ctx),
 			saveGroup: ({ person, id, name, color }, ctx) =>
@@ -174,6 +216,7 @@ export function serveTriage(host: FacetHost<PiRoamPrincipal>): void {
 			forget: ({ session }, ctx) =>
 				self.tx(async (tx) => {
 					tx.deleteWhere(rows, (row) => eq(row.session, session));
+					tx.deleteWhere(labelsTable, (row) => eq(row.session, session));
 					return null;
 				}, ctx),
 		};
@@ -184,10 +227,13 @@ export function serveTriage(host: FacetHost<PiRoamPrincipal>): void {
 			const store = self.get(TriageStore, {});
 			const rows = self.liveQuery(store.rows.of, { person }, { first: ROWS_MAX });
 			const groups = self.liveQuery(store.groups.of, { person }, { first: GROUPS_MAX });
+			const labels = self.liveQuery(store.labels.of, { person }, { first: LABELS_MAX });
 			return {
 				rows: self.derive([rows], ([now]) => now.rows),
 				groups: self.derive([groups], ([now]) => now.rows),
+				labels: self.derive([labels], ([now]) => now.rows),
 				set: (change, ctx) => store.set({ person, ...change }, ctx),
+				setLabels: (change, ctx) => store.setLabels({ person, ...change }, ctx),
 				saveGroup: (change, ctx) => store.saveGroup({ person, ...change }, ctx),
 				dropGroup: ({ id }, ctx) => store.dropGroup({ person, id }, ctx),
 			};

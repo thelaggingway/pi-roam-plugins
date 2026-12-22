@@ -2025,6 +2025,53 @@ html:not([data-yash-ascend]) .appearance {
 	color: var(--semantic-color-text-primary);
 }
 
+.timeWindows {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px;
+}
+
+.timeWindows button {
+	padding: 2px 7px;
+	border: 1px solid var(--ascend-line);
+	border-radius: 999px;
+	background: none;
+	color: var(--semantic-color-text-secondary);
+	font-size: 11px;
+	font-weight: 500;
+	cursor: pointer;
+}
+
+.timeWindows button[aria-pressed="true"] {
+	border-color: var(--ascend-primary);
+	background: var(--ascend-soft);
+	color: var(--ascend-accent);
+	font-weight: 600;
+}
+
+.labelPills {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 3px;
+	margin-block-start: 2px;
+}
+
+.labelChip {
+	padding: 0 5px;
+	border-radius: 999px;
+	background: var(--ascend-soft);
+	color: var(--ascend-accent);
+	font-size: 10px;
+	font-weight: 600;
+	line-height: 1.5;
+}
+
+.labelSheetPills {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+}
+
 @media (width < 48rem) {
 	.homePage {
 		padding-inline: 12px;

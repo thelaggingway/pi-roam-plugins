@@ -33,6 +33,8 @@ import {
 	STATUSES,
 	type Status,
 	sectionsOf,
+	TIME_WINDOWS,
+	type TimeWindow,
 } from "./tree.ts";
 
 type Props = { readonly shell: Shell };
@@ -61,21 +63,23 @@ export function SessionList({ shell }: Props) {
 				sessions: sessions.rows,
 				triage: triage.of,
 				groups: triage.groups,
+				labelsOf: triage.labelsOf,
 				machineOf: (id) => agents.get(id)?.machine,
 				vmMachines: fleet.machineIds,
 				filter,
 				by,
 				now,
 			}),
-		[sessions.rows, triage.of, triage.groups, agents, fleet.machineIds, filter, by, now],
+		[sessions.rows, triage.of, triage.groups, triage.labelsOf, agents, fleet.machineIds, filter, by, now],
 	);
 	const visibleAcp = useMemo(
 		() =>
 			filterAcpSessions(
 				acpSessions.map((item) => ({ ...item, state: acpStatusToState(item.status) })),
 				filter,
+				now,
 			),
-		[acpSessions, filter],
+		[acpSessions, filter, now],
 	);
 	const settledRows = useMemo(
 		() => sessions.rows.filter((session) => isAway(session, triage.of.get(session.id), now)),
@@ -85,9 +89,11 @@ export function SessionList({ shell }: Props) {
 	const loadMore = sessions.more;
 	const showBottomBuckets =
 		filter.status === "open" &&
+		filter.window === "all" &&
 		filter.query.trim() === "" &&
 		filter.project === "" &&
 		filter.group === "" &&
+		filter.label === "" &&
 		filter.machine === "" &&
 		filter.vmOnly !== true;
 	const totalVisible = sections.length + visibleAcp.length;
@@ -253,6 +259,7 @@ function Filters({
 	const selects = [
 		["project", "Project", sessions.projects.map(({ id, name }) => [id as string, name] as const)],
 		["group", "Group", triage.groups.map(({ id, name }) => [id, name] as const)],
+		["label", "Label", triage.allLabels.map((label) => [label, `#${label}`] as const)],
 		["machine", "Machine", machines.map((id) => [id, names.things.get(id as never)?.name ?? "This device"] as const)],
 	] as const;
 	return (
@@ -269,8 +276,20 @@ function Filters({
 					</button>
 				))}
 			</div>
+			<div className={styles.timeWindows} data-ascend-time-filter="">
+				{TIME_WINDOWS.map(([key, label]) => (
+					<button
+						aria-pressed={filter.window === key}
+						key={key}
+						onClick={() => setFilter({ ...filter, window: key as TimeWindow })}
+						type="button"
+					>
+						{label}
+					</button>
+				))}
+			</div>
 			{selects.map(([key, label, choices]) =>
-				choices.length < (key === "group" ? 1 : 2) ? null : (
+				choices.length < (key === "group" || key === "label" ? 1 : 2) ? null : (
 					<label key={key}>
 						{label}
 						<select
@@ -464,6 +483,7 @@ export function Row({
 	const { triage } = shell;
 	const kept = triage.of.get(id);
 	const group = triage.groups.find((one) => one.id === kept?.group);
+	const rowLabels = triage.labelsOf.get(id) ?? [];
 	return (
 		<div className={styles.line}>
 			{fold}
@@ -492,6 +512,16 @@ export function Row({
 						)}
 						{projectName}
 					</small>
+					{rowLabels.length > 0 ? (
+						<span className={styles.labelPills}>
+							{rowLabels.slice(0, 3).map((label) => (
+								<span className={styles.labelChip} key={label}>
+									#{label}
+								</span>
+							))}
+							{rowLabels.length > 3 ? <span className={styles.labelChip}>+{rowLabels.length - 3}</span> : null}
+						</span>
+					) : null}
 				</span>
 				{end}
 				<time>

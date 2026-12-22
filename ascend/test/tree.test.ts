@@ -146,4 +146,20 @@ describe("the sidebar's list", () => {
 		assert.equal(filterAcpSessions(acp, { ...NO_FILTER, query: "mistral" })[0]?.name, "Audit CSS");
 		assert.equal(filterAcpSessions(acp, { ...NO_FILTER, vmOnly: true }).length, 0);
 	});
+
+	it("filters sessions by time window and manual labels", () => {
+		const now = 10_000_000_000;
+		const rows = [
+			session("recent", { answeredAt: now - 30 * 60_000 }),
+			session("old", { answeredAt: now - 10 * 24 * 3_600_000 }),
+		];
+		const labelsOf = new Map<string, readonly string[]>([
+			["recent", ["urgent", "backend"]],
+			["old", ["archive-candidate"]],
+		]);
+		assert.deepEqual(show(rows, [], { now, labelsOf, filter: { ...NO_FILTER, window: "1h" } }), [["", "recent"]]);
+		assert.deepEqual(show(rows, [], { now, labelsOf, filter: { ...NO_FILTER, label: "backend" } }), [["", "recent"]]);
+		assert.deepEqual(show(rows, [], { now, labelsOf, filter: { ...NO_FILTER, query: "urgent" } }), [["", "recent"]]);
+		assert.equal(filtersOn({ ...NO_FILTER, window: "24h", label: "urgent" }), 2);
+	});
 });

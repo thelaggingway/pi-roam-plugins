@@ -5,7 +5,7 @@ One streamlined ADE shell around everything: a single crisp **Ridge** sidebar, c
 - **Home** starts a native Pi session or launches an Architecture-C **ACP session** (Antigravity / Mistral Vibe) directly when chosen from the Model Picker's ACP tabs.
 - **Feed** (`yash.feed`) is the single triage queue; Home stays clutter-free instead of duplicating the session list.
 - **Top-left `+` menu** creates a **New session**, **New ACP session**, **New project**, or **New group** upfront.
-- **Sidebar** pins only daily views (**Home**, **Feed**) over ONE unified session list combining native Pi sessions (with subagents, 1-level nesting, filters, groups, and right-click menu) and folded **ACP Agent** sessions.
+- **Sidebar** pins only daily views (**Home**, **Feed**) over ONE unified session list combining native Pi sessions (with subagents, 1-level nesting, status + time-window + project/group/`#label`/machine filters, right-click menu, and collapsible **Settled** & **Archived** buckets) and folded **ACP Agent** sessions.
 - **Views** (top right & footer) searches every enabled plugin view (**Instabox**, **Stats**, plus any optional views you toggle on live in **Settings → Plugins** like **Teams**, **Canvas**, **Amp**, or **Capy**) and ends in the 3-column Settings grid.
 - **Appearance** (`?modal=pi.chrome.me/appearance`): Light/Dark/System theme, Comfortable/Compact rows, starter palettes, custom **Accent / Background / Foreground** colors, custom **Wallpaper** (URL or uploaded image with opacity & blur), plus JSON theme export/import.
 - **Footer**: Connection status, live **InstaBox Fleet VM count** chip (click to filter sidebar to VM-backed sessions), active working count, and needs-you shortcut.

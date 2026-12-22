@@ -52,6 +52,16 @@ export const COLORS = ["gray", "red", "orange", "green", "blue", "violet"] as co
 export const SessionGroup = obj({ id: str({ max: 40 }), name: str({ min: 1, max: 60 }), color: oneOf(...COLORS) });
 export type SessionGroup = Static<typeof SessionGroup>;
 
+/** A manual label attached by a person to a session (many-to-many). */
+export const SessionLabel = obj({ session: SessionId, label: str({ min: 1, max: 32 }) });
+export type SessionLabel = Static<typeof SessionLabel>;
+
+/** Replaces a session's manual labels (trimmed & deduped server-side). */
+export const LABELS_CHANGE = {
+	session: SessionId,
+	labels: arr(str({ min: 1, max: 32 }), { max: 20 }),
+};
+
 /** A change of one session's triage: what is given changes, the rest stays. */
 export const TRIAGE_CHANGE = {
 	session: SessionId,
@@ -79,9 +89,11 @@ export const MyTriage = ascendPlugin.remote("my-triage", {
 	params: {},
 	hostAddress: () => Server(),
 	admission: obj({ person: PersonId }),
-	state: { rows: arr(Triage), groups: arr(SessionGroup) },
+	state: { rows: arr(Triage), groups: arr(SessionGroup), labels: arr(SessionLabel) },
 	methods: {
 		set: method(obj(TRIAGE_CHANGE)),
+		/** Replaces the manual labels attached to one session. */
+		setLabels: method(obj(LABELS_CHANGE)),
 		/** The group's id. */
 		saveGroup: method(obj(GROUP_CHANGE), obj({ id: str() })),
 		/** Deletes a group; its sessions stay, in none. */

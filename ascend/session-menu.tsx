@@ -47,11 +47,12 @@ const PARENTS = 10;
 /** `session`'s items, in a menu that is open; `close` for an act that opens something itself. */
 export function SessionItems({ shell, session }: { readonly shell: Shell; readonly session: Session }) {
 	const { triage, sessions, go, spot, ask } = shell;
-	const [page, setPage] = useState<"main" | "group" | "snooze" | "nest">("main");
+	const [page, setPage] = useState<"main" | "group" | "labels" | "snooze" | "nest">("main");
 	const acts = usePlaceActs(session.id);
 	const { archive } = useArchive(session);
 	const { id } = session;
 	const kept = triage.of.get(id);
+	const currentLabels = triage.labelsOf.get(id) ?? [];
 	const away = isAway(session, kept, Date.now());
 	const address = homePath(ascendRoute.format(sessionSpot(id)), AscendApp);
 	const nested = (kept?.parent ?? "") !== "";
@@ -95,6 +96,35 @@ export function SessionItems({ shell, session }: { readonly shell: Shell; readon
 				))}
 				<Item icon={AddIcon} onPress={() => ask({ kind: "group", session: id })}>
 					New group…
+				</Item>
+			</>
+		);
+	if (page === "labels")
+		return (
+			<>
+				{back}
+				<Menu.Separator />
+				{triage.allLabels.map((label) => {
+					const has = currentLabels.includes(label);
+					return (
+						<Item
+							checked={has}
+							icon={FolderIcon}
+							key={label}
+							onPress={() =>
+								triage.setLabels(
+									id,
+									has ? currentLabels.filter((one) => one !== label) : [...currentLabels, label],
+								)
+							}
+							stays
+						>
+							#{label}
+						</Item>
+					);
+				})}
+				<Item icon={AddIcon} onPress={() => ask({ kind: "labels", session: id })}>
+					Add / edit labels…
 				</Item>
 			</>
 		);
@@ -171,6 +201,14 @@ export function SessionItems({ shell, session }: { readonly shell: Shell; readon
 					Ungroup
 				</Item>
 			)}
+			<Item
+				icon={AddIcon}
+				more
+				onPress={() => (triage.allLabels.length === 0 ? ask({ kind: "labels", session: id }) : setPage("labels"))}
+				stays={triage.allLabels.length > 0}
+			>
+				Labels{currentLabels.length > 0 ? ` (${currentLabels.length})` : ""}
+			</Item>
 			{nested ? (
 				<Item icon={SubdirectoryArrowRightIcon} onPress={() => triage.set({ session: id, parent: "" })}>
 					Unnest

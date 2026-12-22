@@ -15,7 +15,7 @@ import type { Shell } from "./shell.tsx";
 
 /** `group`: `id` one to change, else a new one, for `session` if one was meant. `project`/`acp`: create upfront at Pi. */
 export type Asked =
-	| { readonly kind: "rename" | "move" | "delete"; readonly session: SessionId }
+	| { readonly kind: "rename" | "move" | "delete" | "labels"; readonly session: SessionId }
 	| { readonly kind: "group"; readonly id?: string; readonly session?: SessionId }
 	| { readonly kind: "project" }
 	| { readonly kind: "acp" };
@@ -73,7 +73,116 @@ export function Dialogs({
 			);
 		case "delete":
 			return <DeleteSheet onClose={onClose} session={session} shell={shell} />;
+		case "labels":
+			return <LabelsSheet onClose={onClose} session={session} shell={shell} />;
 	}
+}
+
+function LabelsSheet({
+	session,
+	shell: { triage },
+	onClose,
+}: {
+	readonly session: Session;
+	readonly shell: Shell;
+	readonly onClose: () => void;
+}) {
+	const [selected, setSelected] = useState<string[]>(() => [...(triage.labelsOf.get(session.id) ?? [])]);
+	const [draft, setDraft] = useState("");
+	const known = [...new Set([...triage.allLabels, ...selected])].sort((a, b) => a.localeCompare(b));
+	const toggle = (label: string) =>
+		setSelected((current) =>
+			current.includes(label) ? current.filter((one) => one !== label) : [...current, label],
+		);
+	const addDraft = () => {
+		const parts = draft
+			.split(",")
+			.map((part) => part.trim().replace(/^#+/, "").slice(0, 32))
+			.filter(Boolean);
+		if (parts.length === 0) return;
+		setSelected((current) => {
+			const seen = new Set(current.map((one) => one.toLowerCase()));
+			const next = [...current];
+			for (const part of parts) {
+				if (!seen.has(part.toLowerCase())) {
+					seen.add(part.toLowerCase());
+					next.push(part);
+				}
+			}
+			return next;
+		});
+		setDraft("");
+	};
+	const save = () => {
+		const pending = draft
+			.split(",")
+			.map((part) => part.trim().replace(/^#+/, "").slice(0, 32))
+			.filter(Boolean);
+		const combined = [...selected, ...pending];
+		triage.setLabels(session.id, combined);
+		onClose();
+	};
+	return (
+		<SheetFrame onClose={onClose} title={`Labels · ${session.name}`}>
+			<form
+				className={styles.sheet}
+				data-ascend-labels=""
+				onSubmit={(event) => {
+					event.preventDefault();
+					save();
+				}}
+			>
+				<div className={styles.wallpaperUrlRow}>
+					<Input
+						aria-label="New label"
+						autoFocus
+						onChange={(event) => setDraft(event.currentTarget.value)}
+						onKeyDown={(event) => {
+							if (event.key === "Enter" && draft.trim() !== "") {
+								event.preventDefault();
+								addDraft();
+							}
+						}}
+						placeholder="Add label (e.g. urgent, backend)…"
+						value={draft}
+					/>
+					<Button
+						density="compact"
+						disabled={draft.trim() === ""}
+						hierarchy="secondary"
+						onClick={addDraft}
+						type="button"
+					>
+						Add
+					</Button>
+				</div>
+				{known.length > 0 ? (
+					<div className={styles.labelSheetPills}>
+						{known.map((label) => {
+							const active = selected.includes(label);
+							return (
+								<button
+									aria-pressed={active}
+									className={styles.paletteButton}
+									key={label}
+									onClick={() => toggle(label)}
+									type="button"
+								>
+									#{label}
+								</button>
+							);
+						})}
+					</div>
+				) : (
+					<p className={styles.quietLine}>No labels yet. Type one above to tag this session.</p>
+				)}
+				<div className={styles.sheetFoot}>
+					<Button type="submit">Save labels</Button>
+				</div>
+				<ErrorLine text={triage.error} />
+			</form>
+		</SheetFrame>
+	);
 }
 
 const NO_READ = [] as const;
