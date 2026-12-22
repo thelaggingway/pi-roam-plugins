@@ -143,6 +143,8 @@ html[data-yash-scene="dusk"] {
 .flyout,
 .flyout button,
 .flyout input,
+.createMenu,
+.createMenu button,
 .drawer,
 .drawer button,
 .drawer input,
@@ -393,16 +395,82 @@ html[data-yash-scene="dusk"] {
 	background: var(--ascend-line);
 }
 
+.brandRow {
+	display: flex;
+	flex: none;
+	align-items: center;
+	justify-content: space-between;
+	gap: 6px;
+	padding-block-end: 4px;
+}
+
 .brand {
 	display: flex;
 	flex: none;
 	align-items: center;
 	gap: 6px;
-	padding: 0 6px 4px;
+	padding: 0 6px;
 	color: var(--semantic-color-text-primary);
 	font-size: 15px;
 	font-weight: 600;
 	text-decoration: none;
+}
+
+.createTrigger {
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	justify-content: center;
+	inline-size: 28px;
+	block-size: 28px;
+	padding: 0;
+	border: 1px solid var(--ascend-line);
+	border-radius: 7px;
+	background: transparent;
+	color: var(--semantic-color-text-secondary);
+	cursor: pointer;
+}
+
+.createTrigger:hover {
+	background: var(--ascend-hover);
+	color: var(--semantic-color-text-primary);
+}
+
+.createTrigger svg {
+	inline-size: 16px;
+	block-size: 16px;
+}
+
+.createMenu {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	min-inline-size: 170px;
+	padding: 6px;
+}
+
+.createMenu button {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 7px 10px;
+	border: 0;
+	border-radius: 7px;
+	background: transparent;
+	color: var(--semantic-color-text-primary);
+	font-size: 13px;
+	text-align: start;
+	cursor: pointer;
+}
+
+.createMenu button:hover {
+	background: var(--ascend-hover);
+}
+
+.createMenu button svg {
+	inline-size: 16px;
+	block-size: 16px;
+	color: var(--semantic-color-text-secondary);
 }
 
 .brand strong {

@@ -1,15 +1,20 @@
 // The sidebar in its five designs. Each has the same parts, laid out its own way: New session, every view, the sessions
 // with a search and a state filter, and the foot. Vista is only its icons; its sessions open beside them.
 
+import { mayMake } from "@earendil-works/pi-roam/v1";
+import { Project } from "@earendil-works/pi-roam/v1/coding";
 import {
 	AddIcon,
 	ChevronRightIcon,
+	FolderIcon,
 	ForumIcon,
 	homePath,
+	LayersIcon,
 	PiMark,
 	Popover,
 	SettingsIcon,
 	usePopup,
+	useWorkspace,
 } from "@earendil-works/pi-roam/v1/web";
 import { useState } from "react";
 import type { Session } from "../shared/sessions/sessions.ts";
@@ -35,7 +40,7 @@ export function Sidebar({ shell, design }: Props & { readonly design: Design }) 
 				<aside className={styles.side} data-side="traverse">
 					<Rail accent shell={shell} />
 					<div className={styles.panel}>
-						<Brand />
+						<Brand shell={shell} />
 						<SessionList shell={shell} />
 					</div>
 				</aside>
@@ -44,7 +49,7 @@ export function Sidebar({ shell, design }: Props & { readonly design: Design }) 
 			return (
 				<aside className={styles.side} data-side="drift">
 					<div className={styles.panel}>
-						<Brand />
+						<Brand shell={shell} />
 						<NewButton shell={shell} />
 						<Strip shell={shell} />
 						<SessionList shell={shell} timeline />
@@ -64,7 +69,7 @@ export function Sidebar({ shell, design }: Props & { readonly design: Design }) 
 			return (
 				<aside className={styles.side} data-side="ridge">
 					<div className={styles.panel}>
-						<Brand />
+						<Brand shell={shell} />
 						<NewButton shell={shell} />
 						<ViewList shell={shell} />
 						<hr />
@@ -76,12 +81,64 @@ export function Sidebar({ shell, design }: Props & { readonly design: Design }) 
 	}
 }
 
-function Brand() {
+const MAKES = ["makes"] as const;
+
+function Brand({ shell }: Props) {
 	return (
-		<a className={styles.brand} href={homePath([])}>
-			<PiMark size={20} />
-			<strong>Pi</strong> Ascend
-		</a>
+		<div className={styles.brandRow}>
+			<a className={styles.brand} href={homePath([])}>
+				<PiMark size={20} />
+				<strong>Pi</strong> Ascend
+			</a>
+			<CreateMenu shell={shell} side="bottom" triggerClass={styles.createTrigger} />
+		</div>
+	);
+}
+
+/** Prominent `+` menu at the top-left of the sidebar for creating a session, project, or group upfront. */
+function CreateMenu({
+	shell: { pi, go, ask },
+	side,
+	triggerClass,
+}: Props & { readonly side: "bottom" | "right"; readonly triggerClass: string }) {
+	const popup = usePopup();
+	const top = useWorkspace(pi, MAKES);
+	const canProject = top.kind === "ready" && mayMake(top.held.data.makes, Project);
+	const pick = (run: () => void) => {
+		popup.onOpenChange(false);
+		run();
+	};
+	return (
+		<Popover.Root popup={popup}>
+			<Popover.Trigger
+				aria-label="New session, project, or group"
+				className={triggerClass}
+				data-ascend-create=""
+				title="New session, project, or group"
+			>
+				<AddIcon />
+			</Popover.Trigger>
+			<Popover.Portal>
+				<Popover.Positioner align="start" side={side} sideOffset={6}>
+					<Popover.Popup aria-label="Create" className={styles.createMenu} data-ascend-create-menu="">
+						<button onClick={() => pick(() => go({ view: "new", piece: [] }))} type="button">
+							<AddIcon />
+							New session
+						</button>
+						{canProject ? (
+							<button onClick={() => pick(() => ask({ kind: "project" }))} type="button">
+								<FolderIcon />
+								New project
+							</button>
+						) : null}
+						<button onClick={() => pick(() => ask({ kind: "group" }))} type="button">
+							<LayersIcon />
+							New group
+						</button>
+					</Popover.Popup>
+				</Popover.Positioner>
+			</Popover.Portal>
+		</Popover.Root>
 	);
 }
 
@@ -172,14 +229,7 @@ function Rail({
 	const popup = usePopup();
 	return (
 		<div className={styles.rail} data-accent={accent ? "" : undefined}>
-			<button
-				aria-label="New session"
-				className={styles.railNew}
-				onClick={() => go({ view: "new", piece: [] })}
-				type="button"
-			>
-				<AddIcon />
-			</button>
+			<CreateMenu shell={shell} side="right" triggerClass={styles.railNew} />
 			{sessions ? (
 				<Popover.Root popup={popup}>
 					<Popover.Trigger aria-label="Sessions" className={styles.icon} title="Sessions">
@@ -251,7 +301,7 @@ function ProjectPanel({ shell }: Props) {
 	] as const;
 	return (
 		<>
-			<Brand />
+			<Brand shell={shell} />
 			<select
 				aria-label="Project"
 				className={styles.switcher}

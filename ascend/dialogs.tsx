@@ -2,7 +2,8 @@
 
 import { Button, Input } from "@earendil-works/elanor-react";
 import type { SessionId } from "@earendil-works/pi-roam/v1";
-import { ConfirmSheet, ErrorLine, SheetFrame, useAction, useWorkspace } from "@earendil-works/pi-roam/v1/web";
+import { Project } from "@earendil-works/pi-roam/v1/coding";
+import { AddThing, ConfirmSheet, ErrorLine, SheetFrame, useAction, useWorkspace } from "@earendil-works/pi-roam/v1/web";
 import { SessionLocation } from "@earendil-works/pi-roam/v1/web/sessions";
 import { useState } from "react";
 import type { Session } from "../shared/sessions/sessions.ts";
@@ -11,10 +12,13 @@ import { COLORS, type SessionGroup } from "./contract.ts";
 import { HOME, shownSession } from "./route.ts";
 import type { Shell } from "./shell.tsx";
 
-/** `group`: `id` one to change, else a new one, for `session` if one was meant. */
+/** `group`: `id` one to change, else a new one, for `session` if one was meant. `project`: new project at this Pi. */
 export type Asked =
 	| { readonly kind: "rename" | "move" | "delete"; readonly session: SessionId }
-	| { readonly kind: "group"; readonly id?: string; readonly session?: SessionId };
+	| { readonly kind: "group"; readonly id?: string; readonly session?: SessionId }
+	| { readonly kind: "project" };
+
+const MAKE_PROJECT = { kind: Project.name } as const;
 
 export function Dialogs({
 	shell,
@@ -26,6 +30,9 @@ export function Dialogs({
 	readonly onClose: () => void;
 }) {
 	if (asked === undefined) return null;
+	if (asked.kind === "project") {
+		return <AddThing onAdded={onClose} onClose={onClose} opens start={MAKE_PROJECT} workspace={shell.pi} />;
+	}
 	if (asked.kind === "group") {
 		const group = shell.triage.groups.find(({ id }) => id === asked.id);
 		return <GroupSheet group={group} onClose={onClose} session={asked.session} shell={shell} />;
