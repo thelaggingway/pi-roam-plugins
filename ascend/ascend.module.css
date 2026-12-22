@@ -2072,6 +2072,74 @@ html:not([data-yash-ascend]) .appearance {
 	gap: 6px;
 }
 
+/* Side chat (BTW) pane */
+.btwPane {
+	display: flex;
+	flex-direction: column;
+	block-size: 100%;
+	min-block-size: 0;
+	background: var(--semantic-color-background-canvas);
+}
+
+.btwHead {
+	display: flex;
+	flex: none;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	padding: 8px 12px;
+	border-block-end: 1px solid var(--ascend-line);
+	background: var(--ascend-side);
+}
+
+.btwHead > span {
+	display: flex;
+	flex-direction: column;
+	gap: 1px;
+}
+
+.btwHead small {
+	color: var(--semantic-color-text-secondary);
+	font-size: 11px;
+}
+
+.btwBody {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	min-block-size: 0;
+}
+
+.btwStart {
+	display: grid;
+	gap: 10px;
+	padding: 18px 16px;
+}
+
+.btwStart h3 {
+	margin: 0;
+	font-size: 15px;
+}
+
+.btwControls {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px 12px;
+}
+
+.btwCheck {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	color: var(--semantic-color-text-secondary);
+	font-size: 12px;
+}
+
+.btwControls > button:last-child {
+	margin-inline-start: auto;
+}
+
 @media (width < 48rem) {
 	.homePage {
 		padding-inline: 12px;

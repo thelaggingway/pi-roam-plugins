@@ -97,3 +97,17 @@ it("keeps per-person manual labels, trims and deduplicates them, and clears clea
 		await until(() => mine.labels.value.length === 0);
 	}, context);
 });
+
+it("links and clears per-person BTW side chat sessions cleanly", async () => {
+	await (await t.client(owner, context)).root(async (ctx) => {
+		const mine = await ctx.get(MyTriage, {});
+		await mine.setBtw({ parent: a, btw: b }, ctx);
+		await until(() => mine.btwLinks.value.length === 1);
+		assert.deepEqual(mine.btwLinks.value, [{ parent: a, btw: b }]);
+		await (await t.client(ann, context)).root(async (hers) => {
+			assert.deepEqual((await hers.get(MyTriage, {})).btwLinks.value, []);
+		}, context);
+		await mine.setBtw({ parent: a }, ctx);
+		await until(() => mine.btwLinks.value.length === 0);
+	}, context);
+});

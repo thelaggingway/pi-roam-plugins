@@ -62,6 +62,15 @@ export const LABELS_CHANGE = {
 	labels: arr(str({ min: 1, max: 32 }), { max: 20 }),
 };
 
+/** Links a parent session to its private ephemeral Side chat (BTW) session (hidden from sidebar & Feed). */
+export const BtwLink = obj({ parent: SessionId, btw: SessionId });
+export type BtwLink = Static<typeof BtwLink>;
+
+export const BTW_CHANGE = {
+	parent: SessionId,
+	btw: opt(SessionId),
+};
+
 /** A change of one session's triage: what is given changes, the rest stays. */
 export const TRIAGE_CHANGE = {
 	session: SessionId,
@@ -89,11 +98,13 @@ export const MyTriage = ascendPlugin.remote("my-triage", {
 	params: {},
 	hostAddress: () => Server(),
 	admission: obj({ person: PersonId }),
-	state: { rows: arr(Triage), groups: arr(SessionGroup), labels: arr(SessionLabel) },
+	state: { rows: arr(Triage), groups: arr(SessionGroup), labels: arr(SessionLabel), btwLinks: arr(BtwLink) },
 	methods: {
 		set: method(obj(TRIAGE_CHANGE)),
 		/** Replaces the manual labels attached to one session. */
 		setLabels: method(obj(LABELS_CHANGE)),
+		/** Associates or clears a private Side chat (BTW) session for a parent session. */
+		setBtw: method(obj(BTW_CHANGE)),
 		/** The group's id. */
 		saveGroup: method(obj(GROUP_CHANGE), obj({ id: str() })),
 		/** Deletes a group; its sessions stay, in none. */

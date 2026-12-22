@@ -31,3 +31,6 @@ export type AscendView = {
 };
 
 export const AscendViews = ascendWeb.registry<readonly AscendView[], readonly AscendView[]>("views", { version: 1 });
+
+/** Ephemeral Side chat (BTW) pane contributed into every session's `+` side-pane menu. */
+export const BtwPane = ascendWeb.sidePart<undefined>("btw");

@@ -12,6 +12,7 @@ import {
 	invalid,
 	method,
 	obj,
+	or,
 	PersonId,
 	type PiRoamPrincipal,
 	queries,
@@ -22,6 +23,8 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import type { SessionRemovedStep } from "@earendil-works/pi-roam/v1/server/sessions";
 import {
+	BTW_CHANGE,
+	BtwLink,
 	COLORS,
 	GROUP_CHANGE,
 	LABELS_CHANGE,
@@ -53,12 +56,19 @@ const SessionLabels = ascendPlugin.table("session-labels", {
 	key: ["person", "session", "label"],
 	indexes: { by_session: ["session"] },
 });
+const BtwLinks = ascendPlugin.table("btw-links", {
+	version: 1,
+	columns: { person: PersonId, parent: SessionId, btw: SessionId },
+	key: ["person", "parent"],
+	indexes: { by_btw: ["btw"] },
+});
 const TRIAGE = Object.keys(TRIAGE_FIELDS) as (keyof Triage)[];
 
 /** The most sessions one person keeps something about; past it the oldest say nothing on the page. */
 const ROWS_MAX = 2000;
 const GROUPS_MAX = 50;
 const LABELS_MAX = 4000;
+const BTW_MAX = 500;
 
 const TriageStore = ascendPlugin.local("triage-store", {
 	version: 1,
@@ -67,8 +77,10 @@ const TriageStore = ascendPlugin.local("triage-store", {
 		rows: queries(Triage, { of: obj({ person: PersonId }) }),
 		groups: queries(SessionGroup, { of: obj({ person: PersonId }) }),
 		labels: queries(SessionLabel, { of: obj({ person: PersonId }) }),
+		btwLinks: queries(BtwLink, { of: obj({ person: PersonId }) }),
 		set: method(obj({ person: PersonId, ...TRIAGE_CHANGE })),
 		setLabels: method(obj({ person: PersonId, ...LABELS_CHANGE })),
+		setBtw: method(obj({ person: PersonId, ...BTW_CHANGE })),
 		saveGroup: method(obj({ person: PersonId, ...GROUP_CHANGE }), obj({ id: str() })),
 		dropGroup: method(obj({ person: PersonId, id: str() })),
 		forget: method(obj({ session: SessionId })),
@@ -93,6 +105,7 @@ export function serveTriage(host: FacetHost<PiRoamPrincipal>): void {
 		const rows = self.table(Rows);
 		const groups = self.table(Groups);
 		const labelsTable = self.table(SessionLabels);
+		const btwTable = self.table(BtwLinks);
 		return {
 			rows: self.queries(
 				rows,
@@ -121,6 +134,11 @@ export function serveTriage(host: FacetHost<PiRoamPrincipal>): void {
 				labelsTable,
 				{ reads: ["session", "label"], map: ({ session, label }): SessionLabel => ({ session, label }) },
 				{ of: ({ person }: { person: PersonId }) => query(SessionLabels).where((row) => eq(row.person, person)) },
+			),
+			btwLinks: self.queries(
+				btwTable,
+				{ reads: ["parent", "btw"], map: ({ parent, btw }): BtwLink => ({ parent, btw }) },
+				{ of: ({ person }: { person: PersonId }) => query(BtwLinks).where((row) => eq(row.person, person)) },
 			),
 			set: ({ person, session, settled, tab, ...change }, ctx) =>
 				self.tx(async (tx) => {
@@ -175,6 +193,12 @@ export function serveTriage(host: FacetHost<PiRoamPrincipal>): void {
 					for (const label of clean) tx.put(labelsTable, { person, session, label });
 					return null;
 				}, ctx),
+			setBtw: ({ person, parent, btw }, ctx) =>
+				self.tx(async (tx) => {
+					if (btw === undefined) tx.delete(btwTable, { person, parent });
+					else tx.put(btwTable, { person, parent, btw });
+					return null;
+				}, ctx),
 			saveGroup: ({ person, id, name, color }, ctx) =>
 				self.tx(async (tx) => {
 					const old = id === undefined ? undefined : await tx.get(groups, { person, id });
@@ -217,6 +241,7 @@ export function serveTriage(host: FacetHost<PiRoamPrincipal>): void {
 				self.tx(async (tx) => {
 					tx.deleteWhere(rows, (row) => eq(row.session, session));
 					tx.deleteWhere(labelsTable, (row) => eq(row.session, session));
+					tx.deleteWhere(btwTable, (row) => or(eq(row.parent, session), eq(row.btw, session)));
 					return null;
 				}, ctx),
 		};
@@ -228,12 +253,15 @@ export function serveTriage(host: FacetHost<PiRoamPrincipal>): void {
 			const rows = self.liveQuery(store.rows.of, { person }, { first: ROWS_MAX });
 			const groups = self.liveQuery(store.groups.of, { person }, { first: GROUPS_MAX });
 			const labels = self.liveQuery(store.labels.of, { person }, { first: LABELS_MAX });
+			const btwLinks = self.liveQuery(store.btwLinks.of, { person }, { first: BTW_MAX });
 			return {
 				rows: self.derive([rows], ([now]) => now.rows),
 				groups: self.derive([groups], ([now]) => now.rows),
 				labels: self.derive([labels], ([now]) => now.rows),
+				btwLinks: self.derive([btwLinks], ([now]) => now.rows),
 				set: (change, ctx) => store.set({ person, ...change }, ctx),
 				setLabels: (change, ctx) => store.setLabels({ person, ...change }, ctx),
+				setBtw: (change, ctx) => store.setBtw({ person, ...change }, ctx),
 				saveGroup: (change, ctx) => store.saveGroup({ person, ...change }, ctx),
 				dropGroup: ({ id }, ctx) => store.dropGroup({ person, id }, ctx),
 			};

@@ -1,8 +1,8 @@
-/* Teams */
+/* Swarm */
 
-.teams {
+.wrap {
 	box-sizing: border-box;
-	inline-size: min(860px, 100%);
+	inline-size: min(900px, 100%);
 	margin-inline: auto;
 	padding: 28px 20px 48px;
 }
@@ -42,14 +42,15 @@
 }
 
 .kind {
-	padding: 1px 8px;
+	padding: 2px 9px;
 	border-radius: 999px;
 	background: var(--ascend-soft);
 	color: var(--ascend-accent);
 	font-size: 11.5px;
+	font-weight: 600;
 }
 
-.newTeam {
+.form {
 	display: flex;
 	flex-direction: column;
 	gap: 12px;
@@ -60,26 +61,26 @@
 	box-shadow: 0 10px 40px rgb(15 30 60 / 7%);
 }
 
-.newTeam > header,
-.teamFoot {
+.form > header,
+.foot {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
 	gap: 8px 16px;
 }
 
-.newTeam > header {
+.form > header {
 	justify-content: space-between;
 }
 
-.newTeam h2 {
+.form h2 {
 	margin: 0;
 	font-size: 19px;
 	font-weight: 600;
 	letter-spacing: -0.015em;
 }
 
-.newTeam textarea {
+.form textarea {
 	box-sizing: border-box;
 	inline-size: 100%;
 	padding: 11px 13px;
@@ -91,29 +92,38 @@
 	resize: vertical;
 }
 
-.newTeam textarea:focus-visible {
+.form textarea:focus-visible {
 	border-color: var(--ascend-primary);
 	outline: 3px solid var(--semantic-color-focus-halo);
 }
 
-.newTeam fieldset {
+.form fieldset {
 	display: grid;
-	gap: 6px;
+	gap: 8px;
 	margin: 0;
 	padding: 0;
 	border: 0;
 }
 
-.newTeam legend {
+.form legend {
 	margin-block-end: 6px;
 	color: var(--semantic-color-text-secondary);
 	font-size: 12px;
 	font-weight: 600;
 }
 
+.seatCard {
+	display: grid;
+	gap: 6px;
+	padding: 6px 8px;
+	border: 1px solid var(--ascend-line);
+	border-radius: 11px;
+	background: var(--semantic-color-background-canvas);
+}
+
 .seat {
 	display: grid;
-	grid-template-columns: 132px minmax(200px, 1.4fr) minmax(120px, 1fr) auto;
+	grid-template-columns: 124px minmax(200px, 1.4fr) minmax(120px, 1fr) auto;
 	align-items: center;
 	gap: 8px;
 }
@@ -124,22 +134,86 @@
 	min-inline-size: 0;
 }
 
-.teamFoot > button {
-	margin-inline-start: auto;
-	padding-inline: 14px;
+.acpLaneTag {
+	padding: 3px 9px;
+	border-radius: 999px;
+	background: var(--ascend-soft);
+	color: var(--ascend-accent);
+	font-size: 12px;
+	font-weight: 600;
 }
 
-.teamFoot select {
+.seatActions {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+}
+
+.moreBtn {
+	display: inline-flex;
+	align-items: center;
+	gap: 2px;
+	padding: 3px 7px;
+	border: 1px solid var(--ascend-line);
+	border-radius: 7px;
+	background: none;
+	color: var(--semantic-color-text-secondary);
+	font-size: 11.5px;
+	cursor: pointer;
+}
+
+.moreBtn svg {
+	inline-size: 14px;
+	block-size: 14px;
+	transition: transform 120ms ease;
+}
+
+.moreBtn[aria-expanded="true"] svg {
+	transform: rotate(90deg);
+}
+
+.moreBtn[data-active] {
+	border-color: var(--ascend-primary);
+	background: var(--ascend-soft);
+	color: var(--ascend-accent);
+}
+
+.seatExtras {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px 14px;
+	padding-block-start: 6px;
+	border-block-start: 1px dashed var(--ascend-line);
+	font-size: 12px;
+}
+
+.extraField {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	color: var(--semantic-color-text-secondary);
+}
+
+.extraField select,
+.foot select {
 	padding: 4px 6px;
 	border: 1px solid var(--ascend-line);
 	border-radius: 7px;
 	background: var(--semantic-color-background-surface);
-	color: inherit;
+	color: var(--semantic-color-text-primary);
+	font-size: 12px;
 }
 
-.team {
+.foot > button {
+	margin-inline-start: auto;
+	padding-inline: 14px;
+}
+
+.run {
 	display: flex;
 	flex-direction: column;
+	block-size: 100%;
 }
 
 .members {
@@ -207,13 +281,12 @@
 	min-block-size: 0;
 }
 
-/* A swarm's workers stand beside the lead: they work, the lead is who is talked to. */
 @media (width >= 64rem) {
-	.team[data-ascend-team="swarm"] {
+	.run {
 		flex-direction: row-reverse;
 	}
 
-	.team[data-ascend-team="swarm"] .members {
+	.members {
 		flex-direction: column;
 		inline-size: 400px;
 		block-size: auto;
@@ -222,25 +295,23 @@
 		border-inline-start: 1px solid var(--ascend-line);
 	}
 
-	.team[data-ascend-team="swarm"] .members article {
+	.members article {
 		flex: 1 0 240px;
 		inline-size: 100%;
 	}
 
-	.team[data-ascend-team="swarm"] .members article[data-folded] {
+	.members article[data-folded] {
 		flex: none;
 	}
 }
 
-/* Elanor's controls at this window's size. */
-.newTeam :is(button, [role="radiogroup"] *) {
+.form :is(button, [role="radiogroup"] *) {
 	font-size: 12.5px;
 }
 
 @media (width < 48rem) {
 	.seat {
 		grid-template-columns: minmax(0, 1fr) auto;
-		padding-block-end: 8px;
 	}
 
 	.seat > :nth-child(2),
@@ -250,10 +321,5 @@
 
 	.seat > :nth-child(4) {
 		grid-area: 1 / 2;
-	}
-
-	.teamFoot .inline {
-		flex-wrap: wrap;
-		max-inline-size: 100%;
 	}
 }

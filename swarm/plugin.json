@@ -1,0 +1,9 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "yash.swarm",
+	"version": "0.1.0",
+	"title": "Swarm",
+	"description": "Spaces-inspired multi-worker orchestration: talk to one Lead while workers run in parallel with granular per-worker models, reasoning, machines/VMs, tool scopes, and fresh/fork context.",
+	"icon": "group",
+	"requires": ["yash.ascend"]
+}

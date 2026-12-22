@@ -94,11 +94,24 @@ export function AscendShell({ route, focus }: AppProps<Spot>) {
 	const added = useRegistry(AscendViews);
 	const views = useMemo(() => [HOME_VIEW, ...(added ?? [])], [added]);
 	const pi = usePi();
-	const sessions = useSessions(pi);
+	const rawSessions = useSessions(pi);
 	const acp = useAcpSessions(pi);
 	const acpProv = useAcpProviders(pi);
 	const fleet = useFleetStatus(pi);
 	const triage = useTriage();
+	const sessions = useMemo<Sessions>(
+		() => ({
+			...rawSessions,
+			rows: rawSessions.rows.filter((row) => !triage.btwSessionIds.has(row.id)),
+			projects: rawSessions.projects
+				.map((project) => ({
+					...project,
+					sessions: project.sessions.filter((row) => !triage.btwSessionIds.has(row.id)),
+				}))
+				.filter((project) => project.sessions.length > 0),
+		}),
+		[rawSessions, triage.btwSessionIds],
+	);
 	const { agents, watch } = useAgents(sessions.rows);
 	const [filter, setFilter] = useState(NO_FILTER);
 	const [asked, setAsked] = useState<Asked>();

@@ -5,7 +5,7 @@ import { type Held, useAction, useHeld } from "@earendil-works/pi-roam/v1/web";
 import { useMemo } from "react";
 import { MyTriage, type SessionGroup, type Triage } from "./contract.ts";
 
-const READ = ["rows", "groups", "labels"] as const;
+const READ = ["rows", "groups", "labels", "btwLinks"] as const;
 const NO_PARAMS = {};
 const NONE: never[] = [];
 
@@ -18,10 +18,15 @@ export type TriageDesk = {
 	readonly labelsOf: ReadonlyMap<string, readonly string[]>;
 	/** Sorted unique labels across all sessions. */
 	readonly allLabels: readonly string[];
+	/** Map of parent session id → its active Side chat (BTW) session id. */
+	readonly btwOf: ReadonlyMap<string, SessionId>;
+	/** Set of all Side chat (BTW) session ids (hidden from main sidebar & Feed). */
+	readonly btwSessionIds: ReadonlySet<string>;
 	/** The sessions with a tab, in their order. */
 	readonly tabs: readonly SessionId[];
 	readonly set: (change: Parameters<Plain["set"]>[0]) => void;
 	readonly setLabels: (session: SessionId, labels: readonly string[]) => void;
+	readonly setBtw: (parent: SessionId, btw: SessionId | undefined) => Promise<boolean>;
 	readonly saveGroup: (group: Parameters<Plain["saveGroup"]>[0]) => Promise<string | undefined>;
 	readonly dropGroup: (id: string) => void;
 	readonly error: string | undefined;
@@ -34,6 +39,7 @@ export function useTriage(): TriageDesk {
 	const rows = mine?.data.rows ?? NONE;
 	const groups = mine?.data.groups ?? NONE;
 	const labels = mine?.data.labels ?? NONE;
+	const btwLinks = mine?.data.btwLinks ?? NONE;
 	return useMemo(() => {
 		const run = <T>(call: (plain: Plain, ctx: Context) => Promise<T>) =>
 			mine === undefined ? undefined : overlap((ctx) => call(mine.plain, ctx));
@@ -47,11 +53,19 @@ export function useTriage(): TriageDesk {
 		}
 		for (const list of labelsOf.values()) list.sort((a, b) => a.localeCompare(b));
 		const allLabels = [...unique].sort((a, b) => a.localeCompare(b));
+		const btwOf = new Map<string, SessionId>();
+		const btwSessionIds = new Set<string>();
+		for (const link of btwLinks) {
+			btwOf.set(link.parent, link.btw);
+			btwSessionIds.add(link.btw);
+		}
 		return {
 			of: new Map(rows.map((row) => [row.session as string, row])),
 			groups,
 			labelsOf,
 			allLabels,
+			btwOf,
+			btwSessionIds,
 			tabs: rows
 				.filter(({ tab }) => tab > 0)
 				.sort((a, b) => a.tab - b.tab)
@@ -59,6 +73,12 @@ export function useTriage(): TriageDesk {
 			set: (change) => void run((plain, ctx) => plain.set(change, ctx)),
 			setLabels: (session, nextLabels) =>
 				void run((plain, ctx) => plain.setLabels({ session, labels: [...nextLabels] }, ctx)),
+			setBtw: async (parent, btw) => {
+				const result = await run((plain, ctx) =>
+					plain.setBtw(btw === undefined ? { parent } : { parent, btw }, ctx),
+				);
+				return result?.kind === "done";
+			},
 			saveGroup: async (group) => {
 				const result = await run((plain, ctx) => plain.saveGroup(group, ctx));
 				return result?.kind === "done" ? result.value.id : undefined;
@@ -66,5 +86,5 @@ export function useTriage(): TriageDesk {
 			dropGroup: (id) => void run((plain, ctx) => plain.dropGroup({ id }, ctx)),
 			error: hold.kind === "failed" ? hold.error : error,
 		};
-	}, [rows, groups, labels, mine, overlap, error, hold]);
+	}, [rows, groups, labels, btwLinks, mine, overlap, error, hold]);
 }

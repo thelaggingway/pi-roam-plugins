@@ -1,11 +1,13 @@
 // Ascend on the page: the app around every view, and the registry other plugins add their views to.
 
 import { defineFacet, Translations } from "@earendil-works/pi-roam/v1";
-import { appView, ViewColumn2Icon } from "@earendil-works/pi-roam/v1/web";
+import { appView, ForumIcon, ViewColumn2Icon } from "@earendil-works/pi-roam/v1/web";
 import { preferenceSection } from "@earendil-works/pi-roam/v1/web/preferences";
+import { SessionParts, sidePart } from "@earendil-works/pi-roam/v1/web/transcript";
 import { Appearance } from "./appearance.tsx";
+import { BtwSidePane } from "./btw-pane.tsx";
 import { AscendApp } from "./contract.ts";
-import { type AscendView, AscendViews } from "./contract.web.ts";
+import { type AscendView, AscendViews, BtwPane } from "./contract.web.ts";
 import { messages } from "./messages.ts";
 import { ascendRoute, SETTINGS } from "./route.ts";
 import { AscendShell } from "./shell.tsx";
@@ -45,5 +47,14 @@ export default defineFacet((host, self) => {
 		icon: ViewColumn2Icon,
 		component: Appearance,
 	});
+	self.contribute(SessionParts, [
+		sidePart({
+			token: BtwPane,
+			title: messages.message("btw"),
+			icon: ForumIcon,
+			component: BtwSidePane,
+			keepMounted: true,
+		}),
+	]);
 	self.contribute(Translations, messages.translations);
 });

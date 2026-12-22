@@ -31,8 +31,11 @@ export function Feed({ piece, onPiece, openSession }: AscendViewProps) {
 	const [kept, setKept] = useState<Deck>({ feed, ids: [] });
 	const [now] = useState(() => Date.now());
 	const annotated = useMemo(
-		() => sessions.rows.map((session) => ({ ...session, away: isAway(session, triage.of.get(session.id), now) })),
-		[sessions.rows, triage.of, now],
+		() =>
+			sessions.rows
+				.filter((session) => !triage.btwSessionIds.has(session.id))
+				.map((session) => ({ ...session, away: isAway(session, triage.of.get(session.id), now) })),
+		[sessions.rows, triage.of, triage.btwSessionIds, now],
 	);
 	const deck = dealt(kept, feed, annotated);
 	if (deck !== kept) setKept(deck);
