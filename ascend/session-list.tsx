@@ -1,45 +1,60 @@
-// The unified sidebar session list: native Pi sessions + folded ACP sessions (Antigravity, Mistral Vibe)
-// searched and filtered in one small panel. A right click anywhere on a Pi session row opens its triage menu.
+// The unified sidebar session list: native Pi sessions + folded ACP sessions, T3-fork-grade filter panel
+// (Last | Older than + custom hrs + quick presets, 2×2 multi-select dropdowns for machines/projects/groups/labels,
+// saved lenses, bulk Settle N / Archive N with confirmation), and collapsible Settled & Archived buckets.
 
-import type { EpochMs, SessionId, WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { type EpochMs, type SessionId, uuidv7, Workspace, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import {
+	ArchiveIcon,
+	CheckIcon,
 	ChevronRightIcon,
+	ConfirmSheet,
 	ContextMenu,
-	EditIcon,
 	ErrorLine,
+	HistoryIcon,
+	Popover,
 	SmartToyIcon,
+	TaskAltIcon,
 	useAction,
 	useArchived,
+	useHeldEach,
 	usePopup,
 	useTargetNames,
 	useWorkspace,
 } from "@earendil-works/pi-roam/v1/web";
+import { usePreference } from "@earendil-works/pi-roam/v1/web/preferences";
 import { markOf, reasonOf, SessionMark, TimeAgo } from "@earendil-works/pi-roam/v1/web/sessions";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import type { Session } from "../shared/sessions/sessions.ts";
 import { type AcpSessionItem, acpHarnessLabel, acpStatusToState } from "./acp-sessions.tsx";
 import type { Agent } from "./agents.tsx";
 import styles from "./ascend.module.css";
+import { LENSES_MAX, LensesPreference, type SavedLens } from "./lenses.ts";
 import type { Look } from "./look.ts";
-import { acpSpot, sessionSpot, shownAcp, shownSession } from "./route.ts";
+import { acpSpot, HOME, sessionSpot, shownAcp, shownSession } from "./route.ts";
 import { SessionItems } from "./session-menu.tsx";
 import type { Shell } from "./shell.tsx";
 import {
+	type BulkEligibilityResult,
+	type Filter,
 	filterAcpSessions,
+	filterBulkEligibleSessions,
 	filtersOn,
+	formatTimeFilterChip,
 	isAway,
 	NO_FILTER,
 	type Node,
+	resolveTimeWindowMs,
 	STATUSES,
 	type Status,
 	sectionsOf,
-	TIME_WINDOWS,
-	type TimeWindow,
+	TIME_PRESETS,
+	UNGROUPED_ID,
 } from "./tree.ts";
 
 type Props = { readonly shell: Shell };
 
 const MINUTE = 60_000;
+const NO_READ = [] as const;
 
 /** The minute, so a snooze that ran out brings its session back by itself. */
 function useNow(): number {
@@ -51,9 +66,14 @@ function useNow(): number {
 	return now;
 }
 
+type BulkAsk = { readonly action: "settle" | "archive"; readonly result: BulkEligibilityResult<Session> };
+
 export function SessionList({ shell }: Props) {
 	const { sessions, acpSessions, triage, agents, fleet, look, filter, setFilter } = shell;
 	const [open, setOpen] = useState(false);
+	const [bulkAsk, setBulkAsk] = useState<BulkAsk>();
+	const [lenses, saveLenses] = usePreference(LensesPreference);
+	const lensAction = useAction();
 	const more = useAction();
 	const now = useNow();
 	const by = look.sections ?? (look.byProject ? "project" : "none");
@@ -72,6 +92,24 @@ export function SessionList({ shell }: Props) {
 			}),
 		[sessions.rows, triage.of, triage.groups, triage.labelsOf, agents, fleet.machineIds, filter, by, now],
 	);
+	const matchedSessions = useMemo(() => {
+		const list: Session[] = [];
+		for (const section of sections) {
+			for (const node of section.nodes) {
+				list.push(node.session);
+				for (const child of node.children) list.push(child);
+			}
+		}
+		return list;
+	}, [sections]);
+	const bulkSettle = useMemo(
+		() => filterBulkEligibleSessions(matchedSessions, "settle", triage.of, now),
+		[matchedSessions, triage.of, now],
+	);
+	const bulkArchive = useMemo(
+		() => filterBulkEligibleSessions(matchedSessions, "archive", triage.of, now),
+		[matchedSessions, triage.of, now],
+	);
 	const visibleAcp = useMemo(
 		() =>
 			filterAcpSessions(
@@ -87,17 +125,41 @@ export function SessionList({ shell }: Props) {
 	);
 	const on = filtersOn(filter);
 	const loadMore = sessions.more;
-	const showBottomBuckets =
-		filter.status === "open" &&
-		filter.window === "all" &&
-		filter.query.trim() === "" &&
-		filter.project === "" &&
-		filter.group === "" &&
-		filter.label === "" &&
-		filter.machine === "" &&
-		filter.vmOnly !== true;
+	const showBottomBuckets = on === 0 && filter.query.trim() === "";
 	const totalVisible = sections.length + visibleAcp.length;
 	const totalAll = sessions.rows.length + acpSessions.length;
+
+	const saveCurrentLens = (name: string) => {
+		const trimmed = name.trim().slice(0, 48);
+		if (trimmed === "" || lenses.length >= LENSES_MAX) return;
+		const next: SavedLens = {
+			id: uuidv7(),
+			name: trimmed,
+			filter: {
+				query: filter.query,
+				status: filter.status,
+				timeWindow: filter.timeWindow,
+				timeDirection: filter.timeDirection,
+				customHours: filter.customHours,
+				projects: [...filter.projects],
+				groups: [...filter.groups],
+				labels: [...filter.labels],
+				machines: [...filter.machines],
+				...(filter.vmOnly === true ? { vmOnly: true } : {}),
+			},
+		};
+		void lensAction.overlap((ctx) => saveLenses([...lenses, next], ctx));
+	};
+
+	const removeLens = (id: string) => {
+		void lensAction.overlap((ctx) =>
+			saveLenses(
+				lenses.filter((lens) => lens.id !== id),
+				ctx,
+			),
+		);
+	};
+
 	return (
 		<section aria-label="Sessions" className={styles.sessions} data-compact={look.compact ? "" : undefined}>
 			<div className={styles.find}>
@@ -121,18 +183,59 @@ export function SessionList({ shell }: Props) {
 					{on === 0 ? null : on}
 				</button>
 			</div>
-			{filter.vmOnly === true ? (
-				<div className={styles.activeChipRow}>
-					<button
-						className={styles.activeFilterChip}
-						onClick={() => setFilter({ ...filter, vmOnly: false })}
-						type="button"
-					>
-						InstaBox VMs only ×
-					</button>
+
+			{lenses.length > 0 ? (
+				<div className={styles.lensBar} data-ascend-lenses="">
+					{lenses.map((lens) => (
+						<span className={styles.lensPill} key={lens.id}>
+							<button
+								onClick={() =>
+									setFilter({
+										...NO_FILTER,
+										...lens.filter,
+										vmOnly: lens.filter.vmOnly === true,
+									})
+								}
+								type="button"
+							>
+								{lens.name}
+							</button>
+							<button
+								aria-label={`Remove lens ${lens.name}`}
+								className={styles.lensDrop}
+								onClick={() => removeLens(lens.id)}
+								type="button"
+							>
+								×
+							</button>
+						</span>
+					))}
 				</div>
 			) : null}
-			{open ? <Filters shell={shell} by={by} on={on} /> : null}
+
+			{open ? (
+				<Filters
+					bulkArchive={bulkArchive}
+					bulkSettle={bulkSettle}
+					by={by}
+					on={on}
+					onAskBulk={setBulkAsk}
+					onSaveLens={saveCurrentLens}
+					shell={shell}
+				/>
+			) : on > 0 ? (
+				<ActiveChips
+					bulkSettle={bulkSettle}
+					filter={filter}
+					onAskSettle={() => setBulkAsk({ action: "settle", result: bulkSettle })}
+					onReset={() => setFilter({ ...NO_FILTER, query: filter.query })}
+				/>
+			) : null}
+
+			{bulkAsk === undefined ? null : (
+				<BulkConfirmSheet ask={bulkAsk} onClose={() => setBulkAsk(undefined)} shell={shell} />
+			)}
+
 			{filter.status === "archived" ? (
 				<Archived pi={shell.pi} query={filter.query} />
 			) : (
@@ -170,11 +273,131 @@ export function SessionList({ shell }: Props) {
 						)}
 						{showBottomBuckets ? <SettledBucket rows={settledRows} shell={shell} /> : null}
 						{showBottomBuckets ? <ArchivedBucket pi={shell.pi} /> : null}
-						<ErrorLine text={sessions.error ?? triage.error ?? more.error} />
+						<ErrorLine text={sessions.error ?? triage.error ?? more.error ?? lensAction.error} />
 					</div>
 				</WithMenu>
 			)}
 		</section>
+	);
+}
+
+/** Compact active filter summary chips when the filter panel is collapsed. */
+function ActiveChips({
+	filter,
+	bulkSettle,
+	onAskSettle,
+	onReset,
+}: {
+	readonly filter: Filter;
+	readonly bulkSettle: BulkEligibilityResult<Session>;
+	readonly onAskSettle: () => void;
+	readonly onReset: () => void;
+}) {
+	const hasTime = resolveTimeWindowMs(filter.timeWindow, filter.customHours) !== null;
+	return (
+		<div className={styles.activeChipRow} data-ascend-active-chips="">
+			{filter.status !== "open" ? <span className={styles.activeFilterTag}>{filter.status}</span> : null}
+			{hasTime ? (
+				<span className={styles.activeFilterTag}>
+					{formatTimeFilterChip(filter.timeWindow, filter.customHours, filter.timeDirection)}
+				</span>
+			) : null}
+			{filter.machines.length > 0 ? (
+				<span className={styles.activeFilterTag}>
+					{filter.machines.length} {filter.machines.length === 1 ? "env" : "envs"}
+				</span>
+			) : null}
+			{filter.projects.length > 0 ? (
+				<span className={styles.activeFilterTag}>
+					{filter.projects.length} {filter.projects.length === 1 ? "project" : "projects"}
+				</span>
+			) : null}
+			{filter.groups.length > 0 ? (
+				<span className={styles.activeFilterTag}>
+					{filter.groups.length} {filter.groups.length === 1 ? "group" : "groups"}
+				</span>
+			) : null}
+			{filter.labels.length > 0 ? (
+				<span className={styles.activeFilterTag}>
+					{filter.labels.length === 1 ? `#${filter.labels[0]}` : `${filter.labels.length} labels`}
+				</span>
+			) : null}
+			{filter.vmOnly === true ? <span className={styles.activeFilterTag}>InstaBox VMs</span> : null}
+			{bulkSettle.eligible.length > 0 ? (
+				<button className={styles.activeFilterChip} onClick={onAskSettle} type="button">
+					Settle {bulkSettle.eligible.length}
+				</button>
+			) : null}
+			<button className={styles.resetLink} onClick={onReset} type="button">
+				Reset
+			</button>
+		</div>
+	);
+}
+
+/** Confirmation sheet executing bulk Settle or bulk Archive across matched eligible sessions. */
+function BulkConfirmSheet({
+	ask: { action, result },
+	shell,
+	onClose,
+}: {
+	readonly ask: BulkAsk;
+	readonly shell: Shell;
+	readonly onClose: () => void;
+}) {
+	const parentIds = useMemo(() => [...new Set(result.eligible.map((session) => session.project))], [result.eligible]);
+	const parentParams = useMemo(() => parentIds.map((workspace) => ({ workspace })), [parentIds]);
+	const parentHolds = useHeldEach(Workspace, parentParams, NO_READ);
+
+	const skippedNotes: string[] = [];
+	if (result.skippedPinned > 0) skippedNotes.push(`${result.skippedPinned} pinned`);
+	if (result.skippedWorking > 0) skippedNotes.push(`${result.skippedWorking} working/waiting`);
+	if (result.skippedAlready > 0) skippedNotes.push(`${result.skippedAlready} already settled`);
+	const skipLine = skippedNotes.length > 0 ? ` Skipped: ${skippedNotes.join(", ")}.` : "";
+
+	return (
+		<ConfirmSheet
+			act={action === "settle" ? `Settle ${result.eligible.length}` : `Archive ${result.eligible.length}`}
+			data={{ "data-ascend-bulk-confirm": action }}
+			onClose={onClose}
+			onConfirm={async (ctx) => {
+				if (action === "settle") {
+					for (const session of result.eligible) {
+						shell.triage.set({ session: session.id, settled: true });
+					}
+					return;
+				}
+				const moveByParent = new Map<
+					WorkspaceId,
+					NonNullable<(typeof parentHolds)[number] & { kind: "ready" }>["held"]["can"]["move"]
+				>();
+				for (const [idx, parent] of parentIds.entries()) {
+					const hold = parentHolds[idx];
+					if (hold?.kind === "ready" && hold.held.can.move !== undefined) {
+						moveByParent.set(parent, hold.held.can.move);
+					}
+				}
+				const current = shownSession(shell.spot);
+				let closedShown = false;
+				for (const session of result.eligible) {
+					const move = moveByParent.get(session.project);
+					if (move === undefined) continue;
+					await move.archiveWorkspace({ workspace: session.id, archived: true }, ctx);
+					if (current === session.id) closedShown = true;
+				}
+				if (closedShown) shell.go(HOME);
+			}}
+			text={
+				action === "settle"
+					? `Mark ${result.eligible.length} matching sessions as settled (they come back automatically if they answer again).${skipLine}`
+					: `Move ${result.eligible.length} matching sessions to Archived (you can restore them anytime from the Archived bucket).${skipLine}`
+			}
+			title={
+				action === "settle"
+					? `Settle ${result.eligible.length} sessions?`
+					: `Archive ${result.eligible.length} sessions?`
+			}
+		/>
 	);
 }
 
@@ -248,20 +471,121 @@ function FilterMark() {
 	);
 }
 
-/** Status always; a place, group or machine only where there is more than one to choose from. */
+type MultiOption = { readonly id: string; readonly label: string };
+
+/** Compact multi-select popover matching the T3 fork's 2×2 filter grid. */
+function MultiSelect({
+	placeholder,
+	pluralNoun,
+	options,
+	selected,
+	onToggle,
+	onClear,
+}: {
+	readonly placeholder: string;
+	readonly pluralNoun: string;
+	readonly options: readonly MultiOption[];
+	readonly selected: readonly string[];
+	readonly onToggle: (id: string) => void;
+	readonly onClear: () => void;
+}) {
+	const popup = usePopup();
+	const buttonLabel =
+		selected.length === 0
+			? placeholder
+			: selected.length === 1
+				? (options.find((opt) => opt.id === selected[0])?.label ?? `1 ${pluralNoun}`)
+				: `${selected.length} ${pluralNoun}`;
+	return (
+		<Popover.Root popup={popup}>
+			<Popover.Trigger
+				className={styles.multiTrigger}
+				data-active={selected.length > 0 ? "" : undefined}
+				disabled={options.length === 0}
+			>
+				<span>{buttonLabel}</span>
+				<span aria-hidden="true" className={styles.caret}>
+					▾
+				</span>
+			</Popover.Trigger>
+			<Popover.Portal>
+				<Popover.Positioner align="start" side="bottom" sideOffset={4}>
+					<Popover.Popup aria-label={placeholder} className={styles.multiPopup}>
+						{selected.length > 0 ? (
+							<button className={styles.multiClear} onClick={onClear} type="button">
+								Clear ({selected.length})
+							</button>
+						) : null}
+						{options.map((opt) => {
+							const checked = selected.includes(opt.id);
+							return (
+								<button
+									aria-pressed={checked}
+									className={styles.multiItem}
+									data-checked={checked ? "" : undefined}
+									key={opt.id}
+									onClick={() => onToggle(opt.id)}
+									type="button"
+								>
+									<span className={styles.multiCheck}>{checked ? <CheckIcon /> : null}</span>
+									<span>{opt.label}</span>
+								</button>
+							);
+						})}
+					</Popover.Popup>
+				</Popover.Positioner>
+			</Popover.Portal>
+		</Popover.Root>
+	);
+}
+
+/** T3-fork-grade filter panel: status, Last/Older than + custom hrs + presets, 2×2 multi-selects, lenses, bulk Settle/Archive. */
 function Filters({
-	shell: { sessions, triage, agents, filter, setFilter, setLook, ask },
+	shell: { sessions, triage, agents, filter, setFilter, setLook },
 	by,
 	on,
-}: Props & { readonly by: NonNullable<Look["sections"]>; readonly on: number }) {
+	bulkSettle,
+	bulkArchive,
+	onSaveLens,
+	onAskBulk,
+}: Props & {
+	readonly by: NonNullable<Look["sections"]>;
+	readonly on: number;
+	readonly bulkSettle: BulkEligibilityResult<Session>;
+	readonly bulkArchive: BulkEligibilityResult<Session>;
+	readonly onSaveLens: (name: string) => void;
+	readonly onAskBulk: (ask: BulkAsk) => void;
+}) {
+	const [lensDraft, setLensDraft] = useState("");
 	const machines = useMemo(() => [...new Set([...agents.values()].flatMap(({ machine }) => machine ?? []))], [agents]);
 	const names = useTargetNames(useMemo(() => ({ workspaces: [], things: machines as never[] }), [machines]));
-	const selects = [
-		["project", "Project", sessions.projects.map(({ id, name }) => [id as string, name] as const)],
-		["group", "Group", triage.groups.map(({ id, name }) => [id, name] as const)],
-		["label", "Label", triage.allLabels.map((label) => [label, `#${label}`] as const)],
-		["machine", "Machine", machines.map((id) => [id, names.things.get(id as never)?.name ?? "This device"] as const)],
-	] as const;
+
+	const machineOptions: MultiOption[] = machines.map((id) => ({
+		id,
+		label: names.things.get(id as never)?.name ?? "This device",
+	}));
+	const projectOptions: MultiOption[] = sessions.projects.map(({ id, name }) => ({ id, label: name }));
+	const groupOptions: MultiOption[] = [
+		{ id: UNGROUPED_ID, label: "Ungrouped" },
+		...triage.groups.map(({ id, name }) => ({ id, label: name })),
+	];
+	const labelOptions: MultiOption[] = triage.allLabels.map((label) => ({ id: label, label: `#${label}` }));
+
+	const toggleIn = (key: "machines" | "projects" | "groups" | "labels", id: string) => {
+		const list = filter[key];
+		const next = list.includes(id) ? list.filter((one) => one !== id) : [...list, id];
+		setFilter({ ...filter, [key]: next });
+	};
+
+	const onCustomHours = (raw: string) => {
+		const trimmed = raw.trim();
+		setFilter({
+			...filter,
+			customHours: raw,
+			timeWindow: trimmed === "" ? (filter.timeWindow === "custom" ? "all" : filter.timeWindow) : "custom",
+		});
+	};
+
 	return (
 		<div className={styles.filterPanel} data-ascend-filter-panel="">
 			<div className={styles.statuses}>
@@ -276,47 +600,95 @@ function Filters({
 					</button>
 				))}
 			</div>
-			<div className={styles.timeWindows} data-ascend-time-filter="">
-				{TIME_WINDOWS.map(([key, label]) => (
-					<button
-						aria-pressed={filter.window === key}
-						key={key}
-						onClick={() => setFilter({ ...filter, window: key as TimeWindow })}
-						type="button"
-					>
-						{label}
-					</button>
-				))}
-			</div>
-			{selects.map(([key, label, choices]) =>
-				choices.length < (key === "group" || key === "label" ? 1 : 2) ? null : (
-					<label key={key}>
-						{label}
-						<select
-							data-ascend-filter={key}
-							onChange={(event) => setFilter({ ...filter, [key]: event.currentTarget.value })}
-							value={filter[key]}
+
+			{/* Time filter: Row 1 (Last | Older than + custom hrs…), Row 2 (Any | 1h | 6h | 24h | 7d) */}
+			<div className={styles.timeBlock} data-ascend-time-filter="">
+				<div className={styles.timeRow}>
+					<span className={styles.timeIcon}>
+						<HistoryIcon />
+					</span>
+					<div className={styles.dirToggle} data-dim={filter.timeWindow === "all" ? "" : undefined}>
+						<button
+							aria-pressed={filter.timeDirection === "within"}
+							onClick={() => setFilter({ ...filter, timeDirection: "within" })}
+							title="Sessions updated within the last N hours"
+							type="button"
 						>
-							<option value="">Any</option>
-							{choices.map(([id, name]) => (
-								<option key={id} value={id}>
-									{name}
-								</option>
-							))}
-						</select>
-						{key === "group" && filter.group !== "" ? (
-							<button
-								aria-label="Edit this group"
-								className={styles.icon}
-								onClick={() => ask({ kind: "group", id: filter.group })}
-								type="button"
-							>
-								<EditIcon />
-							</button>
-						) : null}
-					</label>
-				),
-			)}
+							Last
+						</button>
+						<button
+							aria-pressed={filter.timeDirection === "older"}
+							onClick={() => setFilter({ ...filter, timeDirection: "older" })}
+							title="Sessions older than N hours (great for bulk cleanup)"
+							type="button"
+						>
+							Older than
+						</button>
+					</div>
+					<input
+						aria-label="Custom duration in hours"
+						className={styles.customHrs}
+						data-active={filter.timeWindow === "custom" && filter.customHours.trim() !== "" ? "" : undefined}
+						onChange={(event) => onCustomHours(event.currentTarget.value)}
+						onFocus={() => {
+							if (filter.customHours.trim() !== "") setFilter({ ...filter, timeWindow: "custom" });
+						}}
+						placeholder="hrs…"
+						title="Custom duration (e.g. 3, 72, 30m, 3d)"
+						type="text"
+						value={filter.customHours}
+					/>
+				</div>
+				<div className={styles.timePresets}>
+					{TIME_PRESETS.map((preset) => (
+						<button
+							aria-pressed={filter.timeWindow === preset}
+							key={preset}
+							onClick={() => setFilter({ ...filter, timeWindow: preset })}
+							type="button"
+						>
+							{preset === "all" ? "Any" : preset}
+						</button>
+					))}
+				</div>
+			</div>
+
+			{/* 2×2 Multi-select dropdown grid: Envs / Projects / Groups / Labels */}
+			<div className={styles.multiGrid}>
+				<MultiSelect
+					onClear={() => setFilter({ ...filter, machines: [] })}
+					onToggle={(id) => toggleIn("machines", id)}
+					options={machineOptions}
+					placeholder="All envs"
+					pluralNoun="envs"
+					selected={filter.machines}
+				/>
+				<MultiSelect
+					onClear={() => setFilter({ ...filter, projects: [] })}
+					onToggle={(id) => toggleIn("projects", id)}
+					options={projectOptions}
+					placeholder="All projects"
+					pluralNoun="projects"
+					selected={filter.projects}
+				/>
+				<MultiSelect
+					onClear={() => setFilter({ ...filter, groups: [] })}
+					onToggle={(id) => toggleIn("groups", id)}
+					options={groupOptions}
+					placeholder="All groups"
+					pluralNoun="groups"
+					selected={filter.groups}
+				/>
+				<MultiSelect
+					onClear={() => setFilter({ ...filter, labels: [] })}
+					onToggle={(id) => toggleIn("labels", id)}
+					options={labelOptions}
+					placeholder="All labels"
+					pluralNoun="labels"
+					selected={filter.labels}
+				/>
+			</div>
+
 			<label>
 				Sections
 				<select
@@ -329,15 +701,75 @@ function Filters({
 					<option value="group">By group</option>
 				</select>
 			</label>
-			{on === 0 ? null : (
-				<button
-					className={styles.more}
-					onClick={() => setFilter({ ...NO_FILTER, query: filter.query })}
-					type="button"
-				>
-					Clear filters
-				</button>
-			)}
+
+			{on > 0 ? (
+				<div className={styles.lensSaveBlock}>
+					<div className={styles.lensSaveRow}>
+						<input
+							aria-label="Save filter as lens"
+							className={styles.lensInput}
+							onChange={(event) => setLensDraft(event.currentTarget.value)}
+							onKeyDown={(event) => {
+								if (event.key === "Enter" && lensDraft.trim() !== "") {
+									onSaveLens(lensDraft);
+									setLensDraft("");
+								}
+							}}
+							placeholder="Save filter as lens…"
+							type="text"
+							value={lensDraft}
+						/>
+						<button
+							className={styles.lensSaveBtn}
+							disabled={lensDraft.trim() === ""}
+							onClick={() => {
+								if (lensDraft.trim() === "") return;
+								onSaveLens(lensDraft);
+								setLensDraft("");
+							}}
+							type="button"
+						>
+							Save
+						</button>
+						<button
+							className={styles.resetLink}
+							onClick={() => setFilter({ ...NO_FILTER, query: filter.query })}
+							type="button"
+						>
+							Reset
+						</button>
+					</div>
+
+					{bulkSettle.eligible.length > 0 || bulkArchive.eligible.length > 0 ? (
+						<div className={styles.bulkBar} data-ascend-bulk-bar="">
+							{bulkSettle.eligible.length > 0 ? (
+								<button
+									className={styles.bulkBtn}
+									data-ascend-bulk="settle"
+									onClick={() => onAskBulk({ action: "settle", result: bulkSettle })}
+									title="Review and settle matching non-pinned, non-working sessions"
+									type="button"
+								>
+									<TaskAltIcon />
+									Settle {bulkSettle.eligible.length}
+								</button>
+							) : null}
+							{bulkArchive.eligible.length > 0 ? (
+								<button
+									className={styles.bulkBtn}
+									data-ascend-bulk="archive"
+									onClick={() => onAskBulk({ action: "archive", result: bulkArchive })}
+									title="Review and archive matching non-pinned, non-working sessions"
+									type="button"
+								>
+									<ArchiveIcon />
+									Archive {bulkArchive.eligible.length}
+								</button>
+							) : null}
+						</div>
+					) : null}
+				</div>
+			) : null}
 		</div>
 	);
 }
@@ -636,8 +1068,6 @@ function Archived({ pi, query }: { readonly pi: WorkspaceId; readonly query: str
 		</div>
 	);
 }
-
-const NO_READ = [] as const;
 
 function ArchivedRow({
 	workspace,

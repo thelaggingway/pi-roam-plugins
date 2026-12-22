@@ -1,10 +1,12 @@
-// The sidebar's list: which sessions show under the filters (status, time window, project, group, label, machine, VM),
-// in which sections, and which stand below another. Plain data in, plain data out, so it is tested without a page.
+// The sidebar's list: T3-fork-grade filtering (status, Last / Older than + custom duration + presets,
+// multi-select machines/projects/groups/labels, saved lenses, and bulk Settle/Archive eligibility),
+// nesting, and sectioning. Plain data in, plain data out, tested without DOM.
 
 import type { Session } from "../shared/sessions/sessions.ts";
 import type { SessionGroup, Triage } from "./contract.ts";
 
-const HOUR = 3_600_000;
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
 export const STATUSES = [
@@ -16,53 +18,109 @@ export const STATUSES = [
 ] as const;
 export type Status = (typeof STATUSES)[number][0];
 
-export const TIME_WINDOWS = [
-	["all", "Any time", Number.POSITIVE_INFINITY],
-	["1h", "1h", HOUR],
-	["6h", "6h", 6 * HOUR],
-	["24h", "24h", DAY],
-	["3d", "3d", 3 * DAY],
-	["7d", "7d", 7 * DAY],
-	["30d", "30d", 30 * DAY],
-] as const;
-export type TimeWindow = (typeof TIME_WINDOWS)[number][0];
+export const TIME_PRESETS = ["all", "1h", "6h", "24h", "7d"] as const;
+export type TimeWindow = (typeof TIME_PRESETS)[number] | "custom";
+export type TimeDirection = "within" | "older";
 
-export function windowMsOf(window: TimeWindow): number {
-	return TIME_WINDOWS.find(([key]) => key === window)?.[2] ?? Number.POSITIVE_INFINITY;
+const PRESET_MS: Record<Exclude<TimeWindow, "all" | "custom">, number> = {
+	"1h": HOUR,
+	"6h": 6 * HOUR,
+	"24h": DAY,
+	"7d": 7 * DAY,
+};
+
+/** Special group filter token matching sessions in no group. */
+export const UNGROUPED_ID = "ungrouped";
+
+/**
+ * Parses a custom duration string into milliseconds.
+ * Bare numbers default to hours ("3" -> 3h). Supports m/min/h/hr/d/day ("30m", "12h", "3d").
+ */
+export function parseCustomDurationMs(raw: string): number | null {
+	const trimmed = raw.trim().toLowerCase();
+	if (trimmed === "") return null;
+	const match = /^(\d+(?:\.\d+)?)\s*(m|min|mins|h|hr|hrs|d|day|days)?$/.exec(trimmed);
+	if (match === null) return null;
+	const value = Number.parseFloat(match[1] ?? "");
+	if (!Number.isFinite(value) || value <= 0) return null;
+	const unit = match[2] ?? "h";
+	if (unit.startsWith("m")) return value * MINUTE;
+	if (unit.startsWith("d")) return value * DAY;
+	return value * HOUR;
 }
 
-/** "" of a place, group, label or machine: any. `window`: `"all"` = any time. `vmOnly`: Fleet InstaBox VMs only. */
+export function resolveTimeWindowMs(timeWindow: TimeWindow, customHours: string): number | null {
+	if (timeWindow === "all") return null;
+	if (timeWindow === "custom") return parseCustomDurationMs(customHours);
+	return PRESET_MS[timeWindow] ?? null;
+}
+
+/**
+ * Checks whether a session matches the active time filter (`Last` vs `Older than`).
+ * Working sessions use `nowMs` as effective activity so cleanup sweeps (`Older than`) never catch live work.
+ */
+export function matchesTimeWindow(
+	activityAtMs: number,
+	timeWindow: TimeWindow,
+	customHours: string,
+	timeDirection: TimeDirection,
+	nowMs: number,
+	isWorking = false,
+): boolean {
+	const windowMs = resolveTimeWindowMs(timeWindow, customHours);
+	if (windowMs === null) return true;
+	const effectiveMs = isWorking ? nowMs : activityAtMs;
+	const cutoff = nowMs - windowMs;
+	return timeDirection === "older" ? effectiveMs <= cutoff : effectiveMs >= cutoff;
+}
+
+export function formatTimeFilterChip(
+	timeWindow: TimeWindow,
+	customHours: string,
+	timeDirection: TimeDirection,
+): string {
+	const trimmed = customHours.trim();
+	const unitLabel = timeWindow === "custom" ? `${trimmed}${/^\d+(\.\d+)?$/.test(trimmed) ? "h" : ""}` : timeWindow;
+	return timeDirection === "older" ? `older than ${unitLabel}` : `last ${unitLabel}`;
+}
+
 export type Filter = {
 	readonly query: string;
 	readonly status: Status;
-	readonly window: TimeWindow;
-	readonly project: string;
-	readonly group: string;
-	readonly label: string;
-	readonly machine: string;
+	readonly timeWindow: TimeWindow;
+	readonly timeDirection: TimeDirection;
+	readonly customHours: string;
+	readonly projects: readonly string[];
+	readonly groups: readonly string[];
+	readonly labels: readonly string[];
+	readonly machines: readonly string[];
 	readonly vmOnly?: boolean;
 };
+
 export const NO_FILTER: Filter = {
 	query: "",
 	status: "open",
-	window: "all",
-	project: "",
-	group: "",
-	label: "",
-	machine: "",
+	timeWindow: "all",
+	timeDirection: "within",
+	customHours: "",
+	projects: [],
+	groups: [],
+	labels: [],
+	machines: [],
 	vmOnly: false,
 };
 
-/** How many of its choices differ from what the list shows by itself; the search counts apart. */
-export function filtersOn({ status, window, project, group, label, machine, vmOnly }: Filter): number {
+/** How many active filter dimensions differ from default; search query counts apart. */
+export function filtersOn(filter: Filter): number {
+	const hasTime = resolveTimeWindowMs(filter.timeWindow, filter.customHours) !== null;
 	return [
-		status !== "open",
-		window !== "all",
-		project !== "",
-		group !== "",
-		label !== "",
-		machine !== "",
-		vmOnly === true,
+		filter.status !== "open",
+		hasTime,
+		filter.projects.length > 0,
+		filter.groups.length > 0,
+		filter.labels.length > 0,
+		filter.machines.length > 0,
+		filter.vmOnly === true,
 	].filter(Boolean).length;
 }
 
@@ -90,7 +148,6 @@ export function sectionsOf<S extends Listed>({
 	by,
 	now,
 }: {
-	/** In the order they are listed. */
 	readonly sessions: readonly S[];
 	readonly triage: ReadonlyMap<string, Triage>;
 	readonly groups: readonly SessionGroup[];
@@ -103,8 +160,6 @@ export function sectionsOf<S extends Listed>({
 }): Section<S>[] {
 	const words = filter.query.toLowerCase().split(/\s+/);
 	const groupOf = new Map(groups.map((group) => [group.id, group]));
-	const spanMs = windowMsOf(filter.window);
-	const since = Number.isFinite(spanMs) ? now - spanMs : Number.NEGATIVE_INFINITY;
 	const fits = (session: S): boolean => {
 		const kept = triage.get(session.id);
 		const sessionLabels = labelsOf?.get(session.id) ?? [];
@@ -112,9 +167,22 @@ export function sectionsOf<S extends Listed>({
 		const away = isAway(session, kept, now);
 		const machine = machineOf(session.id);
 		const touched = session.at ?? session.answeredAt;
+		const groupId = kept?.group ?? "";
+		const matchesGroup =
+			filter.groups.length === 0 ||
+			filter.groups.some((selected) => (selected === UNGROUPED_ID ? groupId === "" : groupId === selected));
+		const matchesLabel =
+			filter.labels.length === 0 || filter.labels.some((selected) => sessionLabels.includes(selected));
 		return (
 			words.every((word) => text.includes(word)) &&
-			(filter.window === "all" || touched >= since) &&
+			matchesTimeWindow(
+				touched,
+				filter.timeWindow,
+				filter.customHours,
+				filter.timeDirection,
+				now,
+				session.state === "working",
+			) &&
 			(filter.status === "settled"
 				? away
 				: filter.status === "working"
@@ -122,10 +190,10 @@ export function sectionsOf<S extends Listed>({
 					: filter.status === "needs"
 						? session.state === "waiting" || session.state === "failed"
 						: !away || filter.query.trim() !== "") &&
-			(filter.project === "" || session.project === filter.project) &&
-			(filter.group === "" || kept?.group === filter.group) &&
-			(filter.label === "" || sessionLabels.includes(filter.label)) &&
-			(filter.machine === "" || machine === filter.machine) &&
+			(filter.projects.length === 0 || filter.projects.includes(session.project)) &&
+			matchesGroup &&
+			matchesLabel &&
+			(filter.machines.length === 0 || (machine !== undefined && filter.machines.includes(machine))) &&
 			(filter.vmOnly !== true || (machine !== undefined && (vmMachines?.has(machine) ?? false)))
 		);
 	};
@@ -162,7 +230,55 @@ export function sectionsOf<S extends Listed>({
 	return sections.filter((section) => section.nodes.length > 0);
 }
 
-/** Filters ACP sessions by query, status, and time window so they live seamlessly in Ascend's single sidebar list. */
+export type BulkEligibilityResult<S> = {
+	readonly eligible: S[];
+	readonly skippedPinned: number;
+	readonly skippedWorking: number;
+	readonly skippedAlready: number;
+};
+
+/**
+ * Computes eligible sessions for bulk Settle / Archive from currently matched candidates.
+ * Safely excludes pinned sessions, working/waiting sessions, parents with a working child,
+ * and sessions already settled (for bulk settle).
+ */
+export function filterBulkEligibleSessions<S extends Listed>(
+	candidates: readonly S[],
+	action: "settle" | "archive",
+	triage: ReadonlyMap<string, Triage>,
+	now: number,
+): BulkEligibilityResult<S> {
+	const parentsWithWorkingChild = new Set<string>();
+	for (const session of candidates) {
+		if (session.state === "working" || session.state === "waiting") {
+			const parent = triage.get(session.id)?.parent ?? "";
+			if (parent !== "") parentsWithWorkingChild.add(parent);
+		}
+	}
+	const eligible: S[] = [];
+	let skippedPinned = 0;
+	let skippedWorking = 0;
+	let skippedAlready = 0;
+	for (const session of candidates) {
+		const kept = triage.get(session.id);
+		if (kept?.pinned === true) {
+			skippedPinned++;
+			continue;
+		}
+		if (session.state === "working" || session.state === "waiting" || parentsWithWorkingChild.has(session.id)) {
+			skippedWorking++;
+			continue;
+		}
+		if (action === "settle" && isAway(session, kept, now)) {
+			skippedAlready++;
+			continue;
+		}
+		eligible.push(session);
+	}
+	return { eligible, skippedPinned, skippedWorking, skippedAlready };
+}
+
+/** Filters ACP sessions by query, status, and time window (`Last` / `Older than`). */
 export function filterAcpSessions<
 	T extends {
 		readonly name: string;
@@ -174,12 +290,21 @@ export function filterAcpSessions<
 	},
 >(items: readonly T[], filter: Filter, now = Date.now()): T[] {
 	if (filter.status === "archived" || filter.status === "settled" || filter.vmOnly === true) return [];
-	if (filter.project !== "" || filter.group !== "" || filter.label !== "" || filter.machine !== "") return [];
-	const spanMs = windowMsOf(filter.window);
-	const since = Number.isFinite(spanMs) ? now - spanMs : Number.NEGATIVE_INFINITY;
+	if (filter.projects.length > 0 || filter.groups.length > 0 || filter.labels.length > 0 || filter.machines.length > 0)
+		return [];
 	const words = filter.query.toLowerCase().split(/\s+/).filter(Boolean);
 	return items.filter((item) => {
-		if (filter.window !== "all" && (item.updatedAt ?? 0) < since) return false;
+		if (
+			!matchesTimeWindow(
+				item.updatedAt ?? 0,
+				filter.timeWindow,
+				filter.customHours,
+				filter.timeDirection,
+				now,
+				item.state === "working",
+			)
+		)
+			return false;
 		if (filter.status === "working" && item.state !== "working") return false;
 		if (filter.status === "needs" && item.state !== "waiting" && item.state !== "failed") return false;
 		if (words.length === 0) return true;

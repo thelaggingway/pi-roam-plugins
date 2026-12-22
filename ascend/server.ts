@@ -5,6 +5,7 @@ import { serveSelections } from "@earendil-works/pi-roam/v1/server";
 import { Preferences } from "@earendil-works/pi-roam/v1/server/preferences";
 import { SessionRemoved } from "@earendil-works/pi-roam/v1/server/sessions";
 import { EverySession } from "./contract.ts";
+import { LensesPreference } from "./lenses.ts";
 import { LookPreference } from "./look.ts";
 import { forgetSession, serveTriage } from "./triage.server.ts";
 
@@ -12,5 +13,5 @@ export default defineFacet((host, self) => {
 	serveSelections(host, [EverySession]);
 	serveTriage(host);
 	self.contribute(SessionRemoved, forgetSession);
-	self.contribute(Preferences, [LookPreference]);
+	self.contribute(Preferences, [LookPreference, LensesPreference]);
 });

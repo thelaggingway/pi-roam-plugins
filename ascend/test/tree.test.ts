@@ -1,7 +1,18 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { Triage } from "../contract.ts";
-import { filterAcpSessions, filtersOn, isAway, NO_FILTER, sectionsOf, tabFrom } from "../tree.ts";
+import {
+	filterAcpSessions,
+	filterBulkEligibleSessions,
+	filtersOn,
+	formatTimeFilterChip,
+	isAway,
+	NO_FILTER,
+	parseCustomDurationMs,
+	sectionsOf,
+	tabFrom,
+	UNGROUPED_ID,
+} from "../tree.ts";
 
 type Listed = Parameters<typeof isAway>[0];
 const session = (id: string, more: Partial<Listed> = {}): Listed => ({
@@ -71,7 +82,7 @@ describe("the sidebar's list", () => {
 		assert.deepEqual(show(rows, triage, { filter: { ...NO_FILTER, query: "b" } }), [["", "a>b"]]);
 	});
 
-	it("filters by project, group, machine and state, and counts the filters", () => {
+	it("filters by multi-select project, group (incl. ungrouped), machine and state, and counts filters", () => {
 		const rows = [
 			session("a", { project: "p2" as Listed["project"] }),
 			session("b", { state: "failed" }),
@@ -80,12 +91,13 @@ describe("the sidebar's list", () => {
 		const triage = [kept("c", { group: "g" })];
 		const by = (filter: Partial<typeof NO_FILTER>) =>
 			show(rows, triage, { filter: { ...NO_FILTER, ...filter }, machineOf: (id) => (id === "a" ? "m" : "n") });
-		assert.deepEqual(by({ project: "p2" }), [["", "a"]]);
-		assert.deepEqual(by({ group: "g" }), [["", "c"]]);
-		assert.deepEqual(by({ machine: "n" }), [["", "b c"]]);
+		assert.deepEqual(by({ projects: ["p2"] }), [["", "a"]]);
+		assert.deepEqual(by({ groups: ["g"] }), [["", "c"]]);
+		assert.deepEqual(by({ groups: [UNGROUPED_ID] }), [["", "a b"]]);
+		assert.deepEqual(by({ machines: ["n"] }), [["", "b c"]]);
 		assert.deepEqual(by({ status: "needs" }), [["", "b"]]);
 		assert.deepEqual(by({ status: "working" }), []);
-		assert.equal(filtersOn({ ...NO_FILTER, query: "x", group: "g", machine: "n" }), 2);
+		assert.equal(filtersOn({ ...NO_FILTER, query: "x", groups: ["g"], machines: ["n"] }), 2);
 	});
 
 	it("has pinned ones first, then the groups in their order, the ones in none last", () => {
@@ -147,19 +159,76 @@ describe("the sidebar's list", () => {
 		assert.equal(filterAcpSessions(acp, { ...NO_FILTER, vmOnly: true }).length, 0);
 	});
 
-	it("filters sessions by time window and manual labels", () => {
+	it("supports Last / Older than + custom duration parsing + working-session protection + labels", () => {
+		assert.equal(parseCustomDurationMs("3"), 3 * 3_600_000);
+		assert.equal(parseCustomDurationMs("30m"), 30 * 60_000);
+		assert.equal(parseCustomDurationMs("2d"), 2 * 86_400_000);
+		assert.equal(parseCustomDurationMs("bad"), null);
+		assert.equal(formatTimeFilterChip("custom", "48", "older"), "older than 48h");
+		assert.equal(formatTimeFilterChip("6h", "", "within"), "last 6h");
+
 		const now = 10_000_000_000;
 		const rows = [
 			session("recent", { answeredAt: now - 30 * 60_000 }),
-			session("old", { answeredAt: now - 10 * 24 * 3_600_000 }),
+			session("stale", { answeredAt: now - 10 * 24 * 3_600_000 }),
+			session("active-old", { state: "working", answeredAt: now - 10 * 24 * 3_600_000 }),
 		];
 		const labelsOf = new Map<string, readonly string[]>([
 			["recent", ["urgent", "backend"]],
-			["old", ["archive-candidate"]],
+			["stale", ["cleanup"]],
 		]);
-		assert.deepEqual(show(rows, [], { now, labelsOf, filter: { ...NO_FILTER, window: "1h" } }), [["", "recent"]]);
-		assert.deepEqual(show(rows, [], { now, labelsOf, filter: { ...NO_FILTER, label: "backend" } }), [["", "recent"]]);
-		assert.deepEqual(show(rows, [], { now, labelsOf, filter: { ...NO_FILTER, query: "urgent" } }), [["", "recent"]]);
-		assert.equal(filtersOn({ ...NO_FILTER, window: "24h", label: "urgent" }), 2);
+		assert.deepEqual(
+			show(rows, [], { now, labelsOf, filter: { ...NO_FILTER, timeWindow: "1h", timeDirection: "within" } }),
+			[["", "recent active-old"]],
+		);
+		// Older than 24h must exclude actively working sessions!
+		assert.deepEqual(
+			show(rows, [], { now, labelsOf, filter: { ...NO_FILTER, timeWindow: "24h", timeDirection: "older" } }),
+			[["", "stale"]],
+		);
+		// Custom hours ("48" -> older than 48h)
+		assert.deepEqual(
+			show(rows, [], {
+				now,
+				labelsOf,
+				filter: { ...NO_FILTER, timeWindow: "custom", customHours: "48", timeDirection: "older" },
+			}),
+			[["", "stale"]],
+		);
+		assert.deepEqual(show(rows, [], { now, labelsOf, filter: { ...NO_FILTER, labels: ["backend"] } }), [
+			["", "recent"],
+		]);
+		assert.equal(filtersOn({ ...NO_FILTER, timeWindow: "24h", labels: ["urgent"] }), 2);
+	});
+
+	it("excludes pinned, working, waiting, parents of working children, and already-settled from bulk actions", () => {
+		const now = 1000;
+		const rows = [
+			session("ok"),
+			session("pinned"),
+			session("working", { state: "working" }),
+			session("parent-of-worker"),
+			session("child-worker", { state: "working" }),
+			session("already-settled", { answeredAt: 50 }),
+		];
+		const triage = new Map<string, Triage>([
+			kept("pinned", { pinned: true }),
+			kept("child-worker", { parent: "parent-of-worker" }),
+			kept("already-settled", { settledAt: 100 }),
+		]);
+		const settle = filterBulkEligibleSessions(rows, "settle", triage, now);
+		assert.deepEqual(
+			settle.eligible.map((s) => s.id),
+			["ok"],
+		);
+		assert.equal(settle.skippedPinned, 1);
+		assert.equal(settle.skippedWorking, 3);
+		assert.equal(settle.skippedAlready, 1);
+
+		const archive = filterBulkEligibleSessions(rows, "archive", triage, now);
+		assert.deepEqual(
+			archive.eligible.map((s) => s.id),
+			["ok", "already-settled"],
+		);
 	});
 });

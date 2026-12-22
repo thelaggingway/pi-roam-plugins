@@ -310,7 +310,8 @@ function GroupSheet({
 							hierarchy="tertiary"
 							onClick={() => {
 								triage.dropGroup(group.id);
-								if (filter.group === group.id) setFilter({ ...filter, group: "" });
+								if (filter.groups.includes(group.id))
+									setFilter({ ...filter, groups: filter.groups.filter((id) => id !== group.id) });
 								onClose();
 							}}
 							semantic="negative"
