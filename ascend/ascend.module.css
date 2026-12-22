@@ -2002,6 +2002,29 @@ html:not([data-yash-ascend]) .appearance {
 	cursor: pointer;
 }
 
+.sidebarBucket {
+	margin-block-start: 6px;
+	padding-block-start: 4px;
+	border-block-start: 1px solid color-mix(in srgb, var(--ascend-line) 65%, transparent);
+}
+
+.inlineRestore {
+	flex: none;
+	padding: 1px 6px;
+	border: 1px solid var(--ascend-line);
+	border-radius: 6px;
+	background: none;
+	color: var(--semantic-color-text-secondary);
+	font-size: 10.5px;
+	font-weight: 500;
+	cursor: pointer;
+}
+
+.inlineRestore:hover {
+	background: var(--ascend-hover);
+	color: var(--semantic-color-text-primary);
+}
+
 @media (width < 48rem) {
 	.homePage {
 		padding-inline: 12px;

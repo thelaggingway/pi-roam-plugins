@@ -77,8 +77,19 @@ export function SessionList({ shell }: Props) {
 			),
 		[acpSessions, filter],
 	);
+	const settledRows = useMemo(
+		() => sessions.rows.filter((session) => isAway(session, triage.of.get(session.id), now)),
+		[sessions.rows, triage.of, now],
+	);
 	const on = filtersOn(filter);
 	const loadMore = sessions.more;
+	const showBottomBuckets =
+		filter.status === "open" &&
+		filter.query.trim() === "" &&
+		filter.project === "" &&
+		filter.group === "" &&
+		filter.machine === "" &&
+		filter.vmOnly !== true;
 	const totalVisible = sections.length + visibleAcp.length;
 	const totalAll = sessions.rows.length + acpSessions.length;
 	return (
@@ -151,6 +162,8 @@ export function SessionList({ shell }: Props) {
 								Older sessions
 							</button>
 						)}
+						{showBottomBuckets ? <SettledBucket rows={settledRows} shell={shell} /> : null}
+						{showBottomBuckets ? <ArchivedBucket pi={shell.pi} /> : null}
 						<ErrorLine text={sessions.error ?? triage.error ?? more.error} />
 					</div>
 				</WithMenu>
@@ -436,11 +449,14 @@ export function Row({
 	session,
 	shell,
 	end,
+	action,
 	fold,
 	away = false,
 }: Props & {
 	readonly session: Session;
 	readonly end?: ReactNode;
+	/** Sibling button placed after the row button (never nested inside `<button>`). */
+	readonly action?: ReactNode;
 	readonly fold?: ReactNode;
 	readonly away?: boolean;
 }) {
@@ -486,11 +502,82 @@ export function Row({
 					)}
 				</time>
 			</button>
+			{action}
 		</div>
 	);
 }
 
 const CLOCK = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit" });
+
+/** Collapsible Settled category right in the sidebar (collapsed by default, with one-click Unsettle). */
+function SettledBucket({ rows, shell }: Props & { readonly rows: readonly Session[] }) {
+	const [open, setOpen] = useState(false);
+	if (rows.length === 0) return null;
+	return (
+		<div className={styles.sidebarBucket} data-ascend-settled-bucket="">
+			<button aria-expanded={open} className={styles.group} onClick={() => setOpen(!open)} type="button">
+				<ChevronRightIcon />
+				<span className={styles.grow}>Settled</span>
+				{rows.length}
+			</button>
+			{open
+				? rows.map((session) => (
+						<Row
+							action={
+								<button
+									aria-label={`Unsettle ${session.name}`}
+									className={styles.inlineRestore}
+									onClick={() => shell.triage.set({ session: session.id, settled: false, snoozedUntil: 0 })}
+									title="Move back to Open"
+									type="button"
+								>
+									Unsettle
+								</button>
+							}
+							away
+							key={session.id}
+							session={session}
+							shell={shell}
+						/>
+					))
+				: null}
+		</div>
+	);
+}
+
+/** Collapsible Archived category right in the sidebar (collapsed by default, with one-click Restore). */
+function ArchivedBucket({ pi }: { readonly pi: WorkspaceId }) {
+	const [open, setOpen] = useState(false);
+	const archived = useArchived(pi);
+	const more = useAction();
+	if (archived.kind !== "ready" || archived.rows.length === 0) return null;
+	return (
+		<div className={styles.sidebarBucket} data-ascend-archived-bucket="">
+			<button aria-expanded={open} className={styles.group} onClick={() => setOpen(!open)} type="button">
+				<ChevronRightIcon />
+				<span className={styles.grow}>Archived</span>
+				{archived.rows.length}
+			</button>
+			{open ? (
+				<div data-ascend-archived="">
+					{archived.rows.map(({ workspace, parent, name }) => (
+						<ArchivedRow key={workspace} name={name} parent={parent} workspace={workspace} />
+					))}
+					{archived.moreAfter ? (
+						<button
+							className={styles.more}
+							disabled={more.pending}
+							onClick={() => more.run(archived.more)}
+							type="button"
+						>
+							Older archived
+						</button>
+					) : null}
+				</div>
+			) : null}
+		</div>
+	);
+}
 
 /** The archived sessions, each with its way back. */
 function Archived({ pi, query }: { readonly pi: WorkspaceId; readonly query: string }) {

@@ -1,5 +1,6 @@
-// The feed: one session at a time, the ones that need a person first. Read it, answer it, go on. The order is taken
-// when the feed opens and new ones join at its end, so nothing jumps while one is being read.
+// The feed: one session at a time, the ones that need a person first. Read it, answer it, settle it, archive it,
+// or open it in full. Integrated with Ascend's per-person triage (`MyTriage`) so settling hides a session cleanly
+// from For you / Working / All and moves it to Settled until it answers again.
 
 import { Button } from "@earendil-works/elanor-react";
 import type { SessionId } from "@earendil-works/pi-roam/v1";
@@ -9,10 +10,13 @@ import {
 	ChevronRightIcon,
 	ErrorLine,
 	OpenInFullIcon,
+	TaskAltIcon,
 } from "@earendil-works/pi-roam/v1/web";
 import { markOf, reasonOf, SessionMark, TimeAgo } from "@earendil-works/pi-roam/v1/web/sessions";
-import { useEffect, useEffectEvent, useState } from "react";
+import { useEffect, useEffectEvent, useMemo, useState } from "react";
 import type { AscendViewProps } from "../ascend/contract.web.ts";
+import { isAway } from "../ascend/tree.ts";
+import { useTriage } from "../ascend/use-triage.ts";
 import { useArchive } from "../shared/sessions/archive.ts";
 import pieces from "../shared/sessions/pieces.module.css";
 import { type Session, usePi, useSessions } from "../shared/sessions/sessions.ts";
@@ -22,12 +26,17 @@ import styles from "./feed.module.css";
 
 export function Feed({ piece, onPiece, openSession }: AscendViewProps) {
 	const sessions = useSessions(usePi());
+	const triage = useTriage();
 	const [feed, setFeed] = useState<FeedKey>("you");
 	const [kept, setKept] = useState<Deck>({ feed, ids: [] });
-	const deck = dealt(kept, feed, sessions.rows);
-	// Kept as state in the render that found a new one: the next render deals on from it.
+	const [now] = useState(() => Date.now());
+	const annotated = useMemo(
+		() => sessions.rows.map((session) => ({ ...session, away: isAway(session, triage.of.get(session.id), now) })),
+		[sessions.rows, triage.of, now],
+	);
+	const deck = dealt(kept, feed, annotated);
 	if (deck !== kept) setKept(deck);
-	const byId = new Map(sessions.rows.map((session) => [session.id as string, session]));
+	const byId = new Map(annotated.map((session) => [session.id as string, session]));
 	const cards = deck.ids.flatMap((id) => byId.get(id) ?? []);
 	const at = Math.max(
 		0,
@@ -37,6 +46,7 @@ export function Feed({ piece, onPiece, openSession }: AscendViewProps) {
 	const show = (index: number) => {
 		const next = cards[index];
 		if (next !== undefined) onPiece([next.id], "push");
+		else onPiece([], "replace");
 	};
 	const pressed = useEffectEvent((event: KeyboardEvent) => {
 		if (!event.altKey || (event.key !== "ArrowRight" && event.key !== "ArrowLeft")) return;
@@ -95,7 +105,7 @@ export function Feed({ piece, onPiece, openSession }: AscendViewProps) {
 					</>
 				)}
 			</header>
-			<ErrorLine text={sessions.error} />
+			<ErrorLine text={sessions.error ?? triage.error} />
 			{shown === undefined ? (
 				sessions.loading ? null : (
 					<p className={pieces.quiet}>
@@ -103,14 +113,25 @@ export function Feed({ piece, onPiece, openSession }: AscendViewProps) {
 							? "Nothing needs you, and nothing works. You are done here."
 							: feed === "working"
 								? "No agent is working."
-								: "No sessions yet."}
+								: feed === "settled"
+									? "No settled sessions."
+									: "No sessions yet."}
 					</p>
 				)
 			) : (
 				<Card
+					away={shown.away}
 					key={shown.id}
-					onArchived={() => show(at + 1 < cards.length ? at + 1 : at - 1)}
+					onDone={() => show(at + 1 < cards.length ? at + 1 : at - 1)}
 					onOpen={openSession}
+					onToggleSettle={() => {
+						triage.set(
+							shown.away
+								? { session: shown.id, settled: false, snoozedUntil: 0 }
+								: { session: shown.id, settled: true },
+						);
+						show(at + 1 < cards.length ? at + 1 : at - 1);
+					}}
 					session={shown}
 				/>
 			)}
@@ -120,14 +141,19 @@ export function Feed({ piece, onPiece, openSession }: AscendViewProps) {
 
 function Card({
 	session,
+	away,
 	onOpen,
-	onArchived,
+	onDone,
+	onToggleSettle,
 }: {
 	readonly session: Session;
+	readonly away: boolean;
 	readonly onOpen: (session: SessionId) => void;
-	readonly onArchived: () => void;
+	readonly onDone: () => void;
+	readonly onToggleSettle: () => void;
 }) {
 	const { archive, action } = useArchive(session);
+	const canSettle = away || (session.state !== "working" && session.state !== "waiting");
 	return (
 		<article className={styles.feedCard} data-ascend-feed-card={session.id}>
 			<header>
@@ -141,12 +167,24 @@ function Card({
 					</small>
 				</span>
 				<span className={pieces.gap} />
+				{canSettle ? (
+					<Button
+						data-ascend-feed-settle=""
+						density="compact"
+						hierarchy="tertiary"
+						onClick={onToggleSettle}
+						type="button"
+					>
+						<TaskAltIcon /> {away ? "Unsettle" : "Settle"}
+					</Button>
+				) : null}
 				{archive === undefined ? null : (
 					<Button
+						data-ascend-feed-archive=""
 						density="compact"
 						hierarchy="tertiary"
 						onClick={async () => {
-							if (await archive()) onArchived();
+							if (await archive()) onDone();
 						}}
 						pending={action.pending}
 					>
