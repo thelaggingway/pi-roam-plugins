@@ -93,8 +93,10 @@ describe("the CLI on this device", () => {
 [ -n "$INSTABOX_API_KEY" ] && echo "a key came through" && exit 9
 case "$*" in
 --version) echo "instabox test";;
-"__complete --cur= --") echo "exec stop ssh port ports secrets";;
+"__complete --cur= --") echo "exec stop ssh port ports secrets keys";;
 "__complete --cur= -- "*) echo "prod-machine-should-never-be-probed";;
+"help keys") printf 'Usage: instabox keys <command> [flags]\\n\\nAPI keys.\\n\\nCommands:\\n  ls   list keys\\n';;
+"help keys ls") printf 'Usage: instabox keys ls [flags]\\n\\nList keys.\\n';;
 "help port"|"help ports") printf 'Usage: instabox port <command> [flags]\\n\\nPorts.\\n\\nCommands:\\n  publish <sandbox> <port>   publish it\\n';;
 "help port publish"|"help ports publish") cat '${join(home, "help")}';;
 "help exec") printf 'Usage: instabox exec <id-or-name> [flags] -- <cmd...>\\n\\nRun it.\\n';;
@@ -151,6 +153,8 @@ esac
 			["stop", hostname().replace(/^instabox-/, "")],
 			["evil"],
 			["exec", "--server", "x"],
+			["keys", "ls"],
+			["key", "create", "--name", "ci"],
 		])
 			await assert.rejects(cli.run(argv, undefined), argv.join(" "));
 	});

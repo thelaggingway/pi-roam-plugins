@@ -7,7 +7,7 @@ import { Empty, Tabs, ui } from "../shared/ui.tsx";
 import { useAnswer } from "../shared/use-answer.ts";
 import { Commands } from "./commands.tsx";
 import { Instabox } from "./contract.ts";
-import { CiTab, IdentitiesTab, KeysTab, TeamTab, WebhooksTab } from "./keys.tsx";
+import { AccessTab, CiTab, IdentitiesTab, TeamTab, WebhooksTab } from "./keys.tsx";
 import { MachinePage } from "./machine.tsx";
 import { MachinesTab } from "./machines.tsx";
 import { PARTS, type Spot, spotOf, TABS } from "./route.ts";
@@ -116,8 +116,8 @@ function Signed({
 						<PartPicker part={spot.part} route={route} />
 						{spot.part === "team" ? (
 							<TeamTab account={account} org={org.id} />
-						) : spot.part === "keys" ? (
-							<KeysTab account={account} org={org.id} />
+						) : spot.part === "access" ? (
+							<AccessTab account={account} org={org.id} />
 						) : spot.part === "webhooks" ? (
 							<WebhooksTab account={account} org={org.id} />
 						) : (

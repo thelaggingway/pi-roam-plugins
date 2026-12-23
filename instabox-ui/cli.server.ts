@@ -9,6 +9,7 @@ import {
 	changesServer,
 	commandIn,
 	endsOwn,
+	isBlockedCommand,
 	lineOf,
 	needsTerminal,
 	redactArgv,
@@ -65,6 +66,7 @@ export class Cli {
 
 	/** Runs the line `argv` with `input` on its stdin; its output is in the runs. Answers the run's id. */
 	async run(argv: readonly string[], input: string | undefined): Promise<string> {
+		if (isBlockedCommand(argv)) throw no("apiKeysDisabled");
 		const { commands } = await this.catalogue();
 		const command = commands
 			.filter(({ path }) => path.every((word, at) => argv[at] === word))
@@ -130,7 +132,7 @@ export class Cli {
 		// because signed-in completions return live sandbox names (e.g. `ssh <machine>`). Always use read-only `help`.
 		const top = (await this.#said(["__complete", "--cur=", "--"]))
 			.split(/\s+/)
-			.filter((word) => /^[a-z][a-z0-9-]*$/.test(word));
+			.filter((word) => /^[a-z][a-z0-9-]*$/.test(word) && !isBlockedCommand([word]));
 		const topHelps = await each(top, async (word) => [word, await this.#said(["help", word])] as const);
 		const leaf: CliCommand[] = [];
 		const subPaths: [string, string][] = [];
@@ -175,6 +177,6 @@ async function each<T, R>(items: readonly T[], work: (item: T) => Promise<R>): P
 	return answers;
 }
 
-function no(why: "noCommand" | "otherServer" | "self" | "noCli") {
+function no(why: "noCommand" | "otherServer" | "self" | "noCli" | "apiKeysDisabled") {
 	return invalid("args", `instabox: ${why}`, { message: messages.message(why) });
 }

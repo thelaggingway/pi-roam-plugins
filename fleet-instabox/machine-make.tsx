@@ -12,16 +12,26 @@ import {
 	useMessages,
 } from "@earendil-works/pi-roam/v1/web";
 import { useState } from "react";
-import { INSTABOX_SIZE_PRESETS, type InstaboxMachineInput } from "./contract.ts";
+import { INSTABOX_SIZE_PRESETS, INSTABOX_TEMPLATE_PRESETS, type InstaboxMachineInput } from "./contract.ts";
 import { messages } from "./messages.ts";
-import { DEFAULT_AUTO_SUSPEND_SECONDS, DEFAULT_WORKSPACE_DIR } from "./own.ts";
+import { DEFAULT_AUTO_SUSPEND_SECONDS, DEFAULT_TEMPLATE, DEFAULT_WORKSPACE_DIR } from "./own.ts";
 
 const MODE_OPTIONS = [
 	{ value: "provision", label: "Provision new sandbox" },
 	{ value: "attach", label: "Attach existing sandbox" },
 ] as const;
 
+const TEMPLATE_OPTIONS = INSTABOX_TEMPLATE_PRESETS.map(({ value, label }) => ({ value, label }));
 const SIZE_OPTIONS = INSTABOX_SIZE_PRESETS.map(({ value, label }) => ({ value, label }));
+
+function parseLabelTokens(raw: string): string[] | undefined {
+	const tokens = raw
+		.split(/[\s,]+/)
+		.map((s) => s.trim())
+		.filter((s) => s !== "");
+	if (tokens.some((token) => !/^[^=]+=.*$/.test(token))) return undefined;
+	return tokens;
+}
 
 /** Make form for creating or attaching an InstaBox execution machine. */
 export function InstaboxMachineMake({ onState, blocked }: MakeProps<InstaboxMachineInput>) {
@@ -29,9 +39,11 @@ export function InstaboxMachineMake({ onState, blocked }: MakeProps<InstaboxMach
 	const [mode, setMode] = useState<"attach" | "provision">("provision");
 	const [machineId, setMachineId] = useState("");
 	const [machineName, setMachineName] = useState("");
-	const [template, setTemplate] = useState("agent-browser");
+	const [templatePreset, setTemplatePreset] = useState<string>(DEFAULT_TEMPLATE);
+	const [customTemplate, setCustomTemplate] = useState("");
 	const [snapshotId, setSnapshotId] = useState("");
 	const [size, setSize] = useState("");
+	const [labelsText, setLabelsText] = useState("");
 	const [autoSuspend, setAutoSuspend] = useState(String(DEFAULT_AUTO_SUSPEND_SECONDS));
 	const [workspaceDir, setWorkspaceDir] = useState(DEFAULT_WORKSPACE_DIR);
 
@@ -39,9 +51,10 @@ export function InstaboxMachineMake({ onState, blocked }: MakeProps<InstaboxMach
 	const validSuspend = !Number.isNaN(parsedSuspend) && parsedSuspend >= 0 && parsedSuspend <= 86_400;
 	const trimmedId = machineId.trim();
 	const trimmedName = machineName.trim();
-	const trimmedTemplate = template.trim();
+	const trimmedTemplate = templatePreset === "custom" ? customTemplate.trim() : templatePreset;
 	const trimmedSnapshot = snapshotId.trim();
 	const trimmedWorkspace = workspaceDir.trim() || DEFAULT_WORKSPACE_DIR;
+	const parsedLabels = mode === "provision" ? parseLabelTokens(labelsText) : [];
 	const pickedSize = INSTABOX_SIZE_PRESETS.find((preset) => preset.value === size);
 	const proposedName = trimmedName || (mode === "attach" ? trimmedId : trimmedTemplate || "instabox");
 
@@ -52,6 +65,16 @@ export function InstaboxMachineMake({ onState, blocked }: MakeProps<InstaboxMach
 		if (mode === "attach" && trimmedId === "") {
 			return { kind: "missing", line: t("invalidMachineId"), name: proposedName };
 		}
+		if (mode === "provision" && trimmedSnapshot === "" && trimmedTemplate === "") {
+			return { kind: "missing", line: "Choose a template or enter a snapshot ID.", name: proposedName };
+		}
+		if (mode === "provision" && parsedLabels === undefined) {
+			return {
+				kind: "missing",
+				line: "Labels must be key=value pairs (space or comma separated).",
+				name: proposedName,
+			};
+		}
 		const input: InstaboxMachineInput = {
 			mode,
 			...(mode === "attach" ? { machineId: trimmedId } : {}),
@@ -60,6 +83,7 @@ export function InstaboxMachineMake({ onState, blocked }: MakeProps<InstaboxMach
 			...(trimmedSnapshot === "" && trimmedTemplate !== "" ? { template: trimmedTemplate } : {}),
 			...(mode === "provision" && pickedSize?.vcpus !== undefined ? { vcpus: pickedSize.vcpus } : {}),
 			...(mode === "provision" && pickedSize?.memMiB !== undefined ? { memMiB: pickedSize.memMiB } : {}),
+			...(mode === "provision" && parsedLabels && parsedLabels.length > 0 ? { labels: parsedLabels } : {}),
 			autoSuspendSeconds: parsedSuspend,
 			workspaceDir: trimmedWorkspace,
 		};
@@ -71,6 +95,7 @@ export function InstaboxMachineMake({ onState, blocked }: MakeProps<InstaboxMach
 		trimmedTemplate,
 		trimmedSnapshot,
 		pickedSize,
+		parsedLabels,
 		parsedSuspend,
 		validSuspend,
 		trimmedWorkspace,
@@ -93,7 +118,7 @@ export function InstaboxMachineMake({ onState, blocked }: MakeProps<InstaboxMach
 						data={{ "data-instabox-field": "machineId" }}
 						label={t("machineIdLabel")}
 						onChange={blocked ? () => {} : setMachineId}
-						placeholder="sbx_..."
+						placeholder="m_..."
 						value={machineId}
 					/>
 				) : (
@@ -105,18 +130,27 @@ export function InstaboxMachineMake({ onState, blocked }: MakeProps<InstaboxMach
 							placeholder="dev-box-1"
 							value={machineName}
 						/>
-						<InputRow
-							data={{ "data-instabox-field": "template" }}
+						<PickRow
+							data={{ "data-instabox-field": "templatePreset" }}
 							label={t("templateLabel")}
-							onChange={blocked ? () => {} : setTemplate}
-							placeholder="agent-browser"
-							value={template}
+							onPick={blocked ? undefined : setTemplatePreset}
+							options={TEMPLATE_OPTIONS}
+							value={templatePreset}
 						/>
+						{templatePreset === "custom" ? (
+							<InputRow
+								data={{ "data-instabox-field": "template" }}
+								label="Custom template ID"
+								onChange={blocked ? () => {} : setCustomTemplate}
+								placeholder={DEFAULT_TEMPLATE}
+								value={customTemplate}
+							/>
+						) : null}
 						<InputRow
 							data={{ "data-instabox-field": "snapshotId" }}
 							label={t("snapshotLabel")}
 							onChange={blocked ? () => {} : setSnapshotId}
-							placeholder="snap_... (optional)"
+							placeholder="snap_... (optional; overrides template)"
 							value={snapshotId}
 						/>
 						<PickRow
@@ -125,6 +159,13 @@ export function InstaboxMachineMake({ onState, blocked }: MakeProps<InstaboxMach
 							onPick={blocked ? undefined : setSize}
 							options={SIZE_OPTIONS}
 							value={size}
+						/>
+						<InputRow
+							data={{ "data-instabox-field": "labels" }}
+							label="Labels"
+							onChange={blocked ? () => {} : setLabelsText}
+							placeholder="env=dev project=api (optional)"
+							value={labelsText}
 						/>
 					</>
 				)}

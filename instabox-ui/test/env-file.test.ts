@@ -27,11 +27,12 @@ it("finds the page and code once both were printed", () => {
 });
 
 it("keeps an address through the route", () => {
-	for (const pieces of [["machines"], ["machines", "m_1"], ["machines", "m_1", "run"], ["workspace", "keys"]]) {
+	for (const pieces of [["machines"], ["machines", "m_1"], ["machines", "m_1", "run"], ["workspace", "access"]]) {
 		const found = instaboxRoute.parse(pieces);
 		assert.ok(found !== undefined);
 		assert.deepEqual(instaboxRoute.format(found.value), pieces);
 	}
 	assert.equal(instaboxRoute.parse(["ports", "m_1"]), undefined);
+	assert.equal(instaboxRoute.parse(["workspace", "keys"]), undefined);
 	assert.equal(instaboxRoute.parse(["workspace", "x"]), undefined);
 });

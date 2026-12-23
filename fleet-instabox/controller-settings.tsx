@@ -20,7 +20,7 @@ import type { PreferenceSectionProps } from "@earendil-works/pi-roam/v1/web/pref
 import { useEffect, useRef, useState } from "react";
 import type { InstaboxControllerKind } from "./contract.ts";
 import { messages } from "./messages.ts";
-import { type AuthMode, type CliAuthStatus, InstaboxController } from "./own.ts";
+import { type AuthMode, type CliAuthStatus, DEFAULT_TEMPLATE, InstaboxController } from "./own.ts";
 
 const CONTROLLER_READ = ["config"] as const;
 
@@ -171,6 +171,7 @@ function ControllerEditor({ held, readOnly }: { readonly held: ReadyControllerHo
 					data={{ "data-instabox-cfg": "defaultTemplate" }}
 					label={t("templateLabel")}
 					onChange={locked ? () => {} : setDefaultTemplate}
+					placeholder={DEFAULT_TEMPLATE}
 					value={defaultTemplate}
 				/>
 				<InputRow

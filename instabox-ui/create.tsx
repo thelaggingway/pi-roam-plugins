@@ -49,7 +49,12 @@ export function NewMachine({
 	const [allow, setAllow] = useState("");
 	const [network, setNetwork] = useState("open");
 	const [chosen, setChosen] = useState<readonly string[]>([]);
-	const template = picked ?? text((offered.find((one) => one.default === true) ?? offered[0])?.id);
+	const template =
+		picked ??
+		text(
+			(offered.find((one) => one.id === "universal") ?? offered.find((one) => one.default === true) ?? offered[0])
+				?.id,
+		);
 	const metadata = labelsIn(labels);
 	const proxied = list(secrets.value?.items).filter((one) => one.delivery === "proxy");
 	const submit = async () => {

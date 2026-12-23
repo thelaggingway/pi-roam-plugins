@@ -1,7 +1,7 @@
-// The demo account's workspace: Secrets, keys, people, webhooks, identities, CI, templates. Its values are dropped as
+// The demo account's workspace: Secrets, people, webhooks, identities, CI, templates. Its values are dropped as
 // they come, as the API never answers one either.
 
-import { list, number, record, text } from "../shared/json.ts";
+import { list, record, text } from "../shared/json.ts";
 
 const DAY = 86_400_000;
 const at = (days: number) => new Date(Date.now() - days * DAY).toISOString();
@@ -40,30 +40,6 @@ export function demoOrg(org: string) {
 					header: "Authorization",
 					claimMetadata: ["app"],
 					updatedAt: at(12),
-				},
-			],
-		},
-		keys: {
-			member: "keys",
-			id: "id",
-			rows: [
-				{
-					id: "key_1",
-					name: "ci",
-					prefix: "ibk_demo1",
-					scopes: ["machines:read", "machines:write"],
-					createdAt: at(60),
-					lastUsedAt: at(0.02),
-					expiresAt: null,
-				},
-				{
-					id: "key_2",
-					name: "backup job",
-					prefix: "ibk_demo2",
-					scopes: ["images:read", "images:write"],
-					createdAt: at(80),
-					lastUsedAt: null,
-					expiresAt: at(-10),
 				},
 			],
 		},
@@ -165,12 +141,6 @@ export function demoOrg(org: string) {
 		if (method === "PATCH") return Response.json(put(row));
 		if (method === "PUT") return Response.json(put({ ...row, name: id }));
 		const made: Row = { ...body, id: `${area}_${Date.now().toString(36)}`, createdAt: at(0), updatedAt: at(0) };
-		if (area === "keys") {
-			const days = number(body.expiresInDays);
-			const apiKey = { ...made, prefix: "ibk_demo9", lastUsedAt: null, expiresAt: days > 0 ? at(-days) : null };
-			put(apiKey);
-			return Response.json({ apiKey, key: "ibk_demo_not_a_real_key" }, { status: 201 });
-		}
 		put(area === "invites" ? { ...made, expiresAt: at(-7) } : { enabled: true, ...made });
 		return Response.json(area === "webhooks" ? { ...made, secret: "whsec_demo_not_a_real_secret" } : made, {
 			status: 201,
@@ -219,7 +189,7 @@ const TEMPLATES = [
 	os,
 	latest: true,
 	creatable: true,
-	default: place === 1,
+	default: place === 0,
 	version: "2026-12-17",
 }));
 

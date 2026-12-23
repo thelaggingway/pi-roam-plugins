@@ -1206,14 +1206,18 @@ describe("fleet.instabox: OpenAPI compliance, stale cleanup fencing, CLI Bearer 
 		await createMachine(srv, pi, "swarm-big-box", {
 			mode: "provision",
 			machineName: "swarm-big-box",
-			template: "agent-browser",
 			vcpus: 8,
 			memMiB: 16384,
+			labels: ["env=dev", "team=core", "piRoamMachineId=spoofed"],
 		});
 
 		assert.equal(api.counters.provisionCount, 1);
 		assert.equal(api.counters.lastProvisionBody?.vcpus, 8);
 		assert.equal(api.counters.lastProvisionBody?.memMiB, 16384);
-		assert.equal(api.counters.lastProvisionBody?.templateId, "agent-browser");
+		assert.equal(api.counters.lastProvisionBody?.templateId, "universal");
+		const meta = api.counters.lastProvisionBody?.metadata as Record<string, string> | undefined;
+		assert.equal(meta?.env, "dev");
+		assert.equal(meta?.team, "core");
+		assert.notEqual(meta?.piRoamMachineId, "spoofed");
 	});
 });

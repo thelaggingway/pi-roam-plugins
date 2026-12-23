@@ -52,6 +52,7 @@ export function InstaboxMachineSettings({
 	const manage = held.can.manage;
 	const cloudState = useWatch(manage?.cloudState);
 	const machineId = useWatch(manage?.machineId);
+	const template = useWatch(manage?.template);
 	const boundSessionId = useWatch(manage?.boundSessionId);
 	const activeLeaseCount = useWatch(manage?.activeLeaseCount);
 	const cleanupStatus = useWatch(manage?.cleanupStatus);
@@ -121,6 +122,7 @@ export function InstaboxMachineSettings({
 					}
 				/>
 				<ValueRow label={t("machineIdLabel")} value={machineId || t("none")} />
+				<ValueRow label={t("templateLabel")} value={template || t("none")} />
 				<ValueRow label={t("workspaceDirLabel")} value={workspaceDir || t("none")} />
 				<ValueRow label={t("boundSessionLabel")} value={boundSessionId || t("none")} />
 				<ValueRow label={t("activeLeasesLabel")} value={String(activeLeaseCount ?? 0)} />

@@ -64,6 +64,10 @@ export function asksFirst(help: string): boolean {
 	return /^ {2}--yes\b/m.test(help);
 }
 
+/** Commands intentionally excluded from Pi Roam (API key lifecycle belongs on the official instabox dashboard). */
+const BLOCKED_COMMANDS = new Set(["keys", "key"]);
+export const isBlockedCommand = (path: readonly string[]): boolean => BLOCKED_COMMANDS.has(path[0] ?? "");
+
 /** Commands that need a terminal of their own: the page gives the line to copy. */
 const TERMINAL = new Set(["ssh", "mosh", "login", "computer-use mcp", "mcp start"]);
 export const needsTerminal = (path: readonly string[]): boolean => TERMINAL.has(path.join(" "));
@@ -140,7 +144,7 @@ export const GROUPS: readonly (readonly [string, string])[] = [
 		"exec jobs agent files cp ps history output logs metrics disk ssh mosh ssh-config ssh-cert ssh-token port-forward port computer-use orca",
 	],
 	["Snapshots and files", "snapshot export volume"],
-	["Secrets and access", "secrets identities vault keys claim webhooks"],
+	["Secrets and access", "secrets identities vault claim webhooks"],
 	["Workspace and billing", "workspace usage ci feedback"],
 	["The CLI", "whoami login logout version update mcp completion help"],
 ];

@@ -1,4 +1,5 @@
-// What may reach the workspace from outside: API keys, webhooks, identities, apps and sign-in sessions.
+// What may reach the workspace from outside: webhooks, identities, apps and sign-in sessions.
+// API keys are intentionally managed on the official instabox dashboard, not inside Pi Roam.
 
 import { Button, Input } from "@earendil-works/elanor-react";
 import { useState } from "react";
@@ -10,117 +11,31 @@ import { Check, Errors, Field, Once, Sure, Table, useChange, useRead } from "./p
 
 type Props = { readonly account: Account; readonly org: string };
 
-const SCOPES = [
-	["machines:read", "Read machines"],
-	["machines:write", "Change machines, run commands"],
-	["machines:delete", "Delete machines"],
-	["images:read", "Read snapshots"],
-	["images:write", "Save snapshots"],
-	["images:delete", "Delete snapshots"],
-] as const;
-
 const muted = (at: unknown, none = "–") => <span className={ui.muted}>{typeof at === "string" ? ago(at) : none}</span>;
 const names = (value: unknown) => (Array.isArray(value) ? value.join(", ") : "");
 
-export function KeysTab({ account, org }: Props) {
-	const keys = useRead(account, "keys", { org });
+export function AccessTab({ account, org }: Props) {
 	const sessions = useRead(account, "sessions", {});
 	const grants = useRead(account, "grants", { org });
 	const change = useChange(account);
-	const [name, setName] = useState("");
-	const [days, setDays] = useState("90");
-	const [scopes, setScopes] = useState<readonly string[]>(["machines:read"]);
-	const [made, setMade] = useState<string>();
-	const create = async () => {
-		const answer = await change.run(
-			"key.create",
-			{ org },
-			{ name: name.trim(), scopes, expiresInDays: Number(days) },
-		);
-		if (answer === undefined) return;
-		setMade(text(answer.key));
-		setName("");
-		keys.again();
-	};
-	const drop = async (what: "key" | "session" | "grant", id: string) => {
-		if (what === "key" && (await change.run("key.delete", { org, key: id }, undefined, id))) keys.again();
+	const drop = async (what: "session" | "grant", id: string) => {
 		if (what === "session" && (await change.run("session.revoke", { session: id }, undefined, id))) sessions.again();
 		if (what === "grant" && (await change.run("grant.revoke", { org, grant: id }, undefined, id))) grants.again();
 	};
+	const appGrants = list(grants.value?.grants);
+	const devices = list(sessions.value?.sessions);
 	return (
 		<>
-			<Errors of={[keys, change]} />
-			{made === undefined ? null : <Once label="The new API key" onClose={() => setMade(undefined)} value={made} />}
-			<Table
-				columns={["Key", "Starts with", "May", "Last used", "Ends", "Actions"]}
-				name="keys"
-				none="No API keys."
-				rows={
-					keys.value === undefined
-						? undefined
-						: list(keys.value.keys).map((one) => {
-								const id = text(one.id);
-								return [
-									id,
-									text(one.name),
-									<code key="prefix">{text(one.prefix)}…</code>,
-									names(one.scopes) || "Everything in the workspace",
-									muted(one.lastUsedAt, "Never"),
-									typeof one.expiresAt === "string"
-										? new Date(one.expiresAt).toLocaleDateString("en-US")
-										: "Never",
-									<Sure
-										ask={`Revoke ${text(one.name)}?`}
-										key="rm"
-										label="Revoke"
-										onYes={() => drop("key", id)}
-									/>,
-								];
-							})
-				}
-			/>
-			<Card name="new-key" title="New API key">
-				<form
-					className={ui.form}
-					onSubmit={(event) => {
-						event.preventDefault();
-						void create();
-					}}
-				>
-					<Field label="Name">
-						<Input
-							aria-label="Key name"
-							onChange={(event) => setName(event.currentTarget.value)}
-							placeholder="ci"
-							value={name}
-						/>
-					</Field>
-					<Field label="Ends after">
-						<select className={ui.select} onChange={(event) => setDays(event.currentTarget.value)} value={days}>
-							<option value="30">30 days</option>
-							<option value="90">90 days</option>
-							<option value="365">1 year</option>
-							<option value="0">Never</option>
-						</select>
-					</Field>
-					<div className={ui.checks}>
-						{SCOPES.map(([scope, label]) => (
-							<Check
-								checked={scopes.includes(scope)}
-								key={scope}
-								label={label}
-								onChange={(on) => setScopes(on ? [...scopes, scope] : scopes.filter((one) => one !== scope))}
-							/>
-						))}
-					</div>
-					<Button disabled={name.trim() === "" || scopes.length === 0} pending={change.pending} type="submit">
-						Create key
-					</Button>
-				</form>
+			<Errors of={[grants, sessions, change]} />
+			<Card title="API keys">
+				<p className={ui.muted} style={{ margin: 0 }}>
+					API keys are intentionally excluded from Pi Roam. Create, inspect, or revoke API keys directly on the
+					official Instabox dashboard.
+				</p>
 			</Card>
-			{list(grants.value?.grants).length === 0 ? null : (
+			{appGrants.length === 0 ? null : (
 				<Card title="Apps with access">
-					{list(grants.value?.grants).map((one) => (
+					{appGrants.map((one) => (
 						<div className={ui.cardHead} key={text(one.id)}>
 							<span>
 								{text((one.app as { name?: unknown } | undefined)?.name)} · {names(one.scopes)}
@@ -130,9 +45,11 @@ export function KeysTab({ account, org }: Props) {
 					))}
 				</Card>
 			)}
-			{list(sessions.value?.sessions).length === 0 ? null : (
+			{devices.length === 0 ? (
+				<Empty>No active signed-in devices.</Empty>
+			) : (
 				<Card title="Signed-in devices">
-					{list(sessions.value?.sessions).map((one) => (
+					{devices.map((one) => (
 						<div className={ui.cardHead} key={text(one.id)}>
 							<span>
 								{one.kind === "cli" ? "CLI" : "Browser"}

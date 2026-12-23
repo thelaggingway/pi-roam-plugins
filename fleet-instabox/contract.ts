@@ -36,6 +36,17 @@ export const CleanupStatus = oneOf("idle", "unverified", "settled", "clean", "di
 /** Fail-closed cleanup status (see `CleanupStatus`). */
 export type CleanupStatus = Static<typeof CleanupStatus>;
 
+/** Standard InstaBox template presets for provisioning execution sandboxes. */
+export const INSTABOX_TEMPLATE_PRESETS = [
+	{ value: "universal", label: "universal — Dev tools, Docker, Node/Bun/Go/Rust/Python (recommended)" },
+	{ value: "agent-browser", label: "agent-browser — universal + Xfce desktop & Chromium" },
+	{ value: "t3", label: "t3 — universal + T3 Code server" },
+	{ value: "minimal", label: "minimal — git, curl, C toolchain, Python, Node" },
+	{ value: "base", label: "base — Small dev box" },
+	{ value: "mini", label: "mini — 1 vCPU · 2 GB Debian" },
+	{ value: "custom", label: "Custom template ID…" },
+] as const;
+
 /** Standard InstaBox CPU/RAM size presets matching `POST /v1/machines` (`vcpus`, `memMiB`). */
 export const INSTABOX_SIZE_PRESETS = [
 	{ value: "", label: "Default (4 vCPU · 8 GB)", vcpus: undefined, memMiB: undefined },
@@ -56,6 +67,7 @@ export const InstaboxMachineInput = obj({
 	memMiB: opt(int({ min: 512, max: 262_144 })),
 	autoSuspendSeconds: opt(int({ min: 0, max: 86_400 })),
 	workspaceDir: opt(str({ min: 1, max: 4096 })),
+	labels: opt(arr(str({ min: 1, max: 200 }), { max: 32 })),
 	boundSessionId: opt(str({ min: 1, max: 200 })),
 });
 

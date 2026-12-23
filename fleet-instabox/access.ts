@@ -597,6 +597,15 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>): void {
 					// Provision mode: idempotent POST /v1/machines using real OpenAPI fields (`templateId`, `vcpus`, `memMiB`, `autoSuspendAfterSeconds`).
 					const templateId = input.template ?? (input.snapshotId ? "" : cfg.defaultTemplate);
 					const snapshotId = input.snapshotId ?? (input.template ? "" : cfg.defaultSnapshotId);
+					const userMetadata: Record<string, string> = {};
+					for (const entry of input.labels ?? []) {
+						const eq = entry.indexOf("=");
+						if (eq <= 0) continue;
+						const k = entry.slice(0, eq).trim();
+						const v = entry.slice(eq + 1).trim();
+						if (!k || k === "piRoamMachineId" || k === "boundSessionId") continue;
+						userMetadata[k] = v;
+					}
 					const key = idempotencyKey ?? `provision-${machine}`;
 					const remote = await withClient(ctx, (client) =>
 						client.createMachine(
@@ -608,6 +617,7 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>): void {
 								...(input.memMiB !== undefined ? { memMiB: input.memMiB } : {}),
 								autoSuspendAfterSeconds: autoSuspend,
 								metadata: {
+									...userMetadata,
 									piRoamMachineId: machine,
 									...(boundSessionId ? { boundSessionId } : {}),
 								},

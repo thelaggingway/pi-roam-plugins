@@ -25,7 +25,7 @@ export const VIEWS = [
 ] as const;
 export const PARTS = [
 	["team", "Team"],
-	["keys", "Keys"],
+	["access", "Access"],
 	["webhooks", "Webhooks"],
 	["identities", "Identities"],
 	["account", "Sign-in"],

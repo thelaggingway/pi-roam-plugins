@@ -26,6 +26,9 @@ export const DEFAULT_AUTO_SUSPEND_SECONDS = 600;
 /** Default workspace directory inside an InstaBox VM. */
 export const DEFAULT_WORKSPACE_DIR = "/data/workspace";
 
+/** Default InstaBox sandbox template (lean headless dev box; desktop `agent-browser` is opt-in). */
+export const DEFAULT_TEMPLATE = "universal";
+
 /** Default allowlist of VM-bound agent tools permitted to wake a paused InstaBox VM on demand. */
 export const DEFAULT_VM_BOUND_TOOLS: readonly string[] = [
 	"bash",
