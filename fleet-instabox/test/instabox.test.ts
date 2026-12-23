@@ -1193,4 +1193,27 @@ describe("fleet.instabox: OpenAPI compliance, stale cleanup fencing, CLI Bearer 
 		assert.ok(!prob.details.includes("ibk_live_secret_42"));
 		assert.ok(!prob.details.includes("eyJhbGciOi"));
 	});
+
+	it("forwards OpenAPI vcpus and memMiB size fields when provisioning a big shared VM", async (t) => {
+		const api = await startMockInstaboxApi({ initialProvisionState: "running" });
+		t.after(() => api.close());
+
+		const srv = await testServer({ plugins: [PLUGIN_ROOT] }, context);
+		t.after(() => srv.close(context));
+
+		await configureController(srv, { apiBaseUrl: api.baseUrl });
+		const pi = await piWorkspace(srv);
+		await createMachine(srv, pi, "swarm-big-box", {
+			mode: "provision",
+			machineName: "swarm-big-box",
+			template: "agent-browser",
+			vcpus: 8,
+			memMiB: 16384,
+		});
+
+		assert.equal(api.counters.provisionCount, 1);
+		assert.equal(api.counters.lastProvisionBody?.vcpus, 8);
+		assert.equal(api.counters.lastProvisionBody?.memMiB, 16384);
+		assert.equal(api.counters.lastProvisionBody?.templateId, "agent-browser");
+	});
 });

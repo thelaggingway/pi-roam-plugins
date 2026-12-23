@@ -12,7 +12,7 @@ import {
 	useMessages,
 } from "@earendil-works/pi-roam/v1/web";
 import { useState } from "react";
-import type { InstaboxMachineInput } from "./contract.ts";
+import { INSTABOX_SIZE_PRESETS, type InstaboxMachineInput } from "./contract.ts";
 import { messages } from "./messages.ts";
 import { DEFAULT_AUTO_SUSPEND_SECONDS, DEFAULT_WORKSPACE_DIR } from "./own.ts";
 
@@ -20,6 +20,8 @@ const MODE_OPTIONS = [
 	{ value: "provision", label: "Provision new sandbox" },
 	{ value: "attach", label: "Attach existing sandbox" },
 ] as const;
+
+const SIZE_OPTIONS = INSTABOX_SIZE_PRESETS.map(({ value, label }) => ({ value, label }));
 
 /** Make form for creating or attaching an InstaBox execution machine. */
 export function InstaboxMachineMake({ onState, blocked }: MakeProps<InstaboxMachineInput>) {
@@ -29,6 +31,7 @@ export function InstaboxMachineMake({ onState, blocked }: MakeProps<InstaboxMach
 	const [machineName, setMachineName] = useState("");
 	const [template, setTemplate] = useState("agent-browser");
 	const [snapshotId, setSnapshotId] = useState("");
+	const [size, setSize] = useState("");
 	const [autoSuspend, setAutoSuspend] = useState(String(DEFAULT_AUTO_SUSPEND_SECONDS));
 	const [workspaceDir, setWorkspaceDir] = useState(DEFAULT_WORKSPACE_DIR);
 
@@ -39,6 +42,7 @@ export function InstaboxMachineMake({ onState, blocked }: MakeProps<InstaboxMach
 	const trimmedTemplate = template.trim();
 	const trimmedSnapshot = snapshotId.trim();
 	const trimmedWorkspace = workspaceDir.trim() || DEFAULT_WORKSPACE_DIR;
+	const pickedSize = INSTABOX_SIZE_PRESETS.find((preset) => preset.value === size);
 	const proposedName = trimmedName || (mode === "attach" ? trimmedId : trimmedTemplate || "instabox");
 
 	useMakeState(onState, (): MakeState<InstaboxMachineInput> => {
@@ -54,6 +58,8 @@ export function InstaboxMachineMake({ onState, blocked }: MakeProps<InstaboxMach
 			...(trimmedName !== "" ? { machineName: trimmedName } : {}),
 			...(trimmedSnapshot !== "" ? { snapshotId: trimmedSnapshot } : {}),
 			...(trimmedSnapshot === "" && trimmedTemplate !== "" ? { template: trimmedTemplate } : {}),
+			...(mode === "provision" && pickedSize?.vcpus !== undefined ? { vcpus: pickedSize.vcpus } : {}),
+			...(mode === "provision" && pickedSize?.memMiB !== undefined ? { memMiB: pickedSize.memMiB } : {}),
 			autoSuspendSeconds: parsedSuspend,
 			workspaceDir: trimmedWorkspace,
 		};
@@ -64,6 +70,7 @@ export function InstaboxMachineMake({ onState, blocked }: MakeProps<InstaboxMach
 		trimmedName,
 		trimmedTemplate,
 		trimmedSnapshot,
+		pickedSize,
 		parsedSuspend,
 		validSuspend,
 		trimmedWorkspace,
@@ -111,6 +118,13 @@ export function InstaboxMachineMake({ onState, blocked }: MakeProps<InstaboxMach
 							onChange={blocked ? () => {} : setSnapshotId}
 							placeholder="snap_... (optional)"
 							value={snapshotId}
+						/>
+						<PickRow
+							data={{ "data-instabox-field": "size" }}
+							label="Size"
+							onPick={blocked ? undefined : setSize}
+							options={SIZE_OPTIONS}
+							value={size}
 						/>
 					</>
 				)}

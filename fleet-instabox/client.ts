@@ -235,12 +235,14 @@ export class InstaboxClient {
 		this.#operationTimeoutMs = options.operationTimeoutMs ?? 30_000;
 	}
 
-	/** Provision a new InstaBox sandbox with OpenAPI fields (`templateId`, `autoSuspendAfterSeconds`) and `Idempotency-Key`. */
+	/** Provision a new InstaBox sandbox with OpenAPI fields (`templateId`, `vcpus`, `memMiB`, `autoSuspendAfterSeconds`) and `Idempotency-Key`. */
 	async createMachine(
 		input: {
 			readonly name?: string;
 			readonly templateId?: string;
 			readonly snapshotId?: string;
+			readonly vcpus?: number;
+			readonly memMiB?: number;
 			readonly autoSuspendAfterSeconds?: number;
 			readonly metadata?: Record<string, string>;
 		},
@@ -252,6 +254,8 @@ export class InstaboxClient {
 				...(input.name ? { name: input.name } : {}),
 				...(input.templateId ? { templateId: input.templateId } : {}),
 				...(input.snapshotId ? { snapshotId: input.snapshotId } : {}),
+				...(input.vcpus !== undefined ? { vcpus: input.vcpus } : {}),
+				...(input.memMiB !== undefined ? { memMiB: input.memMiB } : {}),
 				...(input.autoSuspendAfterSeconds !== undefined
 					? { autoSuspendAfterSeconds: input.autoSuspendAfterSeconds }
 					: {}),

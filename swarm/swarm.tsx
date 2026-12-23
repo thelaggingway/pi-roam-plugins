@@ -1,8 +1,17 @@
 // Swarm: Spaces-inspired multi-worker orchestration. One Lead coordinates parallel workers with granular
-// per-worker models, reasoning levels, machines/VMs, tool scopes, fresh/fork context, and optional ACP lanes.
+// per-worker models, reasoning levels, machines/VMs, tool scopes, fresh/fork context, optional Shared Box +
+// parallel git worktrees (including 1-click big InstaBox VM provisioning), and ACP Brains-on-Host / Hands-in-VM lanes.
 
 import { Button, Input } from "@earendil-works/elanor-react";
-import { PI_WORKSPACE, type SessionId, sessionOf, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import {
+	type FolderPath,
+	PI_WORKSPACE,
+	type SessionId,
+	sessionOf,
+	type ThingId,
+	type WorkspaceId,
+} from "@earendil-works/pi-roam/v1";
+import type { MachineId } from "@earendil-works/pi-roam/v1/environments";
 import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import type { LocationChoice } from "@earendil-works/pi-roam/v1/sessions";
 import { AgentConversation, ROOT_MAIN, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
@@ -13,24 +22,51 @@ import {
 	ErrorLine,
 	useAction,
 	useHeld,
+	useThing,
 	useThings,
 	useWorkspace,
 } from "@earendil-works/pi-roam/v1/web";
 import { usePreference } from "@earendil-works/pi-roam/v1/web/preferences";
 import { ModelPicker, useSessionModels } from "@earendil-works/pi-roam/v1/web/providers";
 import { LocationPicker, useSessionAgent } from "@earendil-works/pi-roam/v1/web/sessions";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { AcpProviderKind } from "../acp/contract.ts";
 import type { AscendViewProps } from "../ascend/contract.web.ts";
+import {
+	type CloudState,
+	INSTABOX_SIZE_PRESETS,
+	InstaboxControllerKind,
+	type InstaboxMachineId,
+	InstaboxMachineKind,
+} from "../fleet-instabox/contract.ts";
 import pieces from "../shared/sessions/pieces.module.css";
 import { SessionRow } from "../shared/sessions/row.tsx";
 import { usePi, useSessions } from "../shared/sessions/sessions.ts";
 import { MainTalk, Talk } from "../shared/sessions/talk.tsx";
-import { type ContextMode, swarmMessage, type ToolScope, type WorkerSeat } from "./brief.ts";
+import {
+	type AcpHandsTarget,
+	type ContextMode,
+	type SharedBoxPlan,
+	swarmMessage,
+	swarmVmName,
+	type ToolScope,
+	type WorkerSeat,
+} from "./brief.ts";
 import styles from "./swarm.module.css";
 import { SWARMS_MAX, type SwarmRun, SwarmsPreference } from "./swarm.ts";
 
 type Rows = Parameters<typeof ModelPicker>[0]["models"];
+
+type FleetVmInfo = {
+	readonly thing: ThingId;
+	readonly name: string;
+	readonly cloudMachineId: string;
+	readonly machineName: string;
+	readonly cloudState: CloudState | undefined;
+	readonly workspaceDir: string;
+};
+
+const VM_READ = ["machineId", "machineName", "cloudState", "workspaceDir"] as const;
 
 export function Swarm({ piece, onPiece }: AscendViewProps) {
 	const pi = usePi();
@@ -91,8 +127,48 @@ function firstWorkers(rows: Rows): WorkerSeat[] {
 const NO_READ = [] as const;
 const SEATS_MAX = 8;
 const TITLE_MAX = 80;
+const DEFAULT_BIG_VM_SIZE = "8/16384";
 
 type Sending = { readonly swarm: SwarmRun; readonly text: string };
+type SharedBoxSource = "existing" | "provision";
+
+function WatchFleetVm({
+	workspace,
+	thing,
+	name,
+	onReport,
+}: {
+	readonly workspace: WorkspaceId;
+	readonly thing: ThingId;
+	readonly name: string;
+	readonly onReport: (info: FleetVmInfo) => void;
+}) {
+	const hold = useThing(InstaboxMachineKind, workspace, thing as InstaboxMachineId, VM_READ);
+	const data =
+		hold.kind === "ready" ? (hold.held.data as Partial<Record<(typeof VM_READ)[number], unknown>>) : undefined;
+	const cloudMachineId = typeof data?.machineId === "string" ? data.machineId : "";
+	const machineName = typeof data?.machineName === "string" && data.machineName ? data.machineName : name;
+	const cloudState = typeof data?.cloudState === "string" ? (data.cloudState as CloudState) : undefined;
+	const workspaceDir = typeof data?.workspaceDir === "string" ? data.workspaceDir : "";
+	useEffect(() => {
+		onReport({ thing, name, cloudMachineId, machineName, cloudState, workspaceDir });
+	}, [thing, name, cloudMachineId, machineName, cloudState, workspaceDir, onReport]);
+	return null;
+}
+
+function acpHandsSelectValue(hands: AcpHandsTarget | undefined): string {
+	if (hands === undefined || hands.mode === "local") return "local";
+	if (hands.mode === "shared-swarm-vm") return "shared-swarm-vm";
+	if (hands.mode === "provision-on-demand") return "provision-on-demand";
+	return `vm:${hands.machineThingId}`;
+}
+
+function acpHandsBadge(hands: AcpHandsTarget | undefined): string | undefined {
+	if (hands === undefined || hands.mode === "local") return undefined;
+	if (hands.mode === "shared-swarm-vm") return "Hands: Shared VM";
+	if (hands.mode === "provision-on-demand") return "Hands: New InstaBox VM";
+	return `Hands: ${hands.machineName}`;
+}
 
 function NewSwarm({ pi, onOpen }: { readonly pi: WorkspaceId; readonly onOpen: (session: string) => void }) {
 	const place = useWorkspace(pi, NO_READ);
@@ -101,17 +177,74 @@ function NewSwarm({ pi, onOpen }: { readonly pi: WorkspaceId; readonly onOpen: (
 	const models = offered.kind === "ready" ? offered.rows : undefined;
 	const acpProviders = useThings(pi, { kind: AcpProviderKind });
 	const acpRows = acpProviders.kind === "ready" ? acpProviders.rows : [];
+	const fleetMachines = useThings(pi, { kind: InstaboxMachineKind });
+	const fleetControllers = useThings(pi, { kind: InstaboxControllerKind });
+	const fleetReady = fleetControllers.kind === "ready" && fleetControllers.rows.length > 0;
+	const fleetRows = fleetMachines.kind === "ready" ? fleetMachines.rows : [];
+	const [vmDetails, setVmDetails] = useState<ReadonlyMap<string, FleetVmInfo>>(() => new Map());
+
+	const reportVm = useCallback((info: FleetVmInfo) => {
+		setVmDetails((cur) => {
+			const prev = cur.get(info.thing);
+			if (
+				prev?.machineName === info.machineName &&
+				prev?.cloudMachineId === info.cloudMachineId &&
+				prev?.cloudState === info.cloudState &&
+				prev?.workspaceDir === info.workspaceDir
+			) {
+				return cur;
+			}
+			const next = new Map(cur);
+			next.set(info.thing, info);
+			return next;
+		});
+	}, []);
+
+	const vms = useMemo<readonly FleetVmInfo[]>(
+		() =>
+			fleetRows.map(
+				(row) =>
+					vmDetails.get(row.thing) ?? {
+						thing: row.thing,
+						name: row.name,
+						cloudMachineId: "",
+						machineName: row.name,
+						cloudState: undefined,
+						workspaceDir: "",
+					},
+			),
+		[fleetRows, vmDetails],
+	);
+
 	const [words, setWords] = useState("");
 	const [ownSeats, setSeats] = useState<readonly WorkerSeat[]>();
 	const [ownLead, setLead] = useState<ModelChoice>();
 	const [location, setLocation] = useState<LocationChoice | null>(null);
 	const [atOnce, setAtOnce] = useState(3);
 	const [planFirst, setPlanFirst] = useState(true);
+	const [sharedWorktrees, setSharedWorktrees] = useState(false);
+	const [sharedSource, setSharedSource] = useState<SharedBoxSource>("existing");
+	const [vmSize, setVmSize] = useState<string>(DEFAULT_BIG_VM_SIZE);
+	const [vmSnapshotOrTemplate, setVmSnapshotOrTemplate] = useState("");
+	const [vmFolder, setVmFolder] = useState("");
 	const [expanded, setExpanded] = useState<ReadonlySet<number>>(() => new Set());
 	const [sending, setSending] = useState<Sending>();
 	const action = useAction();
 	const seats = ownSeats ?? firstWorkers(models);
 	const lead = ownLead ?? seats[0]?.model;
+	const chosenSize = INSTABOX_SIZE_PRESETS.find((preset) => preset.value === vmSize) ?? INSTABOX_SIZE_PRESETS[0];
+
+	const selectedLocationMachineId =
+		location?.kind === "folder"
+			? location.location.machine
+			: location?.kind === "scratch"
+				? location.machine
+				: undefined;
+	const selectedLocationVm =
+		selectedLocationMachineId !== undefined ? vms.find((vm) => vm.thing === selectedLocationMachineId) : undefined;
+	const sharedTargetsInstabox =
+		sharedWorktrees && ((sharedSource === "provision" && fleetReady) || selectedLocationVm !== undefined);
+
 	const change = (at: number, next: Partial<WorkerSeat>) =>
 		setSeats(seats.map((seat, each) => (each === at ? { ...seat, ...next } : seat)));
 	const toggleExpand = (at: number) =>
@@ -120,27 +253,82 @@ function NewSwarm({ pi, onOpen }: { readonly pi: WorkspaceId; readonly onOpen: (
 			if (!next.delete(at)) next.add(at);
 			return next;
 		});
+
 	const start = async () => {
 		if (make === undefined || lead === undefined) return;
 		const said = words.trim();
 		const title = said.split("\n")[0]!.slice(0, TITLE_MAX);
-		const result = await action.run((ctx) =>
-			make.makeWorkspace(
+		const result = await action.run(async (ctx) => {
+			let sessionLocation: LocationChoice | null = location;
+			let sharedBox: SharedBoxPlan | undefined;
+
+			if (sharedWorktrees) {
+				if (sharedSource === "provision" && fleetReady) {
+					const vmName = swarmVmName(title);
+					const ref = vmSnapshotOrTemplate.trim();
+					const isSnapshot = /^snap[_-]/i.test(ref);
+					const trimmedFolder = vmFolder.trim();
+					const madeVm = await make.makeThing(
+						{
+							kind: InstaboxMachineKind.name,
+							name: vmName,
+							input: {
+								mode: "provision",
+								machineName: vmName,
+								...(ref !== "" ? (isSnapshot ? { snapshotId: ref } : { template: ref }) : {}),
+								...(chosenSize.vcpus !== undefined ? { vcpus: chosenSize.vcpus } : {}),
+								...(chosenSize.memMiB !== undefined ? { memMiB: chosenSize.memMiB } : {}),
+								...(trimmedFolder !== "" ? { workspaceDir: trimmedFolder } : {}),
+							},
+						},
+						ctx,
+					);
+					const newMachineId = madeVm.thing as MachineId;
+					sessionLocation =
+						trimmedFolder !== ""
+							? { kind: "folder", location: { machine: newMachineId, folder: trimmedFolder as FolderPath } }
+							: { kind: "scratch", machine: newMachineId };
+					sharedBox = {
+						enabled: true,
+						machineThingId: newMachineId,
+						machineName: vmName,
+						...(trimmedFolder !== "" ? { workspaceDir: trimmedFolder } : {}),
+						specLabel: chosenSize.label,
+						isInstabox: true,
+					};
+				} else {
+					sharedBox = {
+						enabled: true,
+						...(selectedLocationMachineId ? { machineThingId: selectedLocationMachineId } : {}),
+						...(selectedLocationVm ? { machineName: selectedLocationVm.machineName } : {}),
+						...(selectedLocationVm?.cloudMachineId ? { cloudMachineId: selectedLocationVm.cloudMachineId } : {}),
+						...(location?.kind === "folder"
+							? { workspaceDir: location.location.folder }
+							: selectedLocationVm?.workspaceDir
+								? { workspaceDir: selectedLocationVm.workspaceDir }
+								: {}),
+						isInstabox: selectedLocationVm !== undefined,
+					};
+				}
+			}
+
+			const madeSession = await make.makeWorkspace(
 				{
 					kind: SessionWorkspace.name,
 					name: title,
-					input: { model: lead, ...(location === null ? {} : { location }) },
+					input: { model: lead, ...(sessionLocation === null ? {} : { location: sessionLocation }) },
 				},
 				ctx,
-			),
-		);
+			);
+			return { session: sessionOf(madeSession.workspace), sharedBox };
+		});
 		if (result.kind !== "done") return;
-		const session = sessionOf(result.value.workspace);
 		setSending({
-			swarm: { session, title, at: Date.now() },
-			text: swarmMessage(said, seats, { atOnce, planFirst }),
+			swarm: { session: result.value.session, title, at: Date.now() },
+			text: swarmMessage(said, seats, { atOnce, planFirst, sharedBox: result.value.sharedBox }),
 		});
 	};
+
 	return (
 		<form
 			className={styles.form}
@@ -150,6 +338,9 @@ function NewSwarm({ pi, onOpen }: { readonly pi: WorkspaceId; readonly onOpen: (
 				void start();
 			}}
 		>
+			{fleetRows.map((row) => (
+				<WatchFleetVm key={row.thing} name={row.name} onReport={reportVm} thing={row.thing} workspace={pi} />
+			))}
 			<header>
 				<h2>Start a Swarm</h2>
 				<span className={styles.kind}>Lead + parallel workers</span>
@@ -169,11 +360,13 @@ function NewSwarm({ pi, onOpen }: { readonly pi: WorkspaceId; readonly onOpen: (
 				<legend>Workers</legend>
 				{seats.map((seat, at) => {
 					const openMore = expanded.has(at);
+					const isAcp = (seat.acpProviderId ?? "") !== "";
+					const handsBadge = isAcp ? acpHandsBadge(seat.acpHands) : undefined;
 					const hasExtra =
 						(seat.location !== undefined && seat.location !== null) ||
 						(seat.toolScope !== undefined && seat.toolScope !== "all") ||
 						seat.context === "fork" ||
-						(seat.acpProviderId ?? "") !== "";
+						isAcp;
 					return (
 						// biome-ignore lint/suspicious/noArrayIndexKey: seat order is edited in place.
 						<div className={styles.seatCard} key={at}>
@@ -184,8 +377,11 @@ function NewSwarm({ pi, onOpen }: { readonly pi: WorkspaceId; readonly onOpen: (
 									value={seat.name}
 								/>
 								<span className={styles.seatModel}>
-									{(seat.acpProviderId ?? "") !== "" ? (
-										<span className={styles.acpLaneTag}>ACP · {seat.acpProviderName || "Provider"}</span>
+									{isAcp ? (
+										<span className={styles.acpLaneWrap}>
+											<span className={styles.acpLaneTag}>ACP · {seat.acpProviderName || "Provider"}</span>
+											{handsBadge ? <span className={styles.acpHandsTag}>{handsBadge}</span> : null}
+										</span>
 									) : (
 										<ModelPicker
 											models={models}
@@ -208,7 +404,7 @@ function NewSwarm({ pi, onOpen }: { readonly pi: WorkspaceId; readonly onOpen: (
 										className={styles.moreBtn}
 										data-active={hasExtra ? "" : undefined}
 										onClick={() => toggleExpand(at)}
-										title="Machine, tool scope, fresh/fork, ACP lane"
+										title="Machine, tool scope, fresh/fork, ACP lane & Hands VM"
 										type="button"
 									>
 										<ChevronRightIcon />
@@ -237,10 +433,13 @@ function NewSwarm({ pi, onOpen }: { readonly pi: WorkspaceId; readonly onOpen: (
 													change(
 														at,
 														id === ""
-															? { acpProviderId: "", acpProviderName: "" }
+															? { acpProviderId: "", acpProviderName: "", acpHands: undefined }
 															: {
 																	acpProviderId: id,
 																	acpProviderName: picked?.name ?? "",
+																	acpHands: sharedTargetsInstabox
+																		? { mode: "shared-swarm-vm" }
+																		: { mode: "local" },
 																	toolScope: "all",
 																	context: "fresh",
 																	location: undefined,
@@ -258,10 +457,59 @@ function NewSwarm({ pi, onOpen }: { readonly pi: WorkspaceId; readonly onOpen: (
 											</select>
 										</label>
 									) : null}
-									{(seat.acpProviderId ?? "") !== "" ? (
-										<span className={styles.quietLine}>
-											ACP lanes use the ACP provider's own tools, fresh context, and local host.
-										</span>
+									{isAcp ? (
+										<>
+											<label className={styles.extraField}>
+												<span>Hands (VM)</span>
+												<select
+													aria-label={`Hands execution target for ${seat.name}`}
+													onChange={(event) => {
+														const value = event.currentTarget.value;
+														if (value === "local") {
+															change(at, { acpHands: { mode: "local" } });
+														} else if (value === "shared-swarm-vm") {
+															change(at, { acpHands: { mode: "shared-swarm-vm" } });
+														} else if (value === "provision-on-demand") {
+															change(at, { acpHands: { mode: "provision-on-demand" } });
+														} else if (value.startsWith("vm:")) {
+															const vmId = value.slice(3);
+															const picked = vms.find((vm) => vm.thing === vmId);
+															if (picked !== undefined) {
+																change(at, {
+																	acpHands: {
+																		mode: "instabox-vm",
+																		machineThingId: picked.thing,
+																		machineName: picked.machineName,
+																		...(picked.cloudMachineId
+																			? { cloudMachineId: picked.cloudMachineId }
+																			: {}),
+																		...(picked.workspaceDir
+																			? { workspaceDir: picked.workspaceDir }
+																			: {}),
+																	},
+																});
+															}
+														}
+													}}
+													value={acpHandsSelectValue(seat.acpHands)}
+												>
+													<option value="local">Local host only</option>
+													{sharedWorktrees ? (
+														<option value="shared-swarm-vm">Swarm shared InstaBox VM (worktree)</option>
+													) : null}
+													{vms.map((vm) => (
+														<option key={vm.thing} value={`vm:${vm.thing}`}>
+															InstaBox · {vm.machineName}
+															{vm.cloudState ? ` (${vm.cloudState})` : ""}
+														</option>
+													))}
+													<option value="provision-on-demand">Provision dedicated InstaBox VM</option>
+												</select>
+											</label>
+											<span className={styles.quietLine}>
+												Brains &amp; credentials stay on this host; hands execute in the chosen InstaBox VM.
+											</span>
+										</>
 									) : (
 										<>
 											<label className={styles.extraField}>
@@ -298,6 +546,9 @@ function NewSwarm({ pi, onOpen }: { readonly pi: WorkspaceId; readonly onOpen: (
 													value={seat.location ?? null}
 													workspace={pi}
 												/>
+												{sharedWorktrees && (seat.location === undefined || seat.location === null) ? (
+													<em className={styles.inheritHint}>Inherits shared box + worktree</em>
+												) : null}
 											</span>
 										</>
 									)}
@@ -327,16 +578,101 @@ function NewSwarm({ pi, onOpen }: { readonly pi: WorkspaceId; readonly onOpen: (
 					</button>
 				)}
 			</fieldset>
+			<div className={styles.sharedBar} data-active={sharedWorktrees ? "" : undefined}>
+				<label className={styles.sharedToggle}>
+					<input
+						checked={sharedWorktrees}
+						onChange={(event) => {
+							const enabled = event.currentTarget.checked;
+							setSharedWorktrees(enabled);
+							if (enabled && fleetReady && location === null) {
+								setSharedSource("provision");
+							}
+							if (!enabled && ownSeats !== undefined) {
+								setSeats(
+									ownSeats.map((s) =>
+										s.acpHands?.mode === "shared-swarm-vm" ? { ...s, acpHands: { mode: "local" } } : s,
+									),
+								);
+							}
+						}}
+						type="checkbox"
+					/>
+					<span>Shared box + parallel git worktrees</span>
+					<small>One machine, isolated worktree per worker</small>
+				</label>
+				{sharedWorktrees ? (
+					<div className={styles.sharedBody}>
+						<label className={styles.extraField}>
+							<span>Box</span>
+							<select
+								aria-label="Shared box source"
+								onChange={(event) => setSharedSource(event.currentTarget.value as SharedBoxSource)}
+								value={fleetReady ? sharedSource : "existing"}
+							>
+								<option value="existing">Use selected &ldquo;Works in&rdquo; machine</option>
+								{fleetReady ? <option value="provision">Provision fresh InstaBox VM</option> : null}
+							</select>
+						</label>
+						{sharedSource === "provision" && fleetReady ? (
+							<>
+								<label className={styles.extraField}>
+									<span>Size</span>
+									<select
+										aria-label="New InstaBox VM size"
+										onChange={(event) => setVmSize(event.currentTarget.value)}
+										value={vmSize}
+									>
+										{INSTABOX_SIZE_PRESETS.map((preset) => (
+											<option key={preset.value || "default"} value={preset.value}>
+												{preset.label}
+											</option>
+										))}
+									</select>
+								</label>
+								<label className={styles.extraField}>
+									<span>Template / Snapshot</span>
+									<input
+										aria-label="Template or snapshot ID"
+										className={styles.compactInput}
+										onChange={(event) => setVmSnapshotOrTemplate(event.currentTarget.value)}
+										placeholder="Fleet default (or snap_…)"
+										type="text"
+										value={vmSnapshotOrTemplate}
+									/>
+								</label>
+								<label className={styles.extraField}>
+									<span>Folder</span>
+									<input
+										aria-label="Workspace folder on new VM"
+										className={styles.compactInput}
+										onChange={(event) => setVmFolder(event.currentTarget.value)}
+										placeholder="Scratch (or /data/workspace/…)"
+										type="text"
+										value={vmFolder}
+									/>
+								</label>
+							</>
+						) : null}
+					</div>
+				) : null}
+			</div>
 			<div className={styles.foot}>
 				{lead === undefined ? null : (
 					<span className={styles.inline}>
 						Lead <ModelPicker models={models} onChange={setLead} value={lead} variant="ghost" />
 					</span>
 				)}
-				<span className={styles.inline}>
-					Works in
-					<LocationPicker look="phrase" onChange={setLocation} takes="choice" value={location} workspace={pi} />
-				</span>
+				{sharedWorktrees && sharedSource === "provision" && fleetReady ? (
+					<span className={styles.inline}>
+						Works in <span className={styles.acpLaneTag}>New InstaBox · {chosenSize.label}</span>
+					</span>
+				) : (
+					<span className={styles.inline}>
+						Works in
+						<LocationPicker look="phrase" onChange={setLocation} takes="choice" value={location} workspace={pi} />
+					</span>
+				)}
 				<label className={styles.inline}>
 					At once
 					<select onChange={(event) => setAtOnce(Number(event.currentTarget.value))} value={atOnce}>
@@ -359,7 +695,9 @@ function NewSwarm({ pi, onOpen }: { readonly pi: WorkspaceId; readonly onOpen: (
 					pending={action.pending || sending !== undefined}
 					type="submit"
 				>
-					Start Swarm
+					{sharedWorktrees && sharedSource === "provision" && fleetReady
+						? "Provision VM & Start Swarm"
+						: "Start Swarm"}
 				</Button>
 			</div>
 			<ErrorLine text={action.error ?? (offered.kind === "failed" ? offered.error : undefined)} />

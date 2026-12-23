@@ -217,6 +217,11 @@ export async function startMockInstaboxApi(options = {}) {
 						},
 					});
 				}
+				if ("memoryMib" in body || "mem_mib" in body) {
+					return sendJson(res, 400, {
+						error: { code: "invalid_field", message: "OpenAPI violation: use memMiB" },
+					});
+				}
 				counters.provisionCount++;
 				counters.lastProvisionBody = body;
 				const id = `sbx_${++seq}_${randomBytes(3).toString("hex")}`;
@@ -228,6 +233,8 @@ export async function startMockInstaboxApi(options = {}) {
 					snapshotId: body.snapshotId || "",
 					autoSuspendAfterSeconds: body.autoSuspendAfterSeconds ?? 600,
 				});
+				if (body.vcpus !== undefined) record.vcpus = body.vcpus;
+				if (body.memMiB !== undefined) record.memMiB = body.memMiB;
 				const op = createAsyncOp("create", id, () => {
 					record.state = initialProvisionState;
 					record.desiredState = initialProvisionState;

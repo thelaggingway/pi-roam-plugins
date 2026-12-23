@@ -594,7 +594,7 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>): void {
 						return null;
 					}
 
-					// Provision mode: idempotent POST /v1/machines using real OpenAPI fields (`templateId`, `autoSuspendAfterSeconds`).
+					// Provision mode: idempotent POST /v1/machines using real OpenAPI fields (`templateId`, `vcpus`, `memMiB`, `autoSuspendAfterSeconds`).
 					const templateId = input.template ?? (input.snapshotId ? "" : cfg.defaultTemplate);
 					const snapshotId = input.snapshotId ?? (input.template ? "" : cfg.defaultSnapshotId);
 					const key = idempotencyKey ?? `provision-${machine}`;
@@ -604,6 +604,8 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>): void {
 								...(input.machineName ? { name: input.machineName } : {}),
 								...(templateId ? { templateId } : {}),
 								...(snapshotId ? { snapshotId } : {}),
+								...(input.vcpus !== undefined ? { vcpus: input.vcpus } : {}),
+								...(input.memMiB !== undefined ? { memMiB: input.memMiB } : {}),
 								autoSuspendAfterSeconds: autoSuspend,
 								metadata: {
 									piRoamMachineId: machine,
@@ -636,12 +638,16 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>): void {
 						updatedAt: now,
 					};
 					await store.insertMachine({ row }, ctx);
+					const sizeNote =
+						input.vcpus !== undefined || input.memMiB !== undefined
+							? ` size=${input.vcpus ?? "?"}x${input.memMiB ?? "?"}`
+							: "";
 					await store.appendJournal(
 						{
 							thing: machine,
 							cloudMachineId: row.cloudMachineId,
 							event: "provisioned",
-							detail: `state=${row.cloudState} templateId=${row.template} snapshot=${row.snapshotId}`,
+							detail: `state=${row.cloudState} templateId=${row.template} snapshot=${row.snapshotId}${sizeNote}`,
 							generation: row.generation,
 						},
 						ctx,

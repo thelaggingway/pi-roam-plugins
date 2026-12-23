@@ -36,6 +36,15 @@ export const CleanupStatus = oneOf("idle", "unverified", "settled", "clean", "di
 /** Fail-closed cleanup status (see `CleanupStatus`). */
 export type CleanupStatus = Static<typeof CleanupStatus>;
 
+/** Standard InstaBox CPU/RAM size presets matching `POST /v1/machines` (`vcpus`, `memMiB`). */
+export const INSTABOX_SIZE_PRESETS = [
+	{ value: "", label: "Default (4 vCPU · 8 GB)", vcpus: undefined, memMiB: undefined },
+	{ value: "2/4096", label: "Small (2 vCPU · 4 GB)", vcpus: 2, memMiB: 4096 },
+	{ value: "4/8192", label: "Standard (4 vCPU · 8 GB)", vcpus: 4, memMiB: 8192 },
+	{ value: "8/16384", label: "Large (8 vCPU · 16 GB)", vcpus: 8, memMiB: 16384 },
+	{ value: "16/32768", label: "XL (16 vCPU · 32 GB)", vcpus: 16, memMiB: 32768 },
+] as const;
+
 /** What making an `InstaboxMachineKind` accepts: attach an existing sandbox or provision a new one. */
 export const InstaboxMachineInput = obj({
 	mode: oneOf("attach", "provision"),
@@ -43,6 +52,8 @@ export const InstaboxMachineInput = obj({
 	machineName: opt(str({ min: 1, max: 200 })),
 	snapshotId: opt(str({ min: 1, max: 200 })),
 	template: opt(str({ min: 1, max: 200 })),
+	vcpus: opt(int({ min: 1, max: 64 })),
+	memMiB: opt(int({ min: 512, max: 262_144 })),
 	autoSuspendSeconds: opt(int({ min: 0, max: 86_400 })),
 	workspaceDir: opt(str({ min: 1, max: 4096 })),
 	boundSessionId: opt(str({ min: 1, max: 200 })),
