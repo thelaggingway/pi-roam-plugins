@@ -1,20 +1,21 @@
-# Testing & Independent Audit Ledger
+# Testing and audit history
 
-Every plugin in this repository is verified against **Pi Roam `1.10.0` (build `202612211633`)** through static checks, automated unit/integration tests, real CLI handshakes where applicable, live Playwright Firefox end-to-end walkthroughs, and independent read-only security/OpenAPI audits by **Codex (`gpt-6.3-astra`)**.
+## 1. Current checks
 
----
+Run these commands at the repository root with the installed Pi Roam 1.10.0 release linked. See [development setup](../README.md#development--local-checks).
 
-## 1. Automated Verification Summary
+| Command | Result on 2026-12-23 |
+| --- | --- |
+| `npm run format` | Biome checked 341 files without changes |
+| `npm run check` | TypeScript and Biome passed. Pi Roam checked 19 manifests with no errors or README heading warnings |
+| `npm test` | 160 passed across 44 suites, none skipped |
+| `npm run test:navigation` | 14 passed across 3 suites, none skipped. Includes Chromium and supporting logic tests |
 
-| Plugin Group | Static Checks (`tsc`, Biome, `pi-roam plugin check`) | Automated Tests (`npm test`) | Live / E2E Checks | Independent Audit |
-| --- | --- | --- | --- | --- |
-| **Core Shell & UI Suite (10 plugins):** `ascend`, `feed`, `swarm`, `council`, `canvas`, `composer`, `stats`, `instabox-ui`, `amp`, `capy` | `tsc` 0 errors · Biome 0 errors · `pi-roam plugin check` 0 errors | **115/115 pass** (22 suites: triage, hover quick-actions, GitHub PR link capture & owner-gated `gh` status pills, smarter snooze wake & settle auto-unpin, leading-emoji badges, labels, BTW context digest & handoff draft, Preview URL validation, custom appearance, host resource monitor, compaction budget/live transcript fallback/radial fill math, global default compaction `HarnessSettings` worker integration, per-turn `AnswerFoot` TTFT/TPS matching, `@preset` compaction, sidebar tree/multi-select statuses/time filters/bulk eligibility, `ascend__triage__*` non-destructive worker tools & dual-principal auth, Swarm brief incl. Shared Box worktrees & ACP Brains/Hands, Model Picker 5,000-model pagination/search/favorites, Feed deck & next-action cues, Stats history refresh coalescing + slow-op tool timing, Instabox CLI/redaction/blocked `keys`, Amp/Capy pagination & SSE relay) + **14/14 real Chromium navigation, triage, & filter-parity checks (`npm run test:navigation`)** | Matched 5-arm Firefox VM benchmark (`4d0d779` BEFORE vs `cbaff15` AFTER: sidebar kept `0% → 100%`, sidebar blank `24–80 ms → 0 ms`, 362-model picker open `165 → 50 ms` with `145 → 0 ms` freeze, provider tab `78 → 8 ms`, console warnings `12 → 0`) + full 12-plugin Desktop (`1440×900`), half-screen (`900×900`), and Smartphone (`390×844`) Playwright Firefox checks — 0 page/console errors | Codex Astra Audits #1, #4, & #5 (perf/responsiveness + `ascend__triage` security) completed; all P0, P1 & P2 findings fixed & regression-tested |
-| **`acp`** (`acp/`) | `tsc` 0 errors · Biome 0 errors / 0 warnings · `pi-roam plugin check` **0 findings** | **16/16 pass** (6 suites) | Live production signed-in ACP v1 E2E prompts passed against **`agy 1.6.3`** (Google Antigravity headless OAuth, 23 models, `ANTIGRAVITY_OK`) and **`vibe-acp 3.2.8`** (Mistral Vibe delegated OIDC `browser-auth-delegated`, `MISTRAL_OK`) + Playwright Firefox E2E — **0 console/page errors** | Codex Astra Audit #2 completed; all 9 security & ACP protocol findings fixed & regression-tested |
-| **`fleet.instabox`** (`fleet-instabox/`) | `tsc` 0 errors · Biome 0 errors / 0 warnings · `pi-roam plugin check` **0 findings** | **16/16 pass** (7 suites, incl. **5/5 official `machineConnectorCases`**, OpenAPI `universal` default + `vcpus`/`memMiB`/labels, CA `HostKeyAlias` verification, and concurrent multi-thread shared-box `*` mode) | Live production 1-box InstaBox SSH canary passed (`resume` → `connection-info` `@cert-authority` `ssh.instabox.sh` strict verification → automatic `pi-env` upload & SHA-256 verify → `hello` → clean `suspend`) + Playwright Firefox E2E — **0 console/page errors** | Codex Astra Audit #3 completed against live InstaBox OpenAPI v1 spec; all P0 & P1 findings fixed & regression-tested |
+Pi Roam flags hyphenated tool namespaces for `auto-continue`, `instabox-ui` and `roam-api`. It also flags the release package because the repository links it locally and declares it as a peer dependency.
 
-**Combined automated test suite:** **147/147 unit & integration tests passing across 35 suites** (`npm test`) + **14/14 real-browser navigation, triage, & filter-parity checks** (`npm run test:navigation`) against Pi Roam `1.10.0` (`npm run check && npm test && npm run test:navigation`).
+The suite covers Ascend triage and PR status, Feed, Swarm, the model picker, Stats, account integrations, ACP and Fleet machine behavior. It also exercises scheduling, policy locks, Git snapshots, retry limits, Executor, vision model selection and the v1 HTTP API and MCP client. See the [gallery](SCREENSHOTS.md) for the disposable Chromium walkthrough. No paid VM, real API key or signed-in service was needed for those captures.
 
----
+The audit and live service results below are historical. Running the commands above does not repeat those external checks.
 
 ## 2. Independent Codex Astra Audits & Fixes Applied
 

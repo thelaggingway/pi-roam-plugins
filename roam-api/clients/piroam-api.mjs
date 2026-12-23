@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Zero-dependency CLI for the Pi Roam v1 Orchestration API (`/x/roam-api/v1`).
 // Usage:
-//   PIROAM_API_URL=https://piroam.laggingway.com PIROAM_API_KEY=piroam_... node roam-api/clients/piroam-api.mjs <command> ...
+//   PIROAM_API_URL=https://roam.example.org PIROAM_API_KEY=piroam_... node roam-api/clients/piroam-api.mjs <command> ...
 
 import { RoamApiClient, RoamApiError } from "./http-client.mjs";
 
@@ -74,7 +74,7 @@ function parseJsonFlag(val, name) {
 const HELP = `piroam-api — Pi Roam v1 Orchestration CLI
 
 Environment:
-  PIROAM_API_URL   Pi Roam base URL (e.g. https://piroam.laggingway.com)
+  PIROAM_API_URL   Pi Roam base URL (e.g. https://roam.example.org)
   PIROAM_API_KEY   API key minted in Settings -> API (v1)
 
 Commands:

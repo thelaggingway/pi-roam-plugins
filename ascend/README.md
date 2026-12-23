@@ -12,3 +12,7 @@ One streamlined ADE shell around everything: a single crisp **Ridge** sidebar, c
 - **Footer**: Connection status, live **InstaBox Fleet VM count** chip (click to filter sidebar to VM-backed sessions), active working count, and needs-you shortcut.
 - **Phone bar**: 3 mobile triage tabs (**Home**, **Feed**, **Session**).
 - **Keys**: Alt with H Home, F Feed, T Swarm, I Instabox, U Stats, N New session, Z Zen (plus C Canvas, O Council, A Amp, Y Capy when enabled); in pinned tabs W closes, `[` and `]` cycle.
+
+## Triage a session
+
+Hover over a sidebar row to snooze or settle it without leaving your current thread. A linked GitHub PR appears as a numbered pill. Live status uses the owner’s authenticated `gh` CLI. On mobile, tap the Stats ring in the composer to see the context budget and compaction controls. [See both views](../docs/SCREENSHOTS.md#sessions-and-host-settings).

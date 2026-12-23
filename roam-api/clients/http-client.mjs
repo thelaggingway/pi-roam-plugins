@@ -19,7 +19,7 @@ function isLoopbackHost(hostname) {
 
 export function normalizeBaseUrl(rawUrl, { allowInsecureHttp = false } = {}) {
 	if (!rawUrl || typeof rawUrl !== "string") {
-		throw new RoamApiError("Missing PIROAM_API_URL (e.g. https://piroam.laggingway.com)", {
+		throw new RoamApiError("Missing PIROAM_API_URL (e.g. https://roam.example.org)", {
 			code: "missing_url",
 		});
 	}
@@ -39,7 +39,7 @@ export function normalizeBaseUrl(rawUrl, { allowInsecureHttp = false } = {}) {
 			{ code: "insecure_transport" },
 		);
 	}
-	// Accept either origin ("https://piroam.laggingway.com") or full prefix (".../x/roam-api/v1").
+	// Accept either origin ("https://roam.example.org") or full prefix (".../x/roam-api/v1").
 	if (parsed.pathname.endsWith("/x/roam-api/v1")) {
 		return `${parsed.origin}${parsed.pathname}`;
 	}

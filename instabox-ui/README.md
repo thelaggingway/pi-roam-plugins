@@ -1,5 +1,7 @@
 # Instabox
 
+I’m an InstaBox Ambassador in a personal capacity and receive compute credits.
+
 Your instabox account as a full-page app, on par with the `instabox` CLI. The views started from [instabox-alternative-ui](https://github.com/entrptaher/instabox-alternative-ui); the code is its own, written against instabox's public OpenAPI document.
 
 - **Sign-in is the CLI's.** The app reads `~/.config/instabox/credentials.json` and renews it by running `instabox whoami`. Signed out, one press runs `instabox login` on Pi's server and shows the page and code to enter. Until then the app shows demo data and says so. There is no API-key form. `INSTABOX_API_URL` changes the API.

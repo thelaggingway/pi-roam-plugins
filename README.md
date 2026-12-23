@@ -1,8 +1,8 @@
 # pi-roam-plugins
 
-A modular, zero-fork plugin suite for **Pi Roam `1.10.0`** (build `202612211633`).
+Install 19 plugins from one Git repository on Pi Roam 1.10.0. Choose which ones run in **Settings → Plugins**. For example, use Ascend to triage threads, schedule a weekday review in Automations, or call the same host from a script through Roam API.
 
-**One repository, 19 independent plugins:** install the repository once, then **pick and choose** whichever plugins you want directly from Pi Roam's **Settings → Plugins** page (live toggle, zero server restart) or via `pi-roam plugin on/off <name>`. Every standalone plugin works on its own even if you keep Ascend disabled.
+I’m an InstaBox Ambassador in a personal capacity and receive compute credits.
 
 ![Ascend Home](docs/screenshots/ascend-home-desktop.png)
 
@@ -23,7 +23,7 @@ A modular, zero-fork plugin suite for **Pi Roam `1.10.0`** (build `202612211633`
 | [`acp/`](acp/README.md) | `acp` | Standalone **Agent Client Protocol (ACP v1)** plugin supervising unmodified `agy acp` (Google Antigravity headless OAuth) and `vibe-acp` (Mistral Vibe delegated OIDC device auth or API key), with Enter-to-send composer, full Settings-face auth & model/reasoning controls, Stats telemetry recording, and Ascend sidebar/triage parity while preserving strict single-owner Antigravity TOS enforcement | — (standalone) |
 | [`fleet-instabox/`](fleet-instabox/README.md) | `fleet.instabox` | Native Pi Roam `Machine` v1 execution provider for ephemeral InstaBox cloud sandboxes (`universal` default + preset picker + labels, **Shared multi-thread / child-thread** & Dedicated modes, live **Fleet** Ascend dashboard `Alt+B`, non-waking passive reads, `beforeTool` wake + periodic activity leases, `0600` CA-verified SSH launcher with automatic `pi-env` deploy, fail-closed 48h deletion gate in audit-only default) | — (standalone) |
 | [`executor/`](executor/README.md) | `executor` | CLI + skills plugin exposing the local WyrdWerk `executor` CLI (`boot`, `guide`, `memory`, `tasks`, `workspace`, and all Executor apps) cleanly to both Pi and ACP threads without duplicating MCP servers | — (standalone) |
-| [`vision/`](vision/README.md) | `vision` | Automatic image-analysis vision bridge (`vision__analyze_image`) allowing text-only models to inspect local images via a configured vision-capable provider/model | — (standalone) |
+| [`vision/`](vision/README.md) | `vision` | `vision__inspect_image` sends local or VM images to a configured vision model for text-only agents | — (standalone) |
 | [`checkpoints/`](checkpoints/README.md) | `checkpoints` | Automatic per-turn lightweight git-object workspace checkpoints and safe rewind controls inside a thread's session pane | — (standalone) |
 | [`auto-continue/`](auto-continue/README.md) | `auto-continue` | Opt-in per-thread (OFF by default) host-side automatic recovery/continuation on transient provider drops (`429`, `502`, `503`, `overloaded_error`, network resets) with exponential backoff and retry caps | — (standalone) |
 | [`guardrails/`](guardrails/README.md) | `guardrails` | Opt-in per-thread (OFF by default) declarative pre-tool permission rules (`read-only`, `safe-dev`, `no-destructive`, custom JSON rules) with parent-locked policies for delegated child/VM threads | — (standalone) |
@@ -57,7 +57,7 @@ pi-roam plugin install git:github.com/thelaggingway/pi-roam-plugins
 pi-roam apply
 ```
 
-Or from the Pi Roam web UI: open **Settings → Plugins → Add plugin**, paste `git:github.com/thelaggingway/pi-roam-plugins`, click **Look up**, review the 12 plugins, and click **Install**.
+Or from the Pi Roam web UI: open **Settings → Plugins → Add plugin**, paste `git:github.com/thelaggingway/pi-roam-plugins`, click **Look up**, review the 19 plugins, and click **Install**.
 
 ### Option 2: Install from a Local Checkout
 
@@ -80,7 +80,7 @@ Because this repository follows Pi Roam's multi-plugin suite layout (`package.js
 pi-roam plugin list
 
 # Example: use ONLY the tabbed Model Picker, Stats, and InstaBox Fleet on stock Pi Roam
-pi-roam plugin off ascend feed swarm instabox-ui acp
+pi-roam plugin off ascend feed swarm instabox-ui acp executor vision checkpoints auto-continue guardrails automations roam-api council canvas amp capy
 pi-roam plugin on composer stats fleet.instabox
 pi-roam apply
 
@@ -89,11 +89,11 @@ pi-roam plugin on council canvas amp capy
 pi-roam apply
 ```
 
-> **Dependency note:** Only `feed`, `swarm`, `council`, and `canvas` require `ascend` (they render as Ascend views). All other plugins (`composer`, `stats`, `instabox-ui`, `acp`, `fleet.instabox`, `amp`, `capy`) are **100% standalone** and work cleanly on stock Pi Roam (`/?app=pi.coding.app`).
+> Feed, Swarm, Council and Canvas require Ascend. Other plugins can run without it. Integrations still need their corresponding plugins and accounts.
 
 ### Per-Plugin Keyboard Shortcuts (Native Pi Roam Commands)
 
-Every plugin bundles its own shortcuts via Pi Roam's native `command(self, ...)` API — installing only a subset of plugins registers **only** those plugins' shortcuts, and disabling a plugin removes its shortcuts immediately. View or rebind any shortcut live in **Settings → Keybindings** (or `keybindings.json`):
+Rebind commands in **Settings → Keybindings**. Disabling a plugin removes its shortcuts.
 
 | Plugin | Default Shortcuts |
 | --- | --- |
@@ -119,11 +119,13 @@ Every plugin bundles its own shortcuts via Pi Roam's native `command(self, ...)`
 - [**Testing & Independent Audit Ledger (`docs/TESTING.md`)**](docs/TESTING.md) — Complete record of static checks, unit/integration suites, live CLI handshakes, Playwright Firefox E2E walkthroughs, and independent Codex Astra security/OpenAPI audits and fixes.
 - [**Production Deployment & Operations (`docs/DEPLOYMENT.md`)**](docs/DEPLOYMENT.md) — Step-by-step setup on a Pi Roam `1.10.0` host, native vs. ACP vs. CLI authentication flows, multi-machine linking via Tailscale SSH (`pi.ssh`) + `fleet.instabox`, SSH canary verification, and upgrade checklist.
 - [**Starter Prompt Templates (`docs/PROMPT-TEMPLATES.md`)**](docs/PROMPT-TEMPLATES.md) — Four reusable native `pi.prompt` `/` templates (`/audit`, `/parallel-review`, `/handoff`, `/release-check`) ready to copy into `~/.config/pi/prompts/`.
-- [**Screenshots Gallery (`docs/SCREENSHOTS.md`)**](docs/SCREENSHOTS.md) — All 41 Desktop (`1440×900`) and Smartphone (`390×844`) screenshots covering all 12 plugins.
+- [**Screenshots Gallery (`docs/SCREENSHOTS.md`)**](docs/SCREENSHOTS.md) — Desktop (`1440×900`) and Smartphone (`390×844`) screenshots covering all 19 plugins.
 
 ---
 
 ## Development & Local Checks
+
+The [test record](docs/TESTING.md) covers 160 tests across 44 suites and 14 separate navigation checks.
 
 Types and test helpers come directly from the locally installed Pi Roam `1.10.0` release (npm carries other versions only).
 
@@ -135,7 +137,7 @@ rm -rf node_modules/@earendil-works
 npm install --ignore-scripts --legacy-peer-deps
 npm run link
 
-# 2. Run strict TypeScript, Biome lint/format, and Pi Roam manifest checks across all 12 plugins
+# 2. Run strict TypeScript, Biome lint/format, and Pi Roam manifest checks across all 19 plugins
 npm run check
 
 # 3. Run all server, supervisor, security, pagination, CLI, UI logic, worker, and pi-env tests

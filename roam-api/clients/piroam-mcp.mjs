@@ -4,7 +4,7 @@
 // only exposes read tools, and an orchestrator key exposes the full non-destructive orchestration surface.
 //
 // Env:
-//   PIROAM_API_URL  e.g. https://piroam.laggingway.com
+//   PIROAM_API_URL  e.g. https://roam.example.org
 //   PIROAM_API_KEY  e.g. piroam_...
 
 import { createInterface } from "node:readline";

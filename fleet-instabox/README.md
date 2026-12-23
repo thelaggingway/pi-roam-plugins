@@ -1,5 +1,9 @@
 # InstaBox Fleet
 
+Open **Fleet** (`Alt+B`) to see managed VMs, linked threads and active leases. Set the default template, snapshot and idle suspension time in the [dashboard](../docs/screenshots/fleet.png).
+
+I’m an InstaBox Ambassador in a personal capacity and receive compute credits.
+
 Standalone, zero-fork Pi Roam 1.10.0 execution-machine provider plugin (`fleet.instabox`) that registers InstaBox cloud sandboxes as first-class Pi Roam execution machines (`Machine` v1) while keeping model workers, OAuth tokens, Bifrost keys, and Durable session stores strictly on the Pi Roam host.
 
 ## Architecture & Safety Guarantees
@@ -57,12 +61,6 @@ Keep **Arm cloud deletion** OFF (default audit-only mode) until every check belo
 - **Initial session placement (`placedLocation`):** When creating a brand-new session with a starting `location` on an `InstaboxMachineKind`, Pi Roam's `SessionWorkspace.making` calls `placedLocation()`, which connects to the machine once to canonicalize the folder path. Create the session while the sandbox is running (or create without an initial location); once placed, pausing/auto-suspending the sandbox remains completely passive on all subsequent reads and restarts.
 - **Asynchronous `deleted` hook:** Pi Roam runs a Thing kind's `deleted` cleanup hook asynchronously right after `Things.remove` commits. The orphan journal entry (`roam_thing_deleted_orphaned`) lands immediately after the delete job executes.
 
-## Development & Verification
+## Development and verification
 
-```sh
-npm install --ignore-scripts
-npm run format
-npm run check       # tsc -p . && biome check --error-on-warnings . && pi-roam plugin check .
-npm test            # 16/16 automated tests (MachineConnector kit, OpenAPI v1, passive zero-wake, concurrent wake, shared multi-thread '*', CLI Bearer + 401 refresh, SSH CA hostTrust caching, lease renewal, security, deletion gate)
-npm run test:e2e    # Throwaway live Pi Roam 1.10.0 + Playwright Firefox E2E
-```
+Follow the [repository setup](../README.md#development--local-checks) before running the [test suite](../docs/TESTING.md). Never run npm install while the release packages are linked.

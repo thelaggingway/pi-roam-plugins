@@ -1,6 +1,21 @@
-# Plugin Screenshots Gallery (Desktop & Smartphone)
+# Screenshots of all 19 plugins
 
-Captured directly from live **Pi Roam `1.10.0`** in Playwright Firefox at **Desktop (`1440×900`)** and **Smartphone (`390×844`)** viewports across all 12 plugins.
+The first set comes from a disposable Pi Roam 1.10.0 test server in Chromium at 1440×900 and 390×844. The session, model and pull request are fixtures. The API address uses an example domain. Fleet shows a new installation with no VMs. The older Firefox walkthrough follows.
+
+## Sessions and host settings
+
+| Where to look | Desktop | Mobile |
+| --- | --- | --- |
+| Ascend sidebar hover actions and PR status, plus the Stats context ring in a session | ![Snooze and settle beside an open PR](screenshots/triage.png) | ![Context budget and compaction](screenshots/radial-mobile.png) |
+| Automations, with Sydney and India times | ![Weekday schedule editor](screenshots/automations.png) | ![Mobile scheduler](screenshots/automations-mobile.png) |
+| InstaBox Fleet | ![Live dashboard and default template](screenshots/fleet.png) | |
+| Roam API in Global Settings | ![Scoped key management](screenshots/api-settings.png) | |
+| Roam API in Ascend Views | ![Permissions and endpoint catalog](screenshots/api.png) | |
+| Guardrails | ![Thread rules and policy lock](screenshots/guardrails.png) | |
+| Checkpoints | ![Git checkpoint pane before the first edit](screenshots/checkpoints.png) | |
+| Auto-Continue | ![Retry and output cutoff controls](screenshots/auto-continue.png) | |
+| Executor | ![Host CLI setup before sign-in](screenshots/executor.png) | |
+| Vision Bridge | ![Model and image size preferences](screenshots/vision.png) | |
 
 ## Core Shell & Daily Workflow (Default On)
 

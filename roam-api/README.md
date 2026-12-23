@@ -5,3 +5,15 @@ Authenticated REST JSON orchestration API mounted on Pi Roam's native HTTP serve
 - **Owner-only key management UI:** Mint, scope, inspect, and revoke API keys (`piroam_<id>_<secret>`) strictly from **Global Settings → API (v1)**, **Views → API (v1)**, or **Your Preferences → API (v1)** inside Pi Roam. Keys are stored only as SHA-256 digests and verified with constant-time comparison. External keys can never call key management, sign-in/OAuth, secrets vault, or destructive deletion endpoints.
 - **Full Phase 1 surface:** Catalog (`workspaces`, `projects`, `machines`, `models`, `presets`), Pi threads (create, send/steer, stop, model + reasoning, location, compaction, auto-continue, export, transcript, long-poll events), ACP threads (Antigravity & Mistral Vibe providers, start, prompt, cancel, resume, fork, model + reasoning + mode), Ascend triage (groups, labels, settle, snooze, pin, unread, parent nesting, PR pills), Automations (24/7 host schedules, Sydney/IST, run now, runs), InstaBox Fleet (list, create, wake, pause), Guardrails (presets, thread policy + lock), Checkpoints (list), and Stats.
 - **Zero-dep clients & Executor app:** `roam-api/clients/piroam-api.mjs` (CLI), `roam-api/clients/piroam-mcp.mjs` (stdio MCP server dynamically filtered by `/capabilities`), and the companion [Executor `pi-roam` app](https://github.com/thelaggingway/executor-apps/tree/main/apps/pi-roam) (shipping bundled `pi-roam` and `pi-roam-api` agent skills).
+
+## Connect a client
+
+Create a read-only key first. Set `PIROAM_API_URL` to the host’s HTTPS origin and supply `PIROAM_API_KEY` through your client’s secret settings. Run the CLI from the repository root to check which operations the key can use.
+
+```sh
+node roam-api/clients/piroam-api.mjs capabilities
+```
+
+For MCP, configure your client to launch `node` with the absolute path to [piroam-mcp.mjs](clients/piroam-mcp.mjs) as its argument. Pass the same two environment variables to that process. It communicates over stdio.
+
+The [Executor pi-roam app](https://github.com/thelaggingway/executor-apps/tree/main/apps/pi-roam#setup) calls Pi Roam from Executor. Connect it with the HTTPS URL and a dedicated scoped key. The [Executor plugin](../executor/README.md) works in the other direction, letting Pi sessions use the host’s Executor CLI.

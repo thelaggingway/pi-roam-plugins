@@ -23,7 +23,7 @@ cd ~/code/pi-roam-plugins
 
 # Install dev tooling without pulling mismatched peer packages, then link installed Pi Roam 1.10.0
 rm -rf node_modules/@earendil-works
-npm install --ignore-scripts
+npm install --ignore-scripts --legacy-peer-deps
 npm run link
 
 # Verify everything against the exact Pi Roam build installed on this host
@@ -51,6 +51,7 @@ Enable or disable any plugin live in **Settings → Plugins** (zero restart) or 
 
 ```sh
 # Default ON: ascend, feed, swarm, composer, stats, instabox-ui, acp, fleet.instabox
+# Also ON: executor, vision, checkpoints, auto-continue, guardrails, automations, roam-api
 # Default OFF: council, canvas, amp, capy
 
 pi-roam plugin on council canvas amp capy
@@ -58,7 +59,15 @@ pi-roam plugin off <plugin-id>
 pi-roam apply
 ```
 
-`feed`, `swarm`, `council`, and `canvas` require `ascend`. Every other plugin (`composer`, `stats`, `instabox-ui`, `acp`, `fleet.instabox`, `amp`, `capy`) runs completely standalone on stock Pi Roam.
+Of the 19 plugins, Feed, Swarm, Council and Canvas require Ascend. Turning on a plugin does not automatically enable every policy or sign in to a service.
+
+### After installation
+
+- Open **Fleet** (`Alt+B`) to check managed VMs, linked threads, leases, idle suspension and the default template or snapshot. Leave cloud deletion disarmed during setup. The separate Instabox app manages the wider account.
+- Open **Automations** (`Alt+S`). Choose a one-time run, interval or weekday schedule. Check the Sydney and India previews, especially around daylight saving changes. Select the model, reasoning level and target folder or fresh VM. The host must stay running. Check run history after the first scheduled time.
+- In a session, use **Add a view** to open Guardrails, Checkpoints or Auto-Continue. Rules and retries start off. A parent can enforce a locked policy. Checkpoints capture Git trees before the first file mutation in a turn. Review changes before rewinding.
+- Under **Preferences**, check Executor’s host CLI sign-in and choose a Vision Bridge model. Only grant trusted sessions access to connected apps. Images sent for inspection go to the selected model provider.
+- In **Global Settings → API (v1)** or **Ascend → Views → API (v1)**, create a scoped key as owner. Start with read-only access. Follow the [CLI, stdio MCP and Executor setup](../roam-api/README.md#connect-a-client) and revoke unused keys.
 
 ---
 

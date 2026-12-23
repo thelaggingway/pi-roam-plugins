@@ -287,10 +287,7 @@ describe("roam-api v1 HTTP orchestration, security, and MCP client", () => {
 		assert.ok("totals" in statsSum.data);
 
 		// 7. Zero-dep stdio MCP server dynamically filters tools by key scopes!
-		assert.throws(
-			() => normalizeBaseUrl("http://piroam.laggingway.com"),
-			/Refusing to send API key over plaintext HTTP/,
-		);
+		assert.throws(() => normalizeBaseUrl("http://roam.example.org"), /Refusing to send API key over plaintext HTTP/);
 		const roMcp = createMcpDispatcher(roClient);
 		const initRes = await roMcp({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} });
 		assert.equal((initRes?.result?.serverInfo as { name: string } | undefined)?.name, "piroam-api");
