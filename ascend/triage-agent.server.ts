@@ -1,0 +1,207 @@
+// Selections admit people and the server only. Project server rows through BOTH current workspace
+// grants before exposing any name, relation or triage metadata to the worker.
+import {
+	allow,
+	type Ctx,
+	callerKeyOf,
+	constant,
+	deny,
+	type FacetHost,
+	forbidden,
+	NO_THING,
+	type PersonId,
+	PI_WORKSPACE,
+	type PiRoamPrincipal,
+	SelectionList,
+	type SelectionRow,
+	type SessionId,
+	ShareList,
+	sessionOf,
+	type WorkspaceId,
+} from "@earendil-works/pi-roam/v1";
+import { ServerRuntime, Things, WorkspaceKindOf } from "@earendil-works/pi-roam/v1/server";
+import { type SessionSummary, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
+import { AgentTriage, type Change, type ListArgs, type Listed } from "./agent-triage.ts";
+import { EverySession } from "./contract.ts";
+import { ascendPlugin } from "./plugin.ts";
+import { sessionStatusOf } from "./tree.ts";
+import { TriageStore } from "./triage.server.ts";
+
+type Root = Ctx<PiRoamPrincipal>;
+const unavailable = () => forbidden("ascend: triage unavailable for this session");
+
+async function solePerson(from: SessionId, root: Root): Promise<PersonId> {
+	if ((await root.get(WorkspaceKindOf, { workspace: from })).kind.value !== SessionWorkspace.name) throw unavailable();
+	const shares = await root.get(ShareList, { workspace: from, thing: NO_THING });
+	const watch = await shares.list.watch(root);
+	try {
+		const others = watch.value.rows.filter(({ party }) => party.kind !== "agent" || party.session !== from);
+		const sole = others[0];
+		// Pi reports the inherited owner role in preference to the maker row on an owner's own session.
+		if (
+			others.length !== 1 ||
+			!sole?.rowHere ||
+			sole.party.kind !== "person" ||
+			sole.by.kind !== "system" ||
+			!(sole.by.as === "maker" || (sole.owner && sole.by.as === "owner"))
+		)
+			throw unavailable();
+		return sole.party.person;
+	} finally {
+		await watch.stop();
+	}
+}
+
+async function access(from: SessionId, root: Root) {
+	const person = await solePerson(from, root);
+	const things = await root.get(Things, {});
+	const agent = callerKeyOf({ kind: "agent", session: from });
+	const human = callerKeyOf({ kind: "person", person });
+	async function permits(workspace: WorkspaceId, tick: "present" | "rename") {
+		for (const callerKey of [agent, human]) {
+			const answer = await things.answerOf({ workspace, thing: workspace, callerKey }, root);
+			if (!answer?.ticks.includes(tick)) return false;
+		}
+		return true;
+	}
+	if (!(await permits(from, "present"))) throw unavailable();
+	return { person, permits };
+}
+
+async function visible(from: SessionId, permits: Awaited<ReturnType<typeof access>>["permits"], root: Root) {
+	const selection = await root.get(SelectionList, {
+		selection: EverySession.name,
+		workspace: PI_WORKSPACE,
+		screen: `${ascendPlugin.id("agent-list")}:${from}`,
+	});
+	const watch = await selection.list.watch(root);
+	watch.start(async () => {});
+	try {
+		while (watch.value.moreAfter) await selection.more(root);
+		const visible = new Map<SessionId, SelectionRow>();
+		for (const row of watch.value.rows) {
+			const id = sessionOf(row.row as WorkspaceId);
+			if (await permits(id, "present")) visible.set(id, row);
+		}
+		return visible;
+	} finally {
+		await watch.stop();
+	}
+}
+
+async function list(from: SessionId, args: ListArgs, root: Root) {
+	const { person, permits } = await access(from, root);
+	const rows = await visible(from, permits, root);
+	const data = await (await root.get(TriageStore, {})).snapshot({ person }, root);
+	for (const { btw } of data.btwLinks) rows.delete(btw);
+	const groups = new Map(data.groups.map((g) => [g.id, g.name]));
+	const triage = new Map(data.rows.map((t) => [t.session, t]));
+	const labels = new Map<SessionId, string[]>();
+	for (const { session, label } of data.labels) {
+		const bucket = labels.get(session) ?? [];
+		bucket.push(label);
+		labels.set(session, bucket);
+	}
+	const children = new Map<SessionId, SessionId[]>();
+	for (const { session, parent } of data.rows) {
+		if (!rows.has(session) || !rows.has(parent as SessionId)) continue;
+		const bucket = children.get(parent as SessionId) ?? [];
+		bucket.push(session);
+		children.set(parent as SessionId, bucket);
+	}
+	const projects = new Map<WorkspaceId, boolean>();
+	const sessions: Listed[] = [];
+	const now = Date.now();
+	for (const [session, row] of rows) {
+		const { name, parent: project, attention } = row;
+		const kept = triage.get(session);
+		const answeredAt = (row.summary as SessionSummary | null)?.answeredAt ?? 0;
+		const state =
+			attention === "needs-you"
+				? "waiting"
+				: attention === "working" || attention === "failed"
+					? attention
+					: "quiet";
+		const status = sessionStatusOf({ id: session, name, project, projectName: "", state, answeredAt }, kept, now);
+		const group = kept?.group ?? "";
+		const tags = labels.get(session) ?? [];
+		if (
+			(args.status && status !== args.status) ||
+			(args.group !== undefined && args.group !== group) ||
+			(args.label && !tags.some((tag) => tag.toLowerCase() === args.label?.toLowerCase())) ||
+			(args.search && !name.toLowerCase().includes(args.search.toLowerCase()))
+		)
+			continue;
+		if (!projects.has(project)) projects.set(project, await permits(project, "present"));
+		const shown = projects.get(project) ? project : null;
+		if (args.project && shown !== args.project) continue;
+		const parent = kept?.parent as SessionId | undefined;
+		const settledAt = kept?.settledAt ?? 0;
+		const snoozedUntil = kept?.snoozedUntil ?? 0;
+		sessions.push({
+			session,
+			name,
+			project: shown,
+			status,
+			pinned: kept?.pinned ?? false,
+			settled: settledAt > 0 && answeredAt <= settledAt,
+			snoozed: snoozedUntil > now,
+			snoozedUntil,
+			group,
+			groupName: groups.get(group) ?? "",
+			labels: tags,
+			parent: parent && rows.has(parent) ? parent : null,
+			children: children.get(session) ?? [],
+		});
+	}
+	// The source may have become shared during a long list.
+	if ((await solePerson(from, root)) !== person) throw unavailable();
+	return { sessions };
+}
+
+async function change(from: SessionId, args: Change, root: Root) {
+	const { person, permits } = await access(from, root);
+	const { session } = args;
+	const store = await root.get(TriageStore, {});
+	const targets = args.kind === "nest" && args.parent ? [session, args.parent] : [session];
+	for (const id of targets) {
+		if (
+			!(await permits(id, "rename")) ||
+			(await root.get(WorkspaceKindOf, { workspace: id })).kind.value !== SessionWorkspace.name
+		)
+			throw unavailable();
+	}
+	if (await store.hasSideChat({ person, sessions: targets }, root)) throw unavailable();
+	const key = { person, session };
+	switch (args.kind) {
+		case "labels":
+			return store.editLabels({ ...key, add: args.add ?? [], remove: args.remove ?? [] }, root);
+		case "pin":
+			return store.set({ ...key, pinned: args.pinned }, root);
+		case "settle":
+			return store.set({ ...key, settled: args.settled }, root);
+		case "snooze":
+			return store.set({ ...key, snoozedUntil: args.until ?? 0 }, root);
+		case "nest":
+			return store.set({ ...key, parent: args.parent ?? "" }, root);
+		case "group":
+			return store.set({ ...key, group: args.group ?? "" }, root);
+	}
+}
+
+export function serveAgentTriage(host: FacetHost<PiRoamPrincipal>) {
+	host.serve(
+		AgentTriage,
+		(_params, _principal, { from }, self) => {
+			const runtime = self.registry(ServerRuntime);
+			return {
+				list: (args, ctx) => runtime.value.host.root((root) => list(from, args, root), ctx),
+				change: (args, ctx) => runtime.value.host.root((root) => change(from, args, root), ctx),
+			};
+		},
+		{
+			admit: (_params, principal) =>
+				constant(principal.kind === "worker" ? allow({ from: principal.session }) : deny("ascend: worker only")),
+		},
+	);
+}

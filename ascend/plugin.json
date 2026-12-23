@@ -5,5 +5,5 @@
 	"title": "Ascend",
 	"description": "One streamlined ADE shell around everything: clean Home composer, single Feed triage queue, unified Pi + ACP session list, custom appearance, and live VM status.",
 	"icon": "view_column_2",
-	"requires": ["pi.coding"]
+	"requires": ["pi.coding", "pi.harness"]
 }

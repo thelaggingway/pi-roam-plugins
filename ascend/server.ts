@@ -8,10 +8,12 @@ import { EverySession } from "./contract.ts";
 import { LensesPreference } from "./lenses.ts";
 import { LookPreference } from "./look.ts";
 import { forgetSession, serveTriage } from "./triage.server.ts";
+import { serveAgentTriage } from "./triage-agent.server.ts";
 
 export default defineFacet((host, self) => {
 	serveSelections(host, [EverySession]);
 	serveTriage(host);
+	serveAgentTriage(host);
 	self.contribute(SessionRemoved, forgetSession);
 	self.contribute(Preferences, [LookPreference, LensesPreference]);
 });

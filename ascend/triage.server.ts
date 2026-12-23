@@ -4,6 +4,8 @@
 import {
 	allow,
 	and,
+	arr,
+	bool,
 	constant,
 	deny,
 	eq,
@@ -70,7 +72,7 @@ const GROUPS_MAX = 50;
 const LABELS_MAX = 4000;
 const BTW_MAX = 500;
 
-const TriageStore = ascendPlugin.local("triage-store", {
+export const TriageStore = ascendPlugin.local("triage-store", {
 	version: 1,
 	params: {},
 	members: {
@@ -79,6 +81,19 @@ const TriageStore = ascendPlugin.local("triage-store", {
 		labels: queries(SessionLabel, { of: obj({ person: PersonId }) }),
 		btwLinks: queries(BtwLink, { of: obj({ person: PersonId }) }),
 		set: method(obj({ person: PersonId, ...TRIAGE_CHANGE })),
+		hasSideChat: method(obj({ person: PersonId, sessions: arr(SessionId, { max: 2 }) }), bool()),
+		snapshot: method(
+			obj({ person: PersonId }),
+			obj({
+				rows: arr(Triage),
+				groups: arr(obj({ id: str(), name: str() })),
+				labels: arr(SessionLabel),
+				btwLinks: arr(BtwLink),
+			}),
+		),
+		editLabels: method(
+			obj({ person: PersonId, session: SessionId, add: LABELS_CHANGE.labels, remove: LABELS_CHANGE.labels }),
+		),
 		setLabels: method(obj({ person: PersonId, ...LABELS_CHANGE })),
 		setBtw: method(obj({ person: PersonId, ...BTW_CHANGE })),
 		saveGroup: method(obj({ person: PersonId, ...GROUP_CHANGE }), obj({ id: str() })),
@@ -99,6 +114,15 @@ const nothing = (session: SessionId): Triage => ({
 });
 /** Whether a row says anything but whose and of what it is. */
 const says = (row: Triage) => TRIAGE.some((field) => field !== "session" && Boolean(row[field]));
+
+function cleanLabels(labels: readonly string[]): string[] {
+	const unique = new Map<string, string>();
+	for (const raw of labels) {
+		const label = raw.trim().replace(/^#+/, "").slice(0, 32);
+		if (label && !unique.has(label.toLowerCase())) unique.set(label.toLowerCase(), label);
+	}
+	return [...unique.values()];
+}
 
 export function serveTriage(host: FacetHost<PiRoamPrincipal>): void {
 	host.serve(TriageStore, (_params, self) => {
@@ -177,18 +201,63 @@ export function serveTriage(host: FacetHost<PiRoamPrincipal>): void {
 					else if (old !== undefined) tx.delete(rows, { person, session });
 					return null;
 				}, ctx),
+			hasSideChat: ({ person, sessions }, ctx) =>
+				self.tx(async (tx) => {
+					for (const id of sessions)
+						for await (const _ of tx.rows(
+							btwTable,
+							query(BtwLinks).where((row) => and(eq(row.btw, id), eq(row.person, person))),
+						))
+							return true;
+					return false;
+				}, ctx),
+			snapshot: ({ person }, ctx) =>
+				self.tx(async (tx) => {
+					const kept: Triage[] = [],
+						groupsOf: { id: string; name: string }[] = [],
+						labels: SessionLabel[] = [],
+						btwLinks: BtwLink[] = [];
+					for await (const { person: _person, ...row } of tx.rows(
+						rows,
+						query(Rows).where((r) => eq(r.person, person)),
+					))
+						kept.push(row);
+					for await (const { id, name } of tx.rows(
+						groups,
+						query(Groups).where((r) => eq(r.person, person)),
+					))
+						groupsOf.push({ id, name });
+					for await (const { session, label } of tx.rows(
+						labelsTable,
+						query(SessionLabels).where((r) => eq(r.person, person)),
+					))
+						labels.push({ session, label });
+					for await (const { parent, btw } of tx.rows(
+						btwTable,
+						query(BtwLinks).where((r) => eq(r.person, person)),
+					))
+						btwLinks.push({ parent, btw });
+					return { rows: kept, groups: groupsOf, labels, btwLinks };
+				}, ctx),
+			editLabels: ({ person, session, add, remove }, ctx) =>
+				self.tx(async (tx) => {
+					const current: string[] = [];
+					for await (const row of tx.rows(
+						labelsTable,
+						query(SessionLabels).where((r) => and(eq(r.person, person), eq(r.session, session))),
+					))
+						current.push(row.label);
+					const drop = new Set(cleanLabels(remove).map((label) => label.toLowerCase()));
+					const next = cleanLabels([...current, ...add]).filter((label) => !drop.has(label.toLowerCase()));
+					if (next.length > 20) throw invalid("args", "ascend: at most 20 labels");
+					for (const label of current)
+						if (!next.includes(label)) tx.delete(labelsTable, { person, session, label });
+					for (const label of next) if (!current.includes(label)) tx.put(labelsTable, { person, session, label });
+					return null;
+				}, ctx),
 			setLabels: ({ person, session, labels }, ctx) =>
 				self.tx(async (tx) => {
-					const clean: string[] = [];
-					const seen = new Set<string>();
-					for (const raw of labels) {
-						const trimmed = raw.trim().replace(/^#+/, "").slice(0, 32);
-						if (trimmed === "") continue;
-						const key = trimmed.toLowerCase();
-						if (seen.has(key)) continue;
-						seen.add(key);
-						clean.push(trimmed);
-					}
+					const clean = cleanLabels(labels);
 					tx.deleteWhere(labelsTable, (row) => and(eq(row.person, person), eq(row.session, session)));
 					for (const label of clean) tx.put(labelsTable, { person, session, label });
 					return null;
