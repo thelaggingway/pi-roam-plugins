@@ -9,7 +9,13 @@ import { NewAcpSessionCommand } from "./commands.web.ts";
 import { AcpProviderKind, AcpProviderView, AcpSessionKind, AcpSessionView } from "./contract.ts";
 import { messages } from "./messages.ts";
 import { acpPlugin } from "./plugin.ts";
-import { AcpProviderMake, AcpProviderScreen, AcpProviderStatusLine, PROVIDER_READ } from "./web-provider.tsx";
+import {
+	AcpProviderMake,
+	AcpProviderScreen,
+	AcpProviderSettings,
+	AcpProviderStatusLine,
+	PROVIDER_READ,
+} from "./web-provider.tsx";
 import { AcpSessionRowLine, AcpSessionRowMark, AcpSessionsRailSection } from "./web-rail.tsx";
 import { AcpSessionMake, AcpSessionScreen, SESSION_READ } from "./web-session.tsx";
 
@@ -20,6 +26,7 @@ export default defineFacet((_host, self) => {
 		icon: PlugConnectIcon,
 		make: { component: AcpProviderMake },
 		status: { component: AcpProviderStatusLine, read: PROVIDER_READ },
+		settings: { component: AcpProviderSettings, read: PROVIDER_READ },
 		views: [
 			{
 				id: AcpProviderView,

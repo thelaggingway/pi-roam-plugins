@@ -116,8 +116,17 @@ export function AcpProviderStatusLine({ held }: ThingSettingsProps<typeof AcpPro
 	);
 }
 
+/** Settings face for `acp.provider`: renders auth, binary detection, API key, and model controls inside Settings. */
+export function AcpProviderSettings({ held }: ThingSettingsProps<typeof AcpProviderKind, typeof PROVIDER_READ>) {
+	return <AcpProviderScreen held={held} />;
+}
+
 /** Main provider view: binary detection, ephemeral owner-only auth flow, Secrets API key, and cached catalog. */
-export function AcpProviderScreen({ held }: ThingViewProps<typeof AcpProviderKind, typeof PROVIDER_READ>) {
+export function AcpProviderScreen({
+	held,
+}: {
+	readonly held: ThingViewProps<typeof AcpProviderKind, typeof PROVIDER_READ>["held"];
+}) {
 	const { info } = held.data;
 	const configure = held.can.configure;
 	const action = useAction(held);
