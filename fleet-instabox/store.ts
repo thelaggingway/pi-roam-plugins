@@ -176,7 +176,8 @@ function initialLauncherCommand(): string[] {
 /** Persistent document for fleet controller settings (never stores plaintext secrets). */
 const ControllerDoc = instaboxPlugin.document("controller-config", {
 	schema: StoredController,
-	version: 1,
+	version: 2,
+	migrate: (old) => ({ ...(old as StoredController), githubSecret: false }),
 	persist: true,
 	initial: (): StoredController => ({
 		apiBaseUrl: "https://api.instabox.sh",
