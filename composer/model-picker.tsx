@@ -5,6 +5,7 @@
 // - One-click ★ favorite saving/unsaving synced live with `yash.composer`'s `@alias` presets
 
 import { Button, Skeleton, Text } from "@earendil-works/elanor-react";
+import { PI_WORKSPACE } from "@earendil-works/pi-roam/v1";
 import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import { ModelProvider, type ProviderRows } from "@earendil-works/pi-roam/v1/providers";
 import {
@@ -23,6 +24,7 @@ import { usePreference } from "@earendil-works/pi-roam/v1/web/preferences";
 import type { ModelPickerProps } from "@earendil-works/pi-roam/v1/web/providers";
 import { useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { type AcpPickerBridge, useAcpPickerBridge } from "../shared/acp-bridge.ts";
+import { usePi } from "../shared/sessions/sessions.ts";
 import styles from "./model-picker.module.css";
 import {
 	ALL_THINKING_LEVELS,
@@ -42,7 +44,6 @@ import {
 import { Presets } from "./presets.ts";
 
 const DEFAULT_THINKING: ThinkingLevel = "medium";
-const MAKE_PROVIDER = { kind: ModelProvider.name } as const;
 
 function findOffered(models: readonly ProviderRows[], value: ModelChoice | null) {
 	if (value === null) return undefined;
@@ -76,6 +77,8 @@ export function TabbedModelPicker({
 }: ModelPickerProps) {
 	const popup = usePopup();
 	const acpBridge = useAcpPickerBridge();
+	const pi = usePi();
+	const addTarget = addProvidersAt ?? (pi === PI_WORKSPACE ? undefined : pi);
 	const [addOpen, setAddOpen] = useState(false);
 
 	useImperativeHandle(
@@ -169,10 +172,10 @@ export function TabbedModelPicker({
 						<Popover.Popup aria-label="Model picker" className={styles.popup} data-composer-model-picker="">
 							<PickerPanel
 								acpBridge={acpBridge}
-								addProvidersAt={addProvidersAt}
+								addProvidersAt={addTarget}
 								models={models}
 								onAddProvider={
-									addProvidersAt === undefined
+									addTarget === undefined
 										? undefined
 										: () => {
 												popup.onOpenChange(false);
@@ -188,13 +191,12 @@ export function TabbedModelPicker({
 					</Popover.Positioner>
 				</Popover.Portal>
 			</Popover.Root>
-			{addOpen && addProvidersAt !== undefined ? (
+			{addOpen && addTarget !== undefined ? (
 				<AddThing
+					kind={ModelProvider}
 					onAdded={() => setAddOpen(false)}
 					onClose={() => setAddOpen(false)}
-					opens
-					start={MAKE_PROVIDER}
-					workspace={addProvidersAt}
+					workspace={addTarget}
 				/>
 			) : null}
 		</>
