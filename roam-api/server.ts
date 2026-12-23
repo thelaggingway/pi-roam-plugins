@@ -15,8 +15,8 @@ import {
 	type PersonId,
 	type PiRoamPrincipal,
 } from "@earendil-works/pi-roam/v1";
-import { callerKey, Http, OwnerAccess, ServerRuntime } from "@earendil-works/pi-roam/v1/server";
-import { ApiKeyManager } from "./contract.ts";
+import { callerKey, Http, OwnerAccess, ServerRuntime, thingServer } from "@earendil-works/pi-roam/v1/server";
+import { ApiKeyManager, ApiSettingsKind } from "./contract.ts";
 import { createV1HttpHandler } from "./http.server.ts";
 import { ApiKeyStore, requireRealOwnerSignIn, serveKeyStore } from "./keys.server.ts";
 import { roamApiPlugin } from "./plugin.ts";
@@ -50,6 +50,11 @@ const keyManagerAccess: Admit<typeof ApiKeyManager, PiRoamPrincipal> = (_params,
 
 export default defineFacet((host) => {
 	serveKeyStore(host);
+
+	// Seeded singleton thing so `API (v1)` appears directly inside Global Settings.
+	thingServer(host, ApiSettingsKind, {
+		implement: () => ({}),
+	});
 
 	host.serve(
 		ApiKeyManager,

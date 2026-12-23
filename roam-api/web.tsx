@@ -3,23 +3,54 @@
 
 import { Button, Input } from "@earendil-works/elanor-react";
 import { defineFacet, Translations } from "@earendil-works/pi-roam/v1";
-import { ErrorLine, LockIcon, useAction, useHeld } from "@earendil-works/pi-roam/v1/web";
+import { ErrorLine, LockIcon, thingPage, useAction, useHeld } from "@earendil-works/pi-roam/v1/web";
 import { preferenceSection } from "@earendil-works/pi-roam/v1/web/preferences";
 import { useMemo, useState } from "react";
-import { ApiKeyManager } from "./contract.ts";
+import { AscendViews } from "../ascend/contract.web.ts";
+import { ApiKeyManager, ApiSettingsKind } from "./contract.ts";
 import { messages } from "./messages.ts";
 import { ALL_API_SCOPES, type ApiScope, ENDPOINT_CATALOG, SCOPE_PRESETS } from "./scopes.ts";
 
 const READ_KEYS = ["keys", "audit", "canManage", "basePath"] as const;
 const NO_PARAMS = {} as const;
 
+function RoamApiGlobalSettings() {
+	return <RoamApiSettings />;
+}
+
+function RoamApiAscendView() {
+	return (
+		<div style={{ padding: "20px 24px", overflowY: "auto", height: "100%" }}>
+			<RoamApiSettings />
+		</div>
+	);
+}
+
 export default defineFacet((_host, self) => {
+	thingPage(self, ApiSettingsKind, {
+		title: messages.message("preferencesTitle"),
+		icon: LockIcon,
+		views: [],
+		configuration: true,
+		settings: { component: RoamApiGlobalSettings },
+	});
 	preferenceSection(self, {
 		name: "roam-api",
 		title: messages.message("preferencesTitle"),
 		icon: LockIcon,
 		component: RoamApiSettings,
 	});
+	self.contribute(AscendViews, [
+		{
+			id: "roam-api",
+			label: "API (v1)",
+			description: "Mint & revoke API keys, inspect endpoints & audit log",
+			icon: LockIcon,
+			hue: "light-dark(#0f766e, #2dd4bf)",
+			order: 42,
+			component: RoamApiAscendView,
+		},
+	]);
 	self.contribute(Translations, messages.translations);
 });
 

@@ -1,6 +1,7 @@
 // Shared contract for `roam-api`: owner-only native API key management (NEVER callable via external API keys).
 
 import {
+	admin,
 	arr,
 	bool,
 	EpochMs,
@@ -15,7 +16,18 @@ import {
 	str,
 	union,
 } from "@earendil-works/pi-roam/v1";
+import { messages } from "./messages.ts";
 import { roamApiPlugin } from "./plugin.ts";
+
+/** Seeded singleton thing anchoring `API (v1)` directly inside Global Settings. */
+export const ApiSettingsKind = roamApiPlugin.thing("settings", {
+	version: 1,
+	seed: { name: "API (v1)", input: {} },
+	input: obj({}),
+	ticks: {
+		view: { label: messages.message("preferencesTitle"), atLeast: admin, for: "people", gives: [] },
+	},
+});
 
 export const ApiKeyMetadata = obj({
 	id: str({ min: 1, max: 64 }),
