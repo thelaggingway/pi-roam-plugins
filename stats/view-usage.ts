@@ -123,3 +123,8 @@ export function resolveContextWindow(
 
 	return 0;
 }
+
+/** Undefined means Stats is still loading. Only a confirmed empty conversation needs transcript entries. */
+export function contextSources(rows: readonly { readonly contextWindow: number }[] | undefined) {
+	return { view: rows?.length === 0, models: rows !== undefined && (rows.at(-1)?.contextWindow ?? 0) <= 0 };
+}

@@ -3,10 +3,11 @@
 
 import { Button, SegmentedControl } from "@earendil-works/elanor-react";
 import type { ConversationKey } from "@earendil-works/pi-roam/v1/harness";
-import { AddIcon, CloseIcon, ErrorLine, useAction } from "@earendil-works/pi-roam/v1/web";
+import { AddIcon, CloseIcon, ErrorLine, useAction, usePreHold } from "@earendil-works/pi-roam/v1/web";
 import { usePreference } from "@earendil-works/pi-roam/v1/web/preferences";
 import { markOf, reasonOf, SessionMark, TimeAgo, useSessionAgent } from "@earendil-works/pi-roam/v1/web/sessions";
 import {
+	memo,
 	type PointerEvent as Press,
 	useEffect,
 	useEffectEvent,
@@ -18,6 +19,7 @@ import {
 import type { AscendViewProps } from "../ascend/contract.web.ts";
 import { isAway } from "../ascend/tree.ts";
 import { useTriage } from "../ascend/use-triage.ts";
+import { prepareSession } from "../shared/sessions/ahead.ts";
 import pieces from "../shared/sessions/pieces.module.css";
 import { type Session, usePi, useSessions } from "../shared/sessions/sessions.ts";
 import { MainTalk, Talk } from "../shared/sessions/talk.tsx";
@@ -306,7 +308,11 @@ export function Canvas({ openSession }: AscendViewProps) {
 					{peeked.agent === undefined ? (
 						<MainTalk key={peeked.session.id} session={peeked.session.id} />
 					) : (
-						<Talk conversation={peeked.agent.key} key={peeked.agent.key} session={peeked.session.id} />
+						<Talk
+							conversation={peeked.agent.key}
+							key={`${peeked.session.id}:${peeked.agent.key}`}
+							session={peeked.session.id}
+						/>
 					)}
 				</aside>
 			)}
@@ -320,7 +326,7 @@ function columnsOf(cards: number): number {
 
 const SUBAGENTS = ["subagents"] as const;
 
-function Card({
+const Card = memo(function Card({
 	session,
 	peeked,
 	onPeek,
@@ -330,6 +336,7 @@ function Card({
 	readonly peeked: string | undefined;
 	readonly onPeek: (peeked: Peeked) => void;
 }) {
+	const preHold = usePreHold();
 	const agent = useSessionAgent(session.id, SUBAGENTS);
 	const helpers = agent.kind === "ready" ? agent.held.data.subagents.rows.toReversed() : [];
 	return (
@@ -338,6 +345,9 @@ function Card({
 				aria-pressed={peeked === "main"}
 				data-state={session.state}
 				onClick={() => onPeek({ session })}
+				onPointerDown={(e) => {
+					if (e.button === 0) prepareSession(preHold, session.id, session.row);
+				}}
 				type="button"
 			>
 				<b>{session.name}</b>
@@ -355,6 +365,9 @@ function Card({
 						<li key={conversation}>
 							<button
 								aria-pressed={peeked === conversation}
+								onPointerDown={(e) => {
+									if (e.button === 0) prepareSession(preHold, session.id, session.row, conversation);
+								}}
 								onClick={() => onPeek({ session, agent: { name, key: conversation } })}
 								type="button"
 							>
@@ -367,4 +380,4 @@ function Card({
 			)}
 		</div>
 	);
-}
+});

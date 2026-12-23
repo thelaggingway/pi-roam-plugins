@@ -3,10 +3,11 @@
 import type { SessionId } from "@earendil-works/pi-roam/v1";
 import type { ConversationKey } from "@earendil-works/pi-roam/v1/harness";
 import { AgentConversation } from "@earendil-works/pi-roam/v1/sessions";
-import { ErrorLine, useHeld } from "@earendil-works/pi-roam/v1/web";
+import { ErrorLine, NotAvailable, useHeld, usePreHold } from "@earendil-works/pi-roam/v1/web";
 import { useMainConversation } from "@earendil-works/pi-roam/v1/web/sessions";
 import {
 	AttachDrop,
+	preHoldSessionComposer,
 	type Quote,
 	SessionComposer,
 	type SessionComposerHandle,
@@ -14,13 +15,13 @@ import {
 	TranscriptDock,
 	useMarkRead,
 } from "@earendil-works/pi-roam/v1/web/transcript";
-import { useCallback, useRef } from "react";
+import { memo, useCallback, useEffect, useRef } from "react";
 import styles from "./pieces.module.css";
 
 const NO_READ = [] as const;
 
 /** Conversation `conversation` of `session`; without `writes`, only to read. */
-export function Talk({
+export const Talk = memo(function Talk({
 	session,
 	conversation,
 	writes = true,
@@ -32,6 +33,10 @@ export function Talk({
 	readonly onShown?: Parameters<typeof Transcript>[0]["onShown"];
 }) {
 	const feed = useHeld(AgentConversation, { session, conversation }, NO_READ);
+	const preHold = usePreHold();
+	useEffect(() => {
+		if (writes) preHoldSessionComposer(preHold, session, conversation);
+	}, [writes, preHold, session, conversation]);
 	const may = writes && feed.kind === "ready" && feed.held.can.send !== undefined;
 	const composer = useRef<SessionComposerHandle>(null);
 	const quote = useCallback((quoted: Quote) => composer.current?.quote(quoted), []);
@@ -54,18 +59,24 @@ export function Talk({
 			</div>
 		</AttachDrop>
 	);
-}
+});
 
 /** `session`'s main conversation; what it shows counts as read. */
-export function MainTalk({ session }: { readonly session: SessionId }) {
+export const MainTalk = memo(function MainTalk({ session }: { readonly session: SessionId }) {
 	const main = useMainConversation(session);
 	const read = useMarkRead(session);
 	if (main.kind === "failed") return <ErrorLine text={main.error} />;
-	if (main.kind !== "ready") return null;
+	if (main.kind === "unavailable") return <NotAvailable />;
+	if (main.kind === "loading")
+		return (
+			<div className={styles.talk}>
+				<Transcript session={session} conversation={undefined} />
+			</div>
+		);
 	return (
 		<>
 			<ErrorLine text={read.error} />
 			<Talk conversation={main.main} onShown={read.onShown} session={session} />
 		</>
 	);
-}
+});

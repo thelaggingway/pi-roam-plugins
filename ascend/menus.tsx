@@ -29,6 +29,7 @@ import {
 	SmartToyIcon,
 	useCommandKeys,
 	usePopup,
+	usePreHold,
 	useRegistry,
 	useThings,
 	ViewColumn2Icon,
@@ -38,6 +39,7 @@ import { useModalRouteHref } from "@earendil-works/pi-roam/v1/web/kit";
 import { PreferenceSections } from "@earendil-works/pi-roam/v1/web/preferences";
 import { type ComponentType, type ReactNode, useState } from "react";
 import { AcpProviderKind } from "../acp/contract.ts";
+import { prepareSession } from "../shared/sessions/ahead.ts";
 import { acpHarnessLabel } from "./acp-sessions.tsx";
 import styles from "./ascend.module.css";
 import { ToggleZenCommand } from "./commands.web.ts";
@@ -55,6 +57,7 @@ type Entry = {
 	readonly hue?: string | undefined;
 	readonly command?: Command | undefined;
 	readonly current?: boolean;
+	readonly prepare?: () => void;
 	readonly to: (() => void) | string;
 };
 
@@ -84,6 +87,7 @@ export function ViewsMenu({ shell, side, children }: MenuProps) {
 
 function Directory({ shell, close }: { readonly shell: Shell; readonly close: () => void }) {
 	const { views, spot, go, sessions, acpSessions, zen } = shell;
+	const preHold = usePreHold();
 	const [query, setQuery] = useState("");
 	const limit = query === "" ? 4 : 12;
 	const recentEntries: Entry[] = [
@@ -91,6 +95,7 @@ function Directory({ shell, close }: { readonly shell: Shell; readonly close: ()
 			(session): Entry => ({
 				id: session.id,
 				label: session.name,
+				prepare: () => prepareSession(preHold, session.id, session.row),
 				to: () => go(sessionSpot(session.id)),
 			}),
 		),
@@ -174,6 +179,9 @@ function Directory({ shell, close }: { readonly shell: Shell; readonly close: ()
 									data-ascend-entry={id}
 									key={id}
 									onClick={() => open(entry)}
+									onPointerDown={(event) => {
+										if (event.button === 0) entry.prepare?.();
+									}}
 									type="button"
 								>
 									{Icon === undefined ? null : (
@@ -256,8 +264,7 @@ const AT_PI = [
 function useSettings({ go, spot, pi, fleet }: Shell): readonly Entry[] {
 	const mine = useModalRouteHref();
 	const things = useThings(pi);
-	const providers = useThings(pi, { kind: ModelProvider });
-	const acpProviders = useThings(pi, { kind: AcpProviderKind });
+
 	const own = (id: string, label: string, icon: ComponentType, note: string): Entry => ({
 		id,
 		label,
@@ -277,8 +284,8 @@ function useSettings({ go, spot, pi, fleet }: Shell): readonly Entry[] {
 	const presets = sections.some(({ name }) => name === "presets");
 	const hasCompaction = sections.some(({ name }) => name === "compaction");
 	const rows = things.kind === "ready" ? things.rows : [];
-	const provider = providers.kind === "ready" ? providers.rows[0] : undefined;
-	const acpProvider = acpProviders.kind === "ready" ? acpProviders.rows[0] : undefined;
+	const provider = rows.find((row) => row.kind === ModelProvider.name);
+	const acpProvider = rows.find((row) => row.kind === AcpProviderKind.name);
 	return [
 		own("appearance", "Appearance", ViewColumn2Icon, "Theme, custom colors, wallpaper"),
 		own("preferences", "Preferences", SettingsIcon, "Theme, language, transcript"),

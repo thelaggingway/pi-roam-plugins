@@ -4,10 +4,12 @@ import type { ModelId, ProviderId, ProviderRows } from "@earendil-works/pi-roam/
 import type { AcpProviderId } from "../../acp/contract.ts";
 import type { AcpBridgeProvider } from "../../shared/acp-bridge.ts";
 import {
+	buildPickerSearch,
 	buildProviderTabs,
 	filterPickerItems,
 	groupPickerItems,
 	initialTabId,
+	pickerOrder,
 	shortProviderLabel,
 	toggleFavoritePreset,
 	updateFavoriteThinking,
@@ -145,6 +147,28 @@ describe("tabbed model picker logic", () => {
 			sections.map((s) => s.label),
 			["Coralbricks", "Boundless"],
 		);
+	});
+
+	it("reuses results across searches and ranks aliases, provider words and ACP defaults", () => {
+		const search = buildPickerSearch({
+			models: MODELS,
+			presets: PRESETS,
+			acpProviders: [...ACP, { ...ACP[0]!, providerId: "empty" as AcpProviderId, models: [] }],
+		});
+		const favorite = search("FLASH")[0];
+		assert.equal(favorite?.key, "prov-bifrost:Coralbricks/deepseek-v4.1-flash");
+		assert.equal(search("  @flash   bifrost ")[0], favorite);
+		assert.equal(search("acp default")[0]?.key, "acp:empty:default");
+		assert.equal(search("acp neon")[0]?.key, "acp:acp-agy:gemini-4-neon");
+		assert.deepEqual(search("absent"), []);
+	});
+
+	it("uses displayed vendor order for Enter when a catalog interleaves vendors", () => {
+		const tabId = "native:prov-bifrost";
+		const items = filterPickerItems({ tabId, query: "", models: MODELS, presets: PRESETS });
+		const third = { ...items[0]!, key: "another" };
+		const sections = groupPickerItems([...items, third], "", tabId);
+		assert.deepEqual(pickerOrder(sections), [items[0], third, items[1]]);
 	});
 
 	it("toggles favorite presets and updates their thinking level inline", () => {

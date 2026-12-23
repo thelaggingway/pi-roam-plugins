@@ -1,9 +1,10 @@
 // Ascend's piece of the address: a view, then that view's own piece. Both Pi sessions (`/session/<id>`)
 // and ACP sessions (`/acp/<thingId>[/<workspaceId>]`) open inside Ascend cleanly.
 
-import { checkValue, type SessionId, type ThingId, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { checkValue, type SessionId, sessionOf, type ThingId, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { ConversationKey } from "@earendil-works/pi-roam/v1/harness";
-import type { RouteShape } from "@earendil-works/pi-roam/v1/web";
+import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
+import type { AppProps, RouteShape } from "@earendil-works/pi-roam/v1/web";
 
 export type Spot = { readonly view: string; readonly piece: readonly string[] };
 
@@ -24,6 +25,21 @@ export const ascendRoute: RouteShape<Spot> = {
 /** `session`, or one of its subagents' conversations. */
 export function sessionSpot(session: SessionId, helper?: ConversationKey): Spot {
 	return { view: "session", piece: helper === undefined ? [session] : [session, helper] };
+}
+
+/** Only a focused session workspace supplies the implicit thread. Explicit app pieces win. */
+export function spotAt(
+	spot: Spot,
+	focus: AppProps<Spot>["focus"],
+	path: readonly Pick<AppProps<Spot>["path"][number], "kind" | "workspace">[],
+): Spot {
+	const end = path.at(-1);
+	return spot.view === "home" &&
+		focus?.kind === "workspace" &&
+		end?.workspace === focus.workspace &&
+		end.kind === SessionWorkspace.name
+		? sessionSpot(sessionOf(focus.workspace))
+		: spot;
 }
 
 /** An ACP session (`acp.session`) opened inside Ascend. */

@@ -29,7 +29,7 @@ import {
 import { usePreference } from "@earendil-works/pi-roam/v1/web/preferences";
 import { ModelPicker, useSessionModels } from "@earendil-works/pi-roam/v1/web/providers";
 import { LocationPicker, useSessionAgent } from "@earendil-works/pi-roam/v1/web/sessions";
-import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { AcpProviderKind } from "../acp/contract.ts";
 import type { AscendViewProps } from "../ascend/contract.web.ts";
 import {
@@ -132,7 +132,7 @@ const DEFAULT_BIG_VM_SIZE = "8/16384";
 type Sending = { readonly swarm: SwarmRun; readonly text: string };
 type SharedBoxSource = "existing" | "provision";
 
-function WatchFleetVm({
+const WatchFleetVm = memo(function WatchFleetVm({
 	workspace,
 	thing,
 	name,
@@ -154,7 +154,7 @@ function WatchFleetVm({
 		onReport({ thing, name, cloudMachineId, machineName, cloudState, workspaceDir });
 	}, [thing, name, cloudMachineId, machineName, cloudState, workspaceDir, onReport]);
 	return null;
-}
+});
 
 function acpHandsSelectValue(hands: AcpHandsTarget | undefined): string {
 	if (hands === undefined || hands.mode === "local") return "local";
@@ -187,7 +187,8 @@ function NewSwarm({ pi, onOpen }: { readonly pi: WorkspaceId; readonly onOpen: (
 		setVmDetails((cur) => {
 			const prev = cur.get(info.thing);
 			if (
-				prev?.machineName === info.machineName &&
+				prev?.name === info.name &&
+				prev.machineName === info.machineName &&
 				prev?.cloudMachineId === info.cloudMachineId &&
 				prev?.cloudState === info.cloudState &&
 				prev?.workspaceDir === info.workspaceDir
@@ -230,7 +231,7 @@ function NewSwarm({ pi, onOpen }: { readonly pi: WorkspaceId; readonly onOpen: (
 	const [expanded, setExpanded] = useState<ReadonlySet<number>>(() => new Set());
 	const [sending, setSending] = useState<Sending>();
 	const action = useAction();
-	const seats = ownSeats ?? firstWorkers(models);
+	const seats = useMemo(() => ownSeats ?? firstWorkers(models), [ownSeats, models]);
 	const lead = ownLead ?? seats[0]?.model;
 	const chosenSize = INSTABOX_SIZE_PRESETS.find((preset) => preset.value === vmSize) ?? INSTABOX_SIZE_PRESETS[0];
 

@@ -2,18 +2,21 @@
 // Pi's server waits, then keeps the sign-in as it does in a terminal.
 
 import { Button } from "@earendil-works/elanor-react";
-import { ErrorLine, useAction } from "@earendil-works/pi-roam/v1/web";
+import { ErrorLine, useAction, useHeld } from "@earendil-works/pi-roam/v1/web";
 import { useState } from "react";
 import { Card, Facts, ui } from "../shared/ui.tsx";
 import type { Account } from "./app.tsx";
+import { Instabox } from "./contract.ts";
 import { Sure } from "./parts.tsx";
 
 /** Shown signed out, over the invented account. */
 export function SignInBanner({ account }: { readonly account: Account }) {
 	const { signIn, cancelSignIn } = account.plain;
-	const { login } = account.data;
+	const hold = useHeld(Instabox, {}, ["login"]);
 	const action = useAction(account);
 	const [copied, setCopied] = useState(false);
+	if (hold.kind !== "ready") return hold.kind === "failed" ? <ErrorLine text={hold.error} /> : null;
+	const { login } = hold.held.data;
 	return (
 		<section className={ui.banner} data-instabox-demo="" data-instabox-login={login.state}>
 			{login.state === "waiting" ? (

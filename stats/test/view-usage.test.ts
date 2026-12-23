@@ -2,9 +2,19 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import type { ProviderRows } from "@earendil-works/pi-roam/v1/providers";
-import { resolveContextWindow, usageFromViewEntries } from "../view-usage.ts";
+import { contextSources, resolveContextWindow, usageFromViewEntries } from "../view-usage.ts";
 
 describe("stats live transcript fallback & context window resolution", () => {
+	it("waits for Stats and releases the transcript and catalog independently", () => {
+		assert.deepEqual(contextSources(undefined), { view: false, models: false });
+		assert.deepEqual(contextSources([]), { view: true, models: true });
+		assert.deepEqual(contextSources([{ contextWindow: 0 }]), { view: false, models: true });
+		assert.deepEqual(contextSources([{ contextWindow: 0 }, { contextWindow: 200000 }]), {
+			view: false,
+			models: false,
+		});
+	});
+
 	it("extracts real context tokens, breakdown, and spend directly from ConversationView entries", () => {
 		const entries = [
 			{ model: [{ role: "user", content: "hi" }] },

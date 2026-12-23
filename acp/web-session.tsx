@@ -11,7 +11,7 @@ import {
 	useMakeState,
 	useThings,
 } from "@earendil-works/pi-roam/v1/web";
-import { useId, useState } from "react";
+import { memo, useId, useState } from "react";
 import {
 	type AcpPendingElicitation,
 	type AcpPendingPermission,
@@ -20,6 +20,7 @@ import {
 	type AcpSessionInput,
 	type AcpSessionKind,
 	type AcpToolCallItem,
+	type AcpTranscriptItem,
 } from "./contract.ts";
 import styles from "./web.module.css";
 
@@ -239,42 +240,7 @@ export function AcpSessionScreen({ held }: ThingViewProps<typeof AcpSessionKind,
 			) : null}
 
 			{/* Live Streaming Transcript */}
-			<div className={styles.transcript} data-acp-transcript="">
-				{session.transcript.length === 0 ? (
-					<Text className={styles.muted}>Send a prompt to start working with this ACP agent.</Text>
-				) : (
-					session.transcript.map((item) =>
-						item.role === "user" ? (
-							<div className={styles.turnUser} data-acp-turn="user" key={item.id}>
-								{item.text}
-							</div>
-						) : (
-							<div className={styles.turnAssistant} data-acp-turn="assistant" key={item.id}>
-								{item.thought ? (
-									<details className={styles.thoughtBox} data-acp-thought="">
-										<summary>Thinking</summary>
-										<div className={styles.thoughtContent}>{item.thought}</div>
-									</details>
-								) : null}
-
-								{item.tools.map((tool) => (
-									<ToolCard key={tool.id} tool={tool} />
-								))}
-
-								{item.text ? (
-									<div data-acp-assistant-text="" style={{ whiteSpace: "pre-wrap" }}>
-										{item.text}
-									</div>
-								) : item.status === "streaming" ? (
-									<Text className={styles.muted}>Streaming response...</Text>
-								) : null}
-
-								{item.error ? <Text className={styles.badgeError}>{item.error}</Text> : null}
-							</div>
-						),
-					)
-				)}
-			</div>
+			<SessionTranscript items={session.transcript} />
 
 			{/* Live Permission Bar (never auto-approved) */}
 			{session.pendingPermission && operate !== undefined ? (
@@ -386,6 +352,48 @@ export function AcpSessionScreen({ held }: ThingViewProps<typeof AcpSessionKind,
 		</div>
 	);
 }
+
+// Draft typing and permission inputs leave the transcript and formatted tool diffs alone.
+const SessionTranscript = memo(function SessionTranscript({ items }: { readonly items: readonly AcpTranscriptItem[] }) {
+	return (
+		<div className={styles.transcript} data-acp-transcript="">
+			{items.length === 0 ? (
+				<Text className={styles.muted}>Send a prompt to start working with this ACP agent.</Text>
+			) : (
+				items.map((item) =>
+					item.role === "user" ? (
+						<div className={styles.turnUser} data-acp-turn="user" key={item.id}>
+							{item.text}
+						</div>
+					) : (
+						<div className={styles.turnAssistant} data-acp-turn="assistant" key={item.id}>
+							{item.thought ? (
+								<details className={styles.thoughtBox} data-acp-thought="">
+									<summary>Thinking</summary>
+									<div className={styles.thoughtContent}>{item.thought}</div>
+								</details>
+							) : null}
+
+							{item.tools.map((tool) => (
+								<ToolCard key={tool.id} tool={tool} />
+							))}
+
+							{item.text ? (
+								<div data-acp-assistant-text="" style={{ whiteSpace: "pre-wrap" }}>
+									{item.text}
+								</div>
+							) : item.status === "streaming" ? (
+								<Text className={styles.muted}>Streaming response...</Text>
+							) : null}
+
+							{item.error ? <Text className={styles.badgeError}>{item.error}</Text> : null}
+						</div>
+					),
+				)
+			)}
+		</div>
+	);
+});
 
 function ToolCard({ tool }: { readonly tool: AcpToolCallItem }) {
 	return (

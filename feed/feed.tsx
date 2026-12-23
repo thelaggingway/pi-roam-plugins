@@ -12,12 +12,14 @@ import {
 	OpenInFullIcon,
 	TaskAltIcon,
 	useCommand,
+	usePreHold,
 } from "@earendil-works/pi-roam/v1/web";
 import { markOf, reasonOf, SessionMark, TimeAgo } from "@earendil-works/pi-roam/v1/web/sessions";
 import { useMemo, useState } from "react";
 import type { AscendViewProps } from "../ascend/contract.web.ts";
 import { isAway } from "../ascend/tree.ts";
 import { useTriage } from "../ascend/use-triage.ts";
+import { prepareSession } from "../shared/sessions/ahead.ts";
 import { useArchive } from "../shared/sessions/archive.ts";
 import pieces from "../shared/sessions/pieces.module.css";
 import { type Session, usePi, useSessions } from "../shared/sessions/sessions.ts";
@@ -28,6 +30,7 @@ import styles from "./feed.module.css";
 
 export function Feed({ piece, onPiece, openSession }: AscendViewProps) {
 	const sessions = useSessions(usePi());
+	const preHold = usePreHold();
 	const triage = useTriage();
 	const [feed, setFeed] = useState<FeedKey>("you");
 	const [kept, setKept] = useState<Deck>({ feed, ids: [] });
@@ -46,10 +49,12 @@ export function Feed({ piece, onPiece, openSession }: AscendViewProps) {
 				}),
 		[sessions.rows, triage.of, triage.btwSessionIds, now],
 	);
-	const deck = dealt(kept, feed, annotated);
+	const deck = useMemo(() => dealt(kept, feed, annotated), [kept, feed, annotated]);
 	if (deck !== kept) setKept(deck);
-	const byId = new Map(annotated.map((session) => [session.id as string, session]));
-	const cards = deck.ids.flatMap((id) => byId.get(id) ?? []);
+	const cards = useMemo(() => {
+		const byId = new Map(annotated.map((session) => [session.id as string, session]));
+		return deck.ids.flatMap((id) => byId.get(id) ?? []);
+	}, [deck.ids, annotated]);
 	const at = Math.max(
 		0,
 		cards.findIndex(({ id }) => id === piece[0]),
@@ -57,8 +62,10 @@ export function Feed({ piece, onPiece, openSession }: AscendViewProps) {
 	const shown = cards[at];
 	const show = (index: number) => {
 		const next = cards[index];
-		if (next !== undefined) onPiece([next.id], "push");
-		else onPiece([], "replace");
+		if (next !== undefined) {
+			prepareSession(preHold, next.id, next.row);
+			onPiece([next.id], "push");
+		} else onPiece([], "replace");
 	};
 	useCommand(NextFeedCardCommand, at < cards.length - 1 ? () => show(at + 1) : undefined);
 	useCommand(PrevFeedCardCommand, at > 0 ? () => show(at - 1) : undefined);

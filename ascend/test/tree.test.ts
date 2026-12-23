@@ -281,3 +281,27 @@ describe("the sidebar's list", () => {
 		);
 	});
 });
+
+it("shares direct matches with sections without filtering twice or acting on parent context", () => {
+	const sessions = [session("parent"), session("child")];
+	let lookups = 0;
+	const args = {
+		sessions,
+		triage: new Map([kept("child", { parent: "parent" })]),
+		groups: [],
+		machineOf: () => {
+			lookups++;
+			return "vm";
+		},
+		filter: { ...NO_FILTER, machines: ["vm"], query: " CHILD  shop " },
+		now: 100,
+		by: "none" as const,
+	};
+	const matches = matchedSessionsOf(args);
+	const firstPass = lookups;
+	const sections = sectionsOf(args, matches);
+	assert.deepEqual(matches, [sessions[1]]);
+	assert.equal(sections[0]?.nodes[0]?.session, sessions[0]);
+	assert.deepEqual(sections[0]?.nodes[0]?.children, matches);
+	assert.equal(lookups, firstPass);
+});

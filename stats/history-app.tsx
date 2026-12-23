@@ -7,9 +7,11 @@ import {
 	ErrorLine,
 	type Held,
 	NotAvailable,
+	preHoldLocate,
 	useAction,
 	useHeld,
 	useLinks,
+	usePreHold,
 	useTargetNames,
 } from "@earendil-works/pi-roam/v1/web";
 import { useEffect, useMemo, useState } from "react";
@@ -39,7 +41,7 @@ export function HistoryApp({ openSession }: { readonly openSession?: (session: S
 	const hold = useHeld(StatsHistory, NO_PARAMS, READ);
 	switch (hold.kind) {
 		case "loading":
-			return null;
+			return <output className={styles.empty}>Loading session history…</output>;
 		case "unavailable":
 			return <NotAvailable />;
 		case "failed":
@@ -110,7 +112,11 @@ function History({
 					</SegmentedControl.Root>
 				</header>
 				<ErrorLine text={action.error} />
-				{answer === undefined ? null : answer.report.totals.responses === 0 ? (
+				{answer === undefined ? (
+					action.error === undefined ? (
+						<output className={styles.empty}>Loading session history…</output>
+					) : null
+				) : answer.report.totals.responses === 0 ? (
 					<p className={styles.empty}>No responses in this range.</p>
 				) : (
 					<Shown {...answer} openSession={openSession} />
@@ -223,6 +229,7 @@ function Tiles({ totals, sessionCount }: { readonly totals: Totals; readonly ses
 
 function Sessions({ rows, count, openSession }: Opens & { readonly rows: Report["sessions"]; readonly count: number }) {
 	const links = useLinks();
+	const preHold = usePreHold();
 	const workspaces = useMemo(() => rows.map((row) => row.session as SessionId), [rows]);
 	const names = useTargetNames(useMemo(() => ({ workspaces, things: [] }), [workspaces]));
 	return (
@@ -257,9 +264,25 @@ function Sessions({ rows, count, openSession }: Opens & { readonly rows: Report[
 											<a
 												className={styles.name}
 												onClick={(event) => {
-													if (openSession === undefined || event.metaKey || event.ctrlKey) return;
+													if (
+														event.button !== 0 ||
+														event.metaKey ||
+														event.ctrlKey ||
+														event.shiftKey ||
+														event.altKey
+													)
+														return;
 													event.preventDefault();
-													openSession(row.session);
+													if (openSession) openSession(row.session);
+													else
+														links.open(
+															{ kind: "workspace", workspace: row.session },
+															{ kind: "default" },
+														);
+												}}
+												onPointerDown={(event) => {
+													if (event.button === 0 && !openSession)
+														preHoldLocate(preHold, { kind: "workspace", workspace: row.session });
 												}}
 												href={links.href(
 													{ kind: "workspace", workspace: row.session },

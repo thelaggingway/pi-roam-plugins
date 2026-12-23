@@ -15,7 +15,7 @@ import { SecretsTab } from "./secrets.tsx";
 import { SignInBanner, SignInPart } from "./sign-in.tsx";
 import { PortsTab, SnapshotsTab, UsageTab } from "./tabs.tsx";
 
-const READ = ["connection", "revision", "login"] as const;
+const READ = ["connection", "revision"] as const;
 const NO_PARAMS = {};
 /** The list is read again this often while the page shows: it wakes no machine. */
 const FLEET_MS = 15_000;
@@ -30,7 +30,7 @@ export function InstaboxAppView({
 	const hold = useHeld(Instabox, NO_PARAMS, READ);
 	switch (hold.kind) {
 		case "loading":
-			return null;
+			return <output className={ui.muted}>Loading Instabox…</output>;
 		case "unavailable":
 			return <NotAvailable />;
 		case "failed":

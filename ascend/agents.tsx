@@ -4,7 +4,7 @@
 import type { SessionId } from "@earendil-works/pi-roam/v1";
 import type { ConversationKey } from "@earendil-works/pi-roam/v1/harness";
 import { useSessionAgent } from "@earendil-works/pi-roam/v1/web/sessions";
-import { memo, useCallback, useEffect, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import type { Session } from "../shared/sessions/sessions.ts";
 
 export type Helper = {
@@ -20,15 +20,31 @@ const READ = ["location", "subagents"] as const;
 
 /** The agents of `sessions` as they are told, and what tells them, to be drawn anywhere. */
 export function useAgents(sessions: readonly Session[]) {
-	const [agents, setAgents] = useState<Agents>(new Map());
+	const [agents, setAgents] = useState<Agents>(() => new Map());
 	const onTold = useCallback((session: SessionId, agent: Agent) => {
 		setAgents((now) => {
 			// Told again as its worker reports: the same words render nothing.
-			if (JSON.stringify(now.get(session)) === JSON.stringify(agent)) return now;
+			const prev = now.get(session);
+			if (
+				prev &&
+				prev.machine === agent.machine &&
+				prev.helpers.length === agent.helpers.length &&
+				prev.helpers.every((one, i) => {
+					const next = agent.helpers[i]!;
+					return (
+						one.key === next.key && one.name === next.name && one.model === next.model && one.run === next.run
+					);
+				})
+			)
+				return now;
 			return new Map(now).set(session, agent);
 		});
 	}, []);
-	return { agents, watch: sessions.map(({ id }) => <Watch key={id} onTold={onTold} session={id} />) };
+	const watch = useMemo(
+		() => sessions.map(({ id }) => <Watch key={id} onTold={onTold} session={id} />),
+		[sessions, onTold],
+	);
+	return { agents, watch };
 }
 
 const Watch = memo(function Watch({

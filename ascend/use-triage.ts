@@ -40,9 +40,7 @@ export function useTriage(): TriageDesk {
 	const groups = mine?.data.groups ?? NONE;
 	const labels = mine?.data.labels ?? NONE;
 	const btwLinks = mine?.data.btwLinks ?? NONE;
-	return useMemo(() => {
-		const run = <T>(call: (plain: Plain, ctx: Context) => Promise<T>) =>
-			mine === undefined ? undefined : overlap((ctx) => call(mine.plain, ctx));
+	const { labelsOf, allLabels } = useMemo(() => {
 		const labelsOf = new Map<string, string[]>();
 		const unique = new Set<string>();
 		for (const row of labels) {
@@ -53,14 +51,23 @@ export function useTriage(): TriageDesk {
 		}
 		for (const list of labelsOf.values()) list.sort((a, b) => a.localeCompare(b));
 		const allLabels = [...unique].sort((a, b) => a.localeCompare(b));
+		return { labelsOf, allLabels };
+	}, [labels]);
+	const { btwOf, btwSessionIds } = useMemo(() => {
 		const btwOf = new Map<string, SessionId>();
 		const btwSessionIds = new Set<string>();
 		for (const link of btwLinks) {
 			btwOf.set(link.parent, link.btw);
 			btwSessionIds.add(link.btw);
 		}
+		return { btwOf, btwSessionIds };
+	}, [btwLinks]);
+	const of = useMemo(() => new Map(rows.map((row) => [row.session as string, row])), [rows]);
+	return useMemo(() => {
+		const run = <T>(call: (plain: Plain, ctx: Context) => Promise<T>) =>
+			mine === undefined ? undefined : overlap((ctx) => call(mine.plain, ctx));
 		return {
-			of: new Map(rows.map((row) => [row.session as string, row])),
+			of,
 			groups,
 			labelsOf,
 			allLabels,
@@ -86,5 +93,5 @@ export function useTriage(): TriageDesk {
 			dropGroup: (id) => void run((plain, ctx) => plain.dropGroup({ id }, ctx)),
 			error: hold.kind === "failed" ? hold.error : error,
 		};
-	}, [rows, groups, labels, btwLinks, mine, overlap, error, hold]);
+	}, [rows, groups, of, labelsOf, allLabels, btwOf, btwSessionIds, mine, overlap, error, hold]);
 }

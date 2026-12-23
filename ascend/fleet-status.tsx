@@ -3,7 +3,7 @@
 
 import { PI_WORKSPACE, type ThingId, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { useThing, useThings } from "@earendil-works/pi-roam/v1/web";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import {
 	type CloudState,
 	InstaboxControllerKind,
@@ -57,10 +57,15 @@ export function useFleetStatus(pi: WorkspaceId): FleetStatus {
 		return { ready: readyCount, running: runningCount };
 	}, [rows, states]);
 
-	const watch =
-		pi === PI_WORKSPACE
-			? null
-			: rows.map((row) => <WatchFleetMachine key={row.thing} onReport={report} thing={row.thing} workspace={pi} />);
+	const watch = useMemo(
+		() =>
+			pi === PI_WORKSPACE
+				? null
+				: rows.map((row) => (
+						<WatchFleetMachine key={row.thing} onReport={report} thing={row.thing} workspace={pi} />
+					)),
+		[pi, rows, report],
+	);
 
 	return {
 		total: rows.length,
@@ -72,7 +77,7 @@ export function useFleetStatus(pi: WorkspaceId): FleetStatus {
 	};
 }
 
-function WatchFleetMachine({
+const WatchFleetMachine = memo(function WatchFleetMachine({
 	workspace,
 	thing,
 	onReport,
@@ -89,4 +94,4 @@ function WatchFleetMachine({
 		onReport(thing, { status, cloudState });
 	}, [thing, status, cloudState, onReport]);
 	return null;
-}
+});

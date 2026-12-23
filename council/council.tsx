@@ -9,7 +9,7 @@ import { AddIcon, CloseIcon, ErrorLine, useAction, useHeld, useWorkspace } from 
 import { usePreference } from "@earendil-works/pi-roam/v1/web/preferences";
 import { ModelPicker, useSessionModels } from "@earendil-works/pi-roam/v1/web/providers";
 import { LocationPicker, useSessionAgent } from "@earendil-works/pi-roam/v1/web/sessions";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import type { AscendViewProps } from "../ascend/contract.web.ts";
 import pieces from "../shared/sessions/pieces.module.css";
 import { SessionRow } from "../shared/sessions/row.tsx";
@@ -95,7 +95,7 @@ function NewCouncil({ pi, onOpen }: { readonly pi: WorkspaceId; readonly onOpen:
 	const [location, setLocation] = useState<LocationChoice | null>(null);
 	const [sending, setSending] = useState<Sending>();
 	const action = useAction();
-	const seats = ownSeats ?? firstAdvisors(models);
+	const seats = useMemo(() => ownSeats ?? firstAdvisors(models), [ownSeats, models]);
 	const lead = ownLead ?? seats[0]?.model;
 	const change = (at: number, next: Partial<AdvisorSeat>) =>
 		setSeats(seats.map((seat, each) => (each === at ? { ...seat, ...next } : seat)));

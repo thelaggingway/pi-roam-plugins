@@ -851,6 +851,11 @@ html:root[data-ascend-shell][data-ascend-shell] {
 	}
 }
 
+/* Feedback during the press, before the router commits the new selection. */
+:is(.session, .helper, .homeRowMain, .view, .tabBar button, .directorySection button):active {
+	box-shadow: inset 0 0 0 2px var(--ascend-accent);
+}
+
 .mark:has(+ *) > * {
 	flex: none;
 }

@@ -3,7 +3,7 @@
 
 import { PI_WORKSPACE, type ThingId, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { useThing, useThings } from "@earendil-works/pi-roam/v1/web";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import {
 	type AcpHarness,
 	type AcpProviderId,
@@ -14,6 +14,7 @@ import {
 	type AcpSessionStatus,
 } from "../acp/contract.ts";
 import type { AcpBridgeProvider } from "../shared/acp-bridge.ts";
+import { type SessionMeta, sameSessionMeta } from "./acp-meta.ts";
 
 export type AcpSessionItem = {
 	readonly id: AcpSessionId;
@@ -54,14 +55,6 @@ export function acpStatusToState(status: AcpSessionStatus): "waiting" | "failed"
 const SESSION_READ = ["session"] as const;
 const PROVIDER_READ = ["info"] as const;
 
-type SessionMeta = {
-	readonly harness: AcpHarness;
-	readonly model: string;
-	readonly folder: string;
-	readonly status: AcpSessionStatus;
-	readonly updatedAt: number;
-};
-
 /** Subscribes to `AcpSessionKind` things in `pi` root and returns live items + tiny invisible watchers. */
 export function useAcpSessions(pi: WorkspaceId) {
 	const things = useThings(pi, { kind: AcpSessionKind });
@@ -70,15 +63,7 @@ export function useAcpSessions(pi: WorkspaceId) {
 
 	const report = useCallback((id: string, next: SessionMeta | undefined) => {
 		setMeta((current) => {
-			const prev = current.get(id);
-			if (
-				prev?.status === next?.status &&
-				prev?.model === next?.model &&
-				prev?.harness === next?.harness &&
-				prev?.folder === next?.folder &&
-				prev?.updatedAt === next?.updatedAt
-			)
-				return current;
+			if (sameSessionMeta(current.get(id), next)) return current;
 			const copy = new Map(current);
 			if (next === undefined) copy.delete(id);
 			else copy.set(id, next);
@@ -104,15 +89,18 @@ export function useAcpSessions(pi: WorkspaceId) {
 			.sort((a, b) => b.updatedAt - a.updatedAt);
 	}, [rows, meta, pi]);
 
-	const watch =
-		pi === PI_WORKSPACE
-			? null
-			: rows.map((row) => <WatchAcpSession key={row.thing} onReport={report} thing={row.thing} workspace={pi} />);
+	const watch = useMemo(
+		() =>
+			pi === PI_WORKSPACE
+				? null
+				: rows.map((row) => <WatchAcpSession key={row.thing} onReport={report} thing={row.thing} workspace={pi} />),
+		[pi, rows, report],
+	);
 
 	return { items, watch };
 }
 
-function WatchAcpSession({
+const WatchAcpSession = memo(function WatchAcpSession({
 	workspace,
 	thing,
 	onReport,
@@ -134,7 +122,7 @@ function WatchAcpSession({
 		});
 	}, [thing, session, onReport]);
 	return null;
-}
+});
 
 /** Subscribes to `AcpProviderKind` things in `pi` root so Home's tabbed Model Picker can show ACP tabs. */
 export function useAcpProviders(pi: WorkspaceId) {
@@ -167,15 +155,20 @@ export function useAcpProviders(pi: WorkspaceId) {
 		});
 	}, [rows, infos]);
 
-	const watch =
-		pi === PI_WORKSPACE
-			? null
-			: rows.map((row) => <WatchAcpProvider key={row.thing} onReport={report} thing={row.thing} workspace={pi} />);
+	const watch = useMemo(
+		() =>
+			pi === PI_WORKSPACE
+				? null
+				: rows.map((row) => (
+						<WatchAcpProvider key={row.thing} onReport={report} thing={row.thing} workspace={pi} />
+					)),
+		[pi, rows, report],
+	);
 
 	return { providers, watch };
 }
 
-function WatchAcpProvider({
+const WatchAcpProvider = memo(function WatchAcpProvider({
 	workspace,
 	thing,
 	onReport,
@@ -190,4 +183,4 @@ function WatchAcpProvider({
 		if (info !== undefined) onReport(thing, info);
 	}, [thing, info, onReport]);
 	return null;
-}
+});

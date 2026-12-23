@@ -155,98 +155,74 @@ export function initialTabId(
 	return firstNative?.id ?? tabs[0]?.id ?? "favorites";
 }
 
-function matchScore(haystack: string, name: string, words: readonly string[]): number {
-	const lower = haystack.toLowerCase();
-	if (!words.every((w) => lower.includes(w))) return -1;
-	const lowerName = name.toLowerCase();
-	const joined = words.join(" ");
-	if (lowerName === joined) return 100;
-	if (lowerName.startsWith(joined)) return 80;
-	if (lowerName.includes(joined)) return 60;
-	return 30;
+type Catalog = {
+	readonly models: readonly ProviderRows[];
+	readonly presets: readonly Preset[];
+	readonly acpProviders?: readonly AcpBridgeProvider[];
+};
+
+/** Build only on entering search. Further keystrokes reuse the labels, preset matches and item objects. */
+export function buildPickerSearch({ models, presets, acpProviders = [] }: Catalog) {
+	const index: { item: PickerItem; name: string; text: string; boost: number }[] = [];
+	for (const row of models) {
+		const label = row.name || row.providerName || "Provider";
+		const providerLabel = shortProviderLabel(label);
+		for (const model of row.models) {
+			const preset = findPreset(presets, row.provider, model.model);
+			index.push({
+				item: {
+					kind: "native",
+					key: `${row.provider}:${model.model}`,
+					provider: row.provider,
+					providerLabel,
+					model,
+					subGroup: null,
+					preset,
+				},
+				name: model.name.toLowerCase(),
+				text: `${model.name} ${model.model} ${label} ${preset ? `@${preset.alias}` : ""}`.toLowerCase(),
+				boost: preset ? 10 : 0,
+			});
+		}
+	}
+	for (const acp of acpProviders) {
+		for (const item of acpItems(acp, true)) {
+			const name = item.modelId === "" ? acp.name : item.modelName;
+			index.push({
+				item,
+				name: name.toLowerCase(),
+				text: `${name} ${item.modelId || "default"} ${acp.name} ${acp.harness} acp`.toLowerCase(),
+				boost: 0,
+			});
+		}
+	}
+	return (query: string): PickerItem[] => {
+		const words = query.trim().toLowerCase().split(/\s+/);
+		const joined = words.join(" ");
+		const scored: { score: number; item: PickerItem }[] = [];
+		for (const { item, name, text, boost } of index) {
+			if (!words.every((word) => text.includes(word))) continue;
+			const score = name === joined ? 100 : name.startsWith(joined) ? 80 : name.includes(joined) ? 60 : 30;
+			scored.push({ score: score + boost, item });
+		}
+		return scored.sort((a, b) => b.score - a.score).map(({ item }) => item);
+	};
 }
 
-/** Filters and ranks models for the active tab (or across ALL providers whenever `query` is non-empty). */
+/** Browse one tab or search all providers, using the panel's index when available. */
 export function filterPickerItems({
 	tabId,
 	query,
 	models,
 	presets,
 	acpProviders = [],
-}: {
+	search,
+}: Catalog & {
 	readonly tabId: string;
 	readonly query: string;
-	readonly models: readonly ProviderRows[];
-	readonly presets: readonly Preset[];
-	readonly acpProviders?: readonly AcpBridgeProvider[];
+	readonly search?: ReturnType<typeof buildPickerSearch> | undefined;
 }): PickerItem[] {
-	const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-
-	if (words.length > 0) {
-		const scored: { readonly score: number; readonly item: PickerItem }[] = [];
-		for (const row of models) {
-			const providerLabel = row.name || row.providerName || "Provider";
-			for (const info of row.models) {
-				const preset = findPreset(presets, row.provider, info.model);
-				const hay = `${info.name} ${info.model} ${providerLabel} ${preset ? `@${preset.alias}` : ""}`;
-				const score = matchScore(hay, info.name, words);
-				if (score < 0) continue;
-				scored.push({
-					score: score + (preset !== undefined ? 10 : 0),
-					item: {
-						kind: "native",
-						key: `${row.provider}:${info.model}`,
-						provider: row.provider,
-						providerLabel: shortProviderLabel(providerLabel),
-						model: info,
-						subGroup: null,
-						preset,
-					},
-				});
-			}
-		}
-		for (const acp of acpProviders) {
-			if (acp.models.length === 0) {
-				const hay = `${acp.name} ${acp.harness} acp default`;
-				const score = matchScore(hay, acp.name, words);
-				if (score >= 0) {
-					scored.push({
-						score,
-						item: {
-							kind: "acp",
-							key: `acp:${acp.providerId}:default`,
-							acp,
-							modelId: "",
-							modelName: `${acp.name} (default)`,
-							description: acp.statusLabel,
-							thoughtLevels: [],
-						},
-					});
-				}
-				continue;
-			}
-			for (const m of acp.models) {
-				const hay = `${m.name} ${m.id} ${acp.name} ${acp.harness} acp`;
-				const score = matchScore(hay, m.name, words);
-				if (score < 0) continue;
-				scored.push({
-					score,
-					item: {
-						kind: "acp",
-						key: `acp:${acp.providerId}:${m.id}`,
-						acp,
-						modelId: m.id,
-						modelName: m.name,
-						description: m.description,
-						thoughtLevels: m.thoughtLevels ?? [],
-					},
-				});
-			}
-		}
-		scored.sort((a, b) => b.score - a.score);
-		return scored.map((entry) => entry.item);
-	}
-
+	if (query.trim() !== "") return (search ?? buildPickerSearch({ models, presets, acpProviders }))(query);
 	if (tabId === "favorites") {
 		const favs: NativePickerItem[] = [];
 		for (const preset of presets) {
@@ -272,32 +248,7 @@ export function filterPickerItems({
 		const providerId = tabId.slice(4);
 		const acp = acpProviders.find((p) => p.providerId === providerId);
 		if (acp === undefined) return [];
-		if (acp.models.length === 0) {
-			return [
-				{
-					kind: "acp",
-					key: `acp:${acp.providerId}:default`,
-					acp,
-					modelId: "",
-					modelName: `Start ${acp.name} session`,
-					description: acp.ready
-						? "Uses provider default model"
-						: `${acp.statusLabel} — probe in Settings to list models`,
-					thoughtLevels: [],
-				},
-			];
-		}
-		return acp.models.map(
-			(m): AcpPickerItem => ({
-				kind: "acp",
-				key: `acp:${acp.providerId}:${m.id}`,
-				acp,
-				modelId: m.id,
-				modelName: m.name,
-				description: m.description,
-				thoughtLevels: m.thoughtLevels ?? [],
-			}),
-		);
+		return acpItems(acp, false);
 	}
 
 	const nativeId = tabId.startsWith("native:") ? tabId.slice(7) : tabId;
@@ -343,4 +294,40 @@ export function groupPickerItems(
 	if (ungrouped.length > 0) sections.push({ label: null, items: ungrouped });
 	for (const [label, list] of groups) sections.push({ label, items: list });
 	return sections;
+}
+
+function acpItems(acp: AcpBridgeProvider, searching: boolean): AcpPickerItem[] {
+	if (acp.models.length === 0) {
+		return [
+			{
+				kind: "acp",
+				key: `acp:${acp.providerId}:default`,
+				acp,
+				modelId: "",
+				modelName: searching ? `${acp.name} (default)` : `Start ${acp.name} session`,
+				description: searching
+					? acp.statusLabel
+					: acp.ready
+						? "Uses provider default model"
+						: `${acp.statusLabel} — probe in Settings to list models`,
+				thoughtLevels: [],
+			},
+		];
+	}
+	return acp.models.map(
+		(m): AcpPickerItem => ({
+			kind: "acp",
+			key: `acp:${acp.providerId}:${m.id}`,
+			acp,
+			modelId: m.id,
+			modelName: m.name,
+			description: m.description,
+			thoughtLevels: m.thoughtLevels ?? [],
+		}),
+	);
+}
+
+/** Keyboard selection follows rendered sections, including interleaved vendors. */
+export function pickerOrder(sections: readonly { readonly items: readonly PickerItem[] }[]): readonly PickerItem[] {
+	return sections.length === 1 ? sections[0]!.items : sections.flatMap((section) => section.items);
 }

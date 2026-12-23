@@ -3,16 +3,12 @@
 
 import { Button } from "@earendil-works/elanor-react";
 import type { SessionId } from "@earendil-works/pi-roam/v1";
-import type { ConversationKey } from "@earendil-works/pi-roam/v1/harness";
-import { AgentConversation, type CompactionSettings, ROOT_MAIN } from "@earendil-works/pi-roam/v1/sessions";
+
+import type { CompactionSettings } from "@earendil-works/pi-roam/v1/sessions";
 import { CompressIcon, ErrorLine, NotAvailable, useAction, useHeld } from "@earendil-works/pi-roam/v1/web";
-import { useSessionModels } from "@earendil-works/pi-roam/v1/web/providers";
-import { useSessionAgent } from "@earendil-works/pi-roam/v1/web/sessions";
-import { useMemo } from "react";
+import { memo, useMemo } from "react";
 import { effectiveCompactionBudget } from "./compaction.ts";
 import {
-	CompactionDefaults,
-	type GlobalCompaction,
 	type LiveResponse,
 	type ResponseRow,
 	SessionStats,
@@ -24,16 +20,12 @@ import { cacheHitRate, meanTtft, tokensPerSecond } from "./figures.ts";
 import { duration, money, orDash, percent, speed, tokens } from "./format.ts";
 import { KINDS } from "./kinds.ts";
 import styles from "./stats.module.css";
-import { totalsOf, turnsOf } from "./turns.ts";
-import { resolveContextWindow, usageFromViewEntries, type ViewUsageSummary } from "./view-usage.ts";
+import { type Turn, totalsOf, turnsOf } from "./turns.ts";
+import { useContextUsage } from "./use-context.ts";
+import type { ViewUsageSummary } from "./view-usage.ts";
 
 const READ_CHIP = ["responses", "live"] as const;
 const READ_BREAKDOWN = ["responses", "toolSpans", "live"] as const;
-const AGENT_READ = ["settings", "model"] as const;
-const CONV_READ = ["view"] as const;
-const DEFAULTS_READ = ["value"] as const;
-const EMPTY_PARAMS = {} as const;
-
 /** A session's figures as its chip needs them (avoids subscribing to unused `toolSpans`). */
 export function useSessionStats(session: SessionId) {
 	const params = useMemo(() => ({ session }), [session]);
@@ -45,12 +37,6 @@ function useSessionBreakdown(session: SessionId) {
 	return useHeld(SessionStats, params, READ_BREAKDOWN);
 }
 
-/** Of `conversation` (left out: the one that answered first, the session's main one), the rows. */
-export function rowsOf(rows: readonly ResponseRow[], conversation: string | undefined): readonly ResponseRow[] {
-	const of = conversation ?? rows[0]?.conversation;
-	return rows.filter((row) => row.conversation === of);
-}
-
 export function Breakdown({
 	session,
 	conversation,
@@ -59,44 +45,12 @@ export function Breakdown({
 	readonly conversation: string | undefined;
 }) {
 	const hold = useSessionBreakdown(session);
-	const agent = useSessionAgent(session, AGENT_READ);
-	const sessionModels = useSessionModels(session, "own");
-	const globalCompactionHold = useHeld(CompactionDefaults, EMPTY_PARAMS, DEFAULTS_READ);
-	const resolvedConv: ConversationKey =
-		(conversation as ConversationKey | undefined) ??
-		(hold.kind === "ready"
-			? (hold.held.data.responses.rows[0]?.conversation as ConversationKey | undefined)
-			: undefined) ??
-		ROOT_MAIN;
-	const convParams = useMemo(() => ({ session, conversation: resolvedConv }), [session, resolvedConv]);
-	const convHold = useHeld(AgentConversation, convParams, CONV_READ);
-	const convView = convHold.kind === "ready" ? convHold.held.data.view : undefined;
-	const viewEntries = (convView as { readonly entries?: readonly unknown[] } | undefined)?.entries;
-	const viewUsage = useMemo(() => usageFromViewEntries(viewEntries), [viewEntries]);
-	const convSetting = useMemo(() => {
-		if (agent.kind !== "ready") return undefined;
-		return agent.held.data.settings.rows.find((row) => row.conversation === resolvedConv);
-	}, [agent, resolvedConv]);
-	const activeModel = convSetting?.model ?? (agent.kind === "ready" ? agent.held.data.model : null);
-	const globalCompaction =
-		globalCompactionHold.kind === "ready"
-			? (globalCompactionHold.held.data as { value?: GlobalCompaction | null }).value
-			: undefined;
-	const compactionSetting: CompactionSettings | null | undefined = useMemo(() => {
-		if (convSetting?.compaction !== null && convSetting?.compaction !== undefined) return convSetting.compaction;
-		if (globalCompaction !== null && globalCompaction !== undefined) {
-			return {
-				enabled: globalCompaction.enabled,
-				...(globalCompaction.reserveTokens > 0 ? { reserveTokens: globalCompaction.reserveTokens } : {}),
-				...(globalCompaction.keepRecentTokens > 0 ? { keepRecentTokens: globalCompaction.keepRecentTokens } : {}),
-			};
-		}
-		return null;
-	}, [convSetting?.compaction, globalCompaction]);
-	const compactMethod = convHold.kind === "ready" ? convHold.held.can.configure?.compact : undefined;
-	const modelRows = sessionModels.kind === "ready" ? sessionModels.rows : undefined;
-	const fallbackWindow = resolveContextWindow(0, modelRows, activeModel, viewUsage.lastModel);
-
+	const data = hold.kind === "ready" ? hold.held.data : undefined;
+	const { rows, viewUsage, windowSize, compactMethod, effectiveSetting, waitingForUsage } = useContextUsage(
+		session,
+		conversation,
+		data?.responses.rows,
+	);
 	switch (hold.kind) {
 		case "loading":
 			return null;
@@ -105,15 +59,17 @@ export function Breakdown({
 		case "failed":
 			return <ErrorLine text={hold.error} />;
 		case "ready": {
-			const { responses, toolSpans, live } = hold.held.data;
+			const { toolSpans, live } = hold.held.data;
+			if (rows === undefined || waitingForUsage) return null;
 			return (
 				<Shown
-					all={responses.rows}
+					all={hold.held.data.responses.rows}
+					rows={rows}
 					allSpans={toolSpans.rows}
 					compactMethod={compactMethod}
-					compactionSetting={compactionSetting}
+					compactionSetting={effectiveSetting}
 					conversation={conversation}
-					fallbackWindow={fallbackWindow}
+					fallbackWindow={windowSize}
 					live={live}
 					viewUsage={viewUsage}
 				/>
@@ -124,6 +80,7 @@ export function Breakdown({
 
 function Shown({
 	all,
+	rows,
 	allSpans,
 	conversation,
 	live,
@@ -133,6 +90,7 @@ function Shown({
 	fallbackWindow,
 }: {
 	readonly all: readonly ResponseRow[];
+	readonly rows: readonly ResponseRow[];
 	readonly allSpans: readonly ToolSpanRow[];
 	readonly conversation: string | undefined;
 	readonly live: LiveResponse | null;
@@ -141,14 +99,14 @@ function Shown({
 	readonly viewUsage: ViewUsageSummary;
 	readonly fallbackWindow: number;
 }) {
-	const rows = useMemo(() => rowsOf(all, conversation), [all, conversation]);
-	const convId = conversation ?? all[0]?.conversation;
+	const convId = conversation ?? rows[0]?.conversation;
 	const spans = useMemo(
 		() => allSpans.filter((span) => convId === undefined || span.conversation === convId),
 		[allSpans, convId],
 	);
 	const totals = useMemo(() => totalsOf(rows), [rows]);
 	const turns = useMemo(() => turnsOf(rows), [rows]);
+	const whole = useMemo(() => (all.length === rows.length ? undefined : totalsOf(all)), [all, rows.length]);
 	const totalToolCalls = useMemo(() => rows.reduce((sum, row) => sum + row.toolCalls, 0), [rows]);
 	const last = rows.at(-1);
 	if (last === undefined) {
@@ -224,10 +182,11 @@ function Shown({
 			/>
 			<Tokens totals={totals} />
 			<Speed last={last} live={live} rows={rows} spans={spans} totals={totals} />
-			<Turns rows={rows} />
-			{all.length === rows.length ? null : (
+			<Turns turns={turns} />
+			{whole === undefined ? null : (
 				<p className={styles.note}>
-					Whole session, subagents included: {tokens(sumOf(all))} tokens, {money(totalsOf(all).cost)}.
+					Whole session, subagents included:{" "}
+					{tokens(whole.input + whole.output + whole.cacheRead + whole.cacheWrite)} tokens, {money(whole.cost)}.
 				</p>
 			)}
 		</div>
@@ -429,8 +388,7 @@ function Tile({ label, value, note }: { readonly label: string; readonly value: 
 }
 
 /** A row per turn, the newest first. */
-function Turns({ rows }: { readonly rows: readonly ResponseRow[] }) {
-	const turns = useMemo(() => turnsOf(rows), [rows]);
+const Turns = memo(function Turns({ turns }: { readonly turns: readonly Turn[] }) {
 	return (
 		<section className={styles.section} data-stats-turns="">
 			<h3>Turns</h3>
@@ -483,7 +441,7 @@ function Turns({ rows }: { readonly rows: readonly ResponseRow[] }) {
 			</div>
 		</section>
 	);
-}
+});
 
 /** The newest response's speed. */
 export function lastSpeed(row: ResponseRow): number | undefined {
@@ -493,9 +451,4 @@ export function lastSpeed(row: ResponseRow): number | undefined {
 /** The speed of the response under way, estimated from what streamed; `undefined` before anything did. */
 export function liveSpeed(live: LiveResponse): number | undefined {
 	return live.elapsedMs === 0 || live.approxTokens === 0 ? undefined : live.approxTokens / (live.elapsedMs / 1000);
-}
-
-function sumOf(rows: readonly ResponseRow[]): number {
-	const { input, output, cacheRead, cacheWrite } = totalsOf(rows);
-	return input + output + cacheRead + cacheWrite;
 }

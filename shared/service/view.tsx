@@ -29,7 +29,7 @@ export function ServiceView({
 	const hold = useHeld(Service, NO_PARAMS, READ);
 	switch (hold.kind) {
 		case "loading":
-			return null;
+			return <output className={ui.muted}>Loading {title}…</output>;
 		case "unavailable":
 			return <NotAvailable />;
 		case "failed":

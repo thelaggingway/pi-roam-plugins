@@ -10,6 +10,7 @@ import { usePreference } from "@earendil-works/pi-roam/v1/web/preferences";
 import { useSessionModels } from "@earendil-works/pi-roam/v1/web/providers";
 import { useSessionAgent } from "@earendil-works/pi-roam/v1/web/sessions";
 import type { ComposerButtonProps } from "@earendil-works/pi-roam/v1/web/transcript";
+import { useMemo } from "react";
 import styles from "./composer.module.css";
 import { choiceOf, compactionForPreset, formatPresetCompactAt, Presets } from "./presets.ts";
 
@@ -32,18 +33,25 @@ function Button({
 	readonly focus: () => void;
 }) {
 	const [presets] = usePreference(Presets);
-	const models = useSessionModels(session, "own");
+	const models = useSessionModels(presets.length === 0 ? undefined : session, "own");
 	const agent = useSessionAgent(session, NO_READ);
 	const configure = agent.kind === "ready" ? agent.held.can.configure : undefined;
 	const action = useAction(configure);
 	const popup = usePopup();
 	const settings = useModalRouteHref();
-	if (models.kind !== "ready" || configure === undefined) return null;
-	const offered = presets.flatMap((preset) => {
-		const choice = choiceOf(preset, models.rows);
-		return choice === undefined ? [] : [{ preset, choice }];
-	});
-	if (offered.length === 0) return null;
+	const offered = useMemo(
+		() =>
+			models.kind !== "ready"
+				? []
+				: presets.flatMap((preset) => {
+						const choice = choiceOf(preset, models.rows);
+						return choice === undefined
+							? []
+							: [{ preset, choice, compaction: compactionForPreset(preset, models.rows) }];
+					}),
+		[presets, models],
+	);
+	if (configure === undefined || offered.length === 0) return null;
 	return (
 		<>
 			<Menu.Root popup={popup}>
@@ -63,9 +71,9 @@ function Button({
 				<Menu.Portal>
 					<Menu.Positioner align="start" side="top" sideOffset={6}>
 						<Menu.Popup data-composer-menu="">
-							{offered.map(({ preset, choice }) => {
+							{offered.map(({ preset, choice, compaction }) => {
 								const compactLabel = formatPresetCompactAt(preset.compactAt);
-								const compaction = compactionForPreset(preset, models.rows);
+
 								return (
 									<Menu.Item
 										key={preset.alias}

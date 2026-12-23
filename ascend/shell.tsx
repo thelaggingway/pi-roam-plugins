@@ -13,13 +13,16 @@ import {
 	ForumIcon,
 	HomeIcon,
 	HostedView,
+	homePath,
 	MenuIcon,
+	navigate,
 	PageConnection,
 	Settings,
 	SmartToyIcon,
 	useAction,
 	useCommand,
 	useNarrowViewport,
+	usePreHold,
 	useRegistry,
 	useSheet,
 	ViewAgendaIcon,
@@ -27,12 +30,22 @@ import {
 import { useChrome } from "@earendil-works/pi-roam/v1/web/chrome";
 import { SessionFrame, SessionHere, StartComposer } from "@earendil-works/pi-roam/v1/web/coding";
 import { usePreference } from "@earendil-works/pi-roam/v1/web/preferences";
-import { type ReactNode, useEffect, useEffectEvent, useMemo, useState } from "react";
+import {
+	memo,
+	type ReactNode,
+	useCallback,
+	useEffect,
+	useEffectEvent,
+	useLayoutEffect,
+	useMemo,
+	useState,
+} from "react";
 import { NewAcpSessionCommand } from "../acp/commands.web.ts";
 import { AcpSessionView } from "../acp/contract.ts";
 import { OpenFleetInstaboxCommand } from "../fleet-instabox/commands.web.ts";
 import type { AcpBridgeProvider, AcpLaunchPick, AcpPickerBridge } from "../shared/acp-bridge.ts";
 import { AcpPickerBridgeContext } from "../shared/acp-bridge.ts";
+import { prepareSession } from "../shared/sessions/ahead.ts";
 import { type Sessions, usePi, useSessions } from "../shared/sessions/sessions.ts";
 import { Talk } from "../shared/sessions/talk.tsx";
 import {
@@ -54,6 +67,7 @@ import {
 	PrevTabCommand,
 	ToggleZenCommand,
 } from "./commands.web.ts";
+import { AscendApp } from "./contract.ts";
 import { type AscendView, AscendViews } from "./contract.web.ts";
 import { type Asked, Dialogs } from "./dialogs.tsx";
 import { type FleetStatus, useFleetStatus } from "./fleet-status.tsx";
@@ -61,7 +75,18 @@ import { AcpStartComposer, Home, Wallpaper } from "./home.tsx";
 import { HostResourcesButton } from "./host-resources.tsx";
 import { appearanceVarsOf, type Look, LookPreference, MANAGED_APPEARANCE_VARS } from "./look.ts";
 import { ViewsMenu } from "./menus.tsx";
-import { ALL_SETTINGS, acpSpot, HOME, type Spot, sessionSpot, shownAcp, shownHelper, shownSession } from "./route.ts";
+import {
+	ALL_SETTINGS,
+	acpSpot,
+	ascendRoute,
+	HOME,
+	type Spot,
+	sessionSpot,
+	shownAcp,
+	shownHelper,
+	shownSession,
+	spotAt,
+} from "./route.ts";
 import { SessionMenu } from "./session-menu.tsx";
 import { Sidebar } from "./sidebar.tsx";
 import { Tabs } from "./tabs.tsx";
@@ -105,7 +130,7 @@ export type Shell = {
 	readonly ask: (asked: Asked) => void;
 };
 
-export function AscendShell({ route, focus }: AppProps<Spot>) {
+export function AscendShell({ route, focus, path }: AppProps<Spot>) {
 	useChrome(false);
 	const added = useRegistry(AscendViews);
 	const views = useMemo(() => [HOME_VIEW, ...(added ?? [])], [added]);
@@ -116,16 +141,19 @@ export function AscendShell({ route, focus }: AppProps<Spot>) {
 	const fleet = useFleetStatus(pi);
 	const triage = useTriage();
 	const sessions = useMemo<Sessions>(
-		() => ({
-			...rawSessions,
-			rows: rawSessions.rows.filter((row) => !triage.btwSessionIds.has(row.id)),
-			projects: rawSessions.projects
-				.map((project) => ({
-					...project,
-					sessions: project.sessions.filter((row) => !triage.btwSessionIds.has(row.id)),
-				}))
-				.filter((project) => project.sessions.length > 0),
-		}),
+		() =>
+			triage.btwSessionIds.size === 0
+				? rawSessions
+				: {
+						...rawSessions,
+						rows: rawSessions.rows.filter((row) => !triage.btwSessionIds.has(row.id)),
+						projects: rawSessions.projects
+							.map((project) => ({
+								...project,
+								sessions: project.sessions.filter((row) => !triage.btwSessionIds.has(row.id)),
+							}))
+							.filter((project) => project.sessions.length > 0),
+					},
 		[rawSessions, triage.btwSessionIds],
 	);
 	const { agents, watch } = useAgents(sessions.rows);
@@ -138,12 +166,21 @@ export function AscendShell({ route, focus }: AppProps<Spot>) {
 	const drawer = useSheet();
 	const { value: spot, go: move } = route;
 	useTheme(look);
-	const focused = focus?.kind === "workspace" && focus.workspace !== pi ? focus.workspace : undefined;
-	const at = spot.view === "home" && focused !== undefined ? sessionSpot(focused as SessionId) : spot;
-	const go = (next: Spot) => {
-		drawer.close();
-		move(next);
-	};
+	const at = spotAt(spot, focus, path);
+	const preHold = usePreHold();
+	const go = useCallback(
+		(next: Spot) => {
+			const id = shownSession(next);
+			// Covers shortcuts, commands and embedded views too. A row press already started these same shared holds.
+			if (id !== undefined)
+				prepareSession(preHold, id, sessions.rows.find((row) => row.id === id)?.row, shownHelper(next));
+			// A piece change on /w/... retains that focus (even Home would show the old session again).
+			// A page step also closes open sheets in the same history operation.
+			if (focus !== null) navigate(homePath(ascendRoute.format(next), AscendApp));
+			else move(next);
+		},
+		[preHold, sessions.rows, focus, move],
+	);
 	const shell: Shell = {
 		spot: at,
 		go,
@@ -223,25 +260,15 @@ export function AscendShell({ route, focus }: AppProps<Spot>) {
 		),
 	);
 	const main = <Main focus={focus} route={route} shell={shell} />;
-	if (zen)
-		return (
-			<div className={styles.app} data-ascend-zen="">
-				{viewCommands}
-				<main className={styles.main}>{main}</main>
-				<button className={styles.exitZen} onClick={() => setZen(false)} type="button">
-					Exit Zen
-				</button>
-			</div>
-		);
 	return (
-		<div className={styles.app} data-ascend={at.view} data-design="ridge">
+		<div className={styles.app} data-ascend-zen={zen ? "" : undefined} data-ascend={at.view} data-design="ridge">
 			{viewCommands}
 			{watch}
 			{acp.watch}
 			{acpProv.watch}
 			{fleet.watch}
 			<Dialogs asked={asked} onClose={() => setAsked(undefined)} shell={shell} />
-			{narrow ? (
+			{zen ? null : narrow ? (
 				<Drawer.Root
 					onOpenChange={(open) => (open ? undefined : drawer.close())}
 					open={drawer.isOpen("sidebar")}
@@ -260,27 +287,37 @@ export function AscendShell({ route, focus }: AppProps<Spot>) {
 				<Sidebar shell={shell} />
 			)}
 			<div className={styles.column}>
-				<header className={styles.top}>
-					{narrow ? (
-						<button
-							aria-label="Views and sessions"
-							className={styles.icon}
-							onClick={() => drawer.open("sidebar")}
-							type="button"
-						>
-							<MenuIcon />
-						</button>
-					) : null}
-					<Title shell={shell} />
-					<span className={styles.gap} />
-					<ViewsMenu shell={shell} side="bottom">
-						<AppsIcon />
-						Views
-					</ViewsMenu>
-				</header>
-				<Tabs shell={shell} />
+				{zen ? null : (
+					<header className={styles.top}>
+						{narrow ? (
+							<button
+								aria-label="Views and sessions"
+								className={styles.icon}
+								onClick={() => drawer.open("sidebar")}
+								type="button"
+							>
+								<MenuIcon />
+							</button>
+						) : null}
+						<Title shell={shell} />
+						<span className={styles.gap} />
+						<ViewsMenu shell={shell} side="bottom">
+							<AppsIcon />
+							Views
+						</ViewsMenu>
+					</header>
+				)}
+				{zen ? null : <Tabs shell={shell} />}
 				<main className={styles.main}>{main}</main>
-				{narrow ? <PhoneBar shell={shell} /> : <StatusBar shell={shell} />}
+				{zen ? (
+					<button className={styles.exitZen} onClick={() => setZen(false)} type="button">
+						Exit Zen
+					</button>
+				) : narrow ? (
+					<PhoneBar shell={shell} />
+				) : (
+					<StatusBar shell={shell} />
+				)}
 			</div>
 		</div>
 	);
@@ -291,32 +328,48 @@ function ViewCommand({ command, onRun }: { readonly command: Command; readonly o
 	return null;
 }
 
+// The placed frame already keys itself by session. Leave its focus, transcript and draft lifecycle to Pi.
+const SessionFrameView = memo(function SessionFrameView({ session }: { readonly session: SessionId }) {
+	return <SessionFrame session={session} />;
+});
+
 /** What shows, by its view. */
 function Main({ shell, route, focus }: Pick<AppProps<Spot>, "route" | "focus"> & { readonly shell: Shell }): ReactNode {
 	const { spot, go, views, pi } = shell;
 	const session = shownSession(spot);
 	const helper = shownHelper(spot);
 	if (session !== undefined && helper !== undefined)
-		return <Talk conversation={helper} key={helper} session={session} />;
-	if (session !== undefined) return <SessionFrame key={session} session={session} />;
+		return <Talk conversation={helper} key={`${session}:${helper}`} session={session} />;
+	if (session !== undefined) return <SessionFrameView session={session} />;
 	const acp = shownAcp(spot, pi);
-	if (acp !== undefined) {
-		return (
-			<div className={styles.acpMain}>
-				<HostedView
-					key={acp.thing}
-					onPiece={() => {}}
-					piece={[]}
-					target={{ kind: "thing", workspace: acp.workspace, thing: acp.thing }}
-					view={AcpSessionView}
-				/>
-			</div>
-		);
-	}
-	if (spot.view === "settings") return <SettingsView focus={focus} shell={shell} />;
+	if (acp !== undefined) return <AcpFrame key={acp.thing} workspace={acp.workspace} thing={acp.thing} />;
+	if (spot.view === "settings") return <SettingsView focus={focus} pi={pi} spot={spot} go={go} />;
 	if (spot.view === "new") return <NewSession shell={shell} />;
 	const view = views.find(({ id }) => id === spot.view);
 	if (view === undefined || view.id === "home") return <Home shell={shell} />;
+	return <RegisteredView view={view} spot={spot} route={route} go={go} />;
+}
+
+const AcpFrame = memo(function AcpFrame({
+	workspace,
+	thing,
+}: {
+	readonly workspace: WorkspaceId;
+	readonly thing: ThingId;
+}) {
+	return (
+		<div className={styles.acpMain}>
+			<HostedView onPiece={() => {}} piece={[]} target={{ kind: "thing", workspace, thing }} view={AcpSessionView} />
+		</div>
+	);
+});
+
+const RegisteredView = memo(function RegisteredView({
+	view,
+	spot,
+	route,
+	go,
+}: Pick<Shell, "spot" | "go"> & Pick<AppProps<Spot>, "route"> & { readonly view: AscendView }) {
 	const View = view.component;
 	return (
 		<View
@@ -325,10 +378,15 @@ function Main({ shell, route, focus }: Pick<AppProps<Spot>, "route" | "focus"> &
 			piece={spot.piece}
 		/>
 	);
-}
+});
 
 /** Settings: of a workspace (`/settings/workspace/<id>`), a thing (`/settings/<thing>`), else focused or Pi's own. */
-function SettingsView({ shell: { pi, spot, go }, focus }: Pick<AppProps<Spot>, "focus"> & { readonly shell: Shell }) {
+const SettingsView = memo(function SettingsView({
+	pi,
+	spot,
+	go,
+	focus,
+}: Pick<AppProps<Spot>, "focus"> & Pick<Shell, "pi" | "spot" | "go">) {
 	const [at, second] = spot.piece;
 	const target: Parameters<typeof Settings>[0]["target"] =
 		at === "workspace" && second !== undefined && /^[0-9a-f-]{36}$/.test(second)
@@ -349,7 +407,7 @@ function SettingsView({ shell: { pi, spot, go }, focus }: Pick<AppProps<Spot>, "
 			<Settings key={id} target={target} />
 		</div>
 	);
-}
+});
 
 /** `/new/<session>`: nested under that one once it starts; also supports picking an ACP provider tab. */
 function NewSession({ shell: { go, pi, look, spot, sessions, acpProviders, triage } }: { readonly shell: Shell }) {
@@ -540,14 +598,14 @@ function PhoneBar({ shell }: { readonly shell: Shell }) {
 
 /** Applies Ascend's palette and user-chosen custom theme tokens while Ascend is mounted. */
 function useTheme(look: Look): void {
-	useEffect(() => {
+	useLayoutEffect(() => {
 		const root = document.documentElement;
 		root.dataset.ascendShell = "";
 		return () => {
 			delete root.dataset.ascendShell;
 		};
 	}, []);
-	useEffect(() => {
+	useLayoutEffect(() => {
 		const root = document.documentElement;
 		const vars = appearanceVarsOf(look);
 		for (const key of MANAGED_APPEARANCE_VARS) {

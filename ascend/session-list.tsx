@@ -3,7 +3,6 @@
 // saved lenses, bulk Settle N / Archive N with confirmation), and collapsible Settled & Archived buckets.
 
 import { type EpochMs, type SessionId, uuidv7, Workspace, type WorkspaceId } from "@earendil-works/pi-roam/v1";
-import { ROOT_MAIN } from "@earendil-works/pi-roam/v1/sessions";
 import {
 	ArchiveIcon,
 	CheckIcon,
@@ -25,12 +24,13 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import { usePreference } from "@earendil-works/pi-roam/v1/web/preferences";
 import { markOf, reasonOf, SessionMark, TimeAgo } from "@earendil-works/pi-roam/v1/web/sessions";
-import { preHoldSessionComposer } from "@earendil-works/pi-roam/v1/web/transcript";
-import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { memo, type ReactNode, startTransition, useEffect, useMemo, useOptimistic, useState } from "react";
+import { prepareSession } from "../shared/sessions/ahead.ts";
 import type { Session } from "../shared/sessions/sessions.ts";
 import { type AcpSessionItem, acpHarnessLabel, acpStatusToState } from "./acp-sessions.tsx";
 import type { Agent } from "./agents.tsx";
 import styles from "./ascend.module.css";
+import { AscendApp } from "./contract.ts";
 import { LENSES_MAX, LensesPreference, type SavedLens } from "./lenses.ts";
 import type { Look } from "./look.ts";
 import { acpSpot, HOME, sessionSpot, shownAcp, shownSession } from "./route.ts";
@@ -61,13 +61,42 @@ const MINUTE = 60_000;
 const NO_READ = [] as const;
 
 /** The minute, so a snooze that ran out brings its session back by itself. */
-function useNow(): number {
+function useNow(filter: Filter, triage: Shell["triage"]): number {
 	const [now, setNow] = useState(() => Date.now());
+	const timeFilter = filter.timeWindow !== "all";
+	const latestSnooze = useMemo(() => {
+		let latest = 0;
+		for (const row of triage.of.values()) latest = Math.max(latest, row.snoozedUntil);
+		return latest;
+	}, [triage.of]);
+	const active = timeFilter || latestSnooze > now;
 	useEffect(() => {
+		if (!active) return;
+		setNow(Date.now());
 		const timer = setInterval(() => setNow(Date.now()), MINUTE);
 		return () => clearInterval(timer);
-	}, []);
+	}, [active]);
 	return now;
+}
+
+// Echo keystrokes locally while React schedules filtering and the rest of the shell.
+function SessionSearch({ filter, setFilter }: Pick<Shell, "filter" | "setFilter">) {
+	const [query, show] = useOptimistic(filter.query);
+	return (
+		<input
+			aria-label="Search sessions"
+			className={styles.search}
+			onChange={(event) => {
+				const next = event.currentTarget.value;
+				startTransition(() => {
+					show(next);
+					setFilter({ ...filter, query: next });
+				});
+			}}
+			placeholder="Search sessions"
+			value={query}
+		/>
+	);
 }
 
 type BulkAsk = { readonly action: "settle" | "archive"; readonly result: BulkEligibilityResult<Session> };
@@ -79,43 +108,39 @@ export function SessionList({ shell }: Props) {
 	const [lenses, saveLenses] = usePreference(LensesPreference);
 	const lensAction = useAction();
 	const more = useAction();
-	const now = useNow();
+	const now = useNow(filter, triage);
 	const by = look.sections ?? (look.byProject ? "project" : "none");
-	const sections = useMemo(
-		() =>
-			sectionsOf({
-				sessions: sessions.rows,
-				triage: triage.of,
-				groups: triage.groups,
-				labelsOf: triage.labelsOf,
-				machineOf: (id) => agents.get(id)?.machine,
-				vmMachines: fleet.machineIds,
-				filter,
-				by,
-				now,
-			}),
-		[sessions.rows, triage.of, triage.groups, triage.labelsOf, agents, fleet.machineIds, filter, by, now],
+	const on = filtersOn(filter);
+	const machineFilter = filter.machines.length > 0 || filter.vmOnly === true;
+	const machines = machineFilter ? agents : undefined;
+	const vmMachines = filter.vmOnly ? fleet.machineIds : undefined;
+	const matches = useMemo(
+		() => ({
+			sessions: sessions.rows,
+			triage: triage.of,
+			labelsOf: triage.labelsOf,
+			machineOf: (id: string) => machines?.get(id)?.machine,
+			...(vmMachines === undefined ? {} : { vmMachines }),
+			filter,
+			now,
+		}),
+		[sessions.rows, triage.of, triage.labelsOf, machines, vmMachines, filter, now],
 	);
-	const matchedSessions = useMemo(
-		() =>
-			matchedSessionsOf({
-				sessions: sessions.rows,
-				triage: triage.of,
-				labelsOf: triage.labelsOf,
-				machineOf: (id) => agents.get(id)?.machine,
-				vmMachines: fleet.machineIds,
-				filter,
-				now,
-			}),
-		[sessions.rows, triage.of, triage.labelsOf, agents, fleet.machineIds, filter, now],
+	const matchedSessions = useMemo(() => matchedSessionsOf(matches), [matches]);
+	const sections = useMemo(
+		() => sectionsOf({ ...matches, by, groups: triage.groups }, matchedSessions),
+		[matches, by, triage.groups, matchedSessions],
 	);
 	const bulkSettle = useMemo(
-		() => filterBulkEligibleSessions(matchedSessions, "settle", triage.of, now, sessions.rows),
-		[matchedSessions, triage.of, now, sessions.rows],
+		() =>
+			open || on > 0
+				? filterBulkEligibleSessions(matchedSessions, "settle", triage.of, now, sessions.rows)
+				: undefined,
+		[open, on, matchedSessions, triage.of, now, sessions.rows],
 	);
 	const bulkArchive = useMemo(
-		() => filterBulkEligibleSessions(matchedSessions, "archive", triage.of, now, sessions.rows),
-		[matchedSessions, triage.of, now, sessions.rows],
+		() => (open ? filterBulkEligibleSessions(matchedSessions, "archive", triage.of, now, sessions.rows) : undefined),
+		[open, matchedSessions, triage.of, now, sessions.rows],
 	);
 	const visibleAcp = useMemo(
 		() =>
@@ -130,7 +155,6 @@ export function SessionList({ shell }: Props) {
 		() => sessions.rows.filter((session) => isAway(session, triage.of.get(session.id), now)),
 		[sessions.rows, triage.of, now],
 	);
-	const on = filtersOn(filter);
 	const loadMore = sessions.more;
 	const showBottomBuckets = on === 0 && filter.query.trim() === "";
 	const totalVisible = sections.length + visibleAcp.length;
@@ -170,13 +194,7 @@ export function SessionList({ shell }: Props) {
 	return (
 		<section aria-label="Sessions" className={styles.sessions} data-compact={look.compact ? "" : undefined}>
 			<div className={styles.find}>
-				<input
-					aria-label="Search sessions"
-					className={styles.search}
-					onChange={(event) => setFilter({ ...filter, query: event.currentTarget.value })}
-					placeholder="Search sessions"
-					value={filter.query}
-				/>
+				<SessionSearch filter={filter} setFilter={setFilter} />
 				<button
 					aria-expanded={open}
 					aria-label="Filters"
@@ -232,7 +250,7 @@ export function SessionList({ shell }: Props) {
 				</div>
 			) : null}
 
-			{open ? (
+			{bulkArchive && bulkSettle ? (
 				<Filters
 					bulkArchive={bulkArchive}
 					bulkSettle={bulkSettle}
@@ -242,7 +260,7 @@ export function SessionList({ shell }: Props) {
 					onSaveLens={saveCurrentLens}
 					shell={shell}
 				/>
-			) : on > 0 ? (
+			) : bulkSettle ? (
 				<ActiveChips
 					bulkSettle={bulkSettle}
 					filter={filter}
@@ -905,7 +923,9 @@ function SessionSection({
 					<span className={styles.groupCount}>{nodes.length}</span>
 				</button>
 			)}
-			{open ? nodes.map((node) => <Tree key={node.session.id} node={node} now={now} shell={shell} />) : null}
+			{open || title === ""
+				? nodes.map((node) => <Tree key={node.session.id} node={node} now={now} shell={shell} />)
+				: null}
 		</>
 	);
 }
@@ -964,6 +984,7 @@ function Helpers({
 	helpers,
 	shell: { spot, go },
 }: Props & { readonly session: Session; readonly helpers: Agent["helpers"] }) {
+	const preHold = usePreHold();
 	return helpers.map(({ key, name, model, run }) => (
 		<button
 			aria-current={shownSession(spot) === session.id && spot.piece[1] === key ? "page" : undefined}
@@ -972,6 +993,9 @@ function Helpers({
 			data-ascend-helper={key}
 			key={key}
 			onClick={() => go(sessionSpot(session.id, key))}
+			onPointerDown={(event) => {
+				if (event.button === 0) prepareSession(preHold, session.id, session.row, key);
+			}}
 			title={`${name}: ${RUNS[run]}${model === "" ? "" : `, ${model}`}`}
 			type="button"
 		>
@@ -997,12 +1021,11 @@ export function Row({
 	readonly fold?: ReactNode;
 	readonly away?: boolean;
 }) {
-	const { id, name, projectName, at, row } = session;
+	const { id, row } = session;
 	const { triage } = shell;
 	const preHold = usePreHold();
 	const kept = triage.of.get(id);
-	const group = triage.groups.find((one) => one.id === kept?.group);
-	const rowLabels = triage.labelsOf.get(id) ?? [];
+	const until = kept?.snoozedUntil ?? 0;
 	return (
 		<div className={styles.line}>
 			{fold}
@@ -1013,49 +1036,63 @@ export function Row({
 				data-state={kept?.unread === true ? "ready" : session.state}
 				data-ascend-session={id}
 				onClick={() => shell.go(sessionSpot(id))}
-				onPointerDown={() => preHoldSessionComposer(preHold, id, ROOT_MAIN)}
+				onPointerDown={(event) => {
+					if (event.button === 0) prepareSession(preHold, id, row);
+				}}
 				type="button"
 			>
-				<span className={styles.mark}>
-					<SessionMark
-						reason={reasonOf(row)}
-						status={kept?.unread === true && session.state === "quiet" ? "unread" : markOf(row)}
-					/>
-				</span>
-				<span className={styles.names}>
-					<span>{name}</span>
-					<small>
-						{group === undefined ? null : (
-							<>
-								<i className={styles.groupDot} data-color={group.color} /> {group.name} ·{" "}
-							</>
-						)}
-						{projectName}
-					</small>
-					{rowLabels.length > 0 ? (
-						<span className={styles.labelPills}>
-							{rowLabels.slice(0, 3).map((label) => (
-								<span className={styles.labelChip} key={label}>
-									#{label}
-								</span>
-							))}
-							{rowLabels.length > 3 ? <span className={styles.labelChip}>+{rowLabels.length - 3}</span> : null}
-						</span>
-					) : null}
-				</span>
-				{end}
-				<time>
-					{(kept?.snoozedUntil ?? 0) > Date.now() ? (
-						`till ${CLOCK.format(kept?.snoozedUntil)}`
-					) : (
-						<TimeAgo at={at} />
-					)}
-				</time>
+				<RowContents session={session} triage={triage} until={until > Date.now() ? until : 0} end={end} />
 			</button>
 			{action}
 		</div>
 	);
 }
+
+// The outer button tracks the route. Other sessions keep their marks, names, labels and timers.
+const RowContents = memo(function RowContents({
+	session,
+	triage,
+	until,
+	end,
+}: Pick<Shell, "triage"> & { readonly session: Session; readonly until: number; readonly end: ReactNode }) {
+	const { id, name, projectName, at, row } = session;
+	const kept = triage.of.get(id);
+	const group = triage.groups.find((one) => one.id === kept?.group);
+	const rowLabels = triage.labelsOf.get(id) ?? [];
+	return (
+		<>
+			<span className={styles.mark}>
+				<SessionMark
+					reason={reasonOf(row)}
+					status={kept?.unread === true && session.state === "quiet" ? "unread" : markOf(row)}
+				/>
+			</span>
+			<span className={styles.names}>
+				<span>{name}</span>
+				<small>
+					{group === undefined ? null : (
+						<>
+							<i className={styles.groupDot} data-color={group.color} /> {group.name} ·{" "}
+						</>
+					)}
+					{projectName}
+				</small>
+				{rowLabels.length > 0 ? (
+					<span className={styles.labelPills}>
+						{rowLabels.slice(0, 3).map((label) => (
+							<span className={styles.labelChip} key={label}>
+								#{label}
+							</span>
+						))}
+						{rowLabels.length > 3 ? <span className={styles.labelChip}>+{rowLabels.length - 3}</span> : null}
+					</span>
+				) : null}
+			</span>
+			{end}
+			<time>{until > 0 ? `till ${CLOCK.format(until)}` : <TimeAgo at={at} />}</time>
+		</>
+	);
+});
 
 const CLOCK = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit" });
 
@@ -1104,7 +1141,7 @@ function SettledBucket({ rows, shell }: Props & { readonly rows: readonly Sessio
 /** Collapsible Archived category right in the sidebar (collapsed by default, with one-click Restore). */
 function ArchivedBucket({ pi }: { readonly pi: WorkspaceId }) {
 	const [open, setOpen] = useState(false);
-	const archived = useArchived(pi);
+	const archived = useArchived(pi, { screen: AscendApp });
 	const more = useAction();
 	if (archived.kind !== "ready" || archived.rows.length === 0) return null;
 	return (
@@ -1143,7 +1180,7 @@ function ArchivedBucket({ pi }: { readonly pi: WorkspaceId }) {
 
 /** The archived sessions, each with its way back. Filters by search query and selected projects. */
 function Archived({ pi, filter }: { readonly pi: WorkspaceId; readonly filter: Filter }) {
-	const archived = useArchived(pi);
+	const archived = useArchived(pi, { screen: AscendApp });
 	const more = useAction();
 	if (archived.kind === "loading") return null;
 	if (archived.kind !== "ready")

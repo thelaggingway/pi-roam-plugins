@@ -12,6 +12,7 @@ import {
 	LayersIcon,
 	SmartToyIcon,
 	useAction,
+	usePreHold,
 	useTargetNames,
 	useWorkspace,
 } from "@earendil-works/pi-roam/v1/web";
@@ -20,6 +21,7 @@ import { markOf, reasonOf, SessionMark, TimeAgo } from "@earendil-works/pi-roam/
 import { useMemo, useState } from "react";
 import { AcpSessionKind } from "../acp/contract.ts";
 import { type AcpLaunchPick, type AcpPickerBridge, AcpPickerBridgeContext } from "../shared/acp-bridge.ts";
+import { prepareSession } from "../shared/sessions/ahead.ts";
 import type { Session } from "../shared/sessions/sessions.ts";
 import { type AcpSessionItem, acpHarnessLabel, acpStatusToState } from "./acp-sessions.tsx";
 import styles from "./ascend.module.css";
@@ -112,6 +114,7 @@ export function Wallpaper({ look }: { readonly look: Look }) {
 }
 
 export function Home({ shell }: { readonly shell: Shell }) {
+	const preHold = usePreHold();
 	const { sessions, acpSessions, acpProviders, agents, look, go, pi, triage, views, setFilter, ask } = shell;
 	const [now] = useState(() => Date.now());
 	const [homeWindow, setHomeWindow] = useState<HomeWindow>("6h");
@@ -419,7 +422,15 @@ export function Home({ shell }: { readonly shell: Shell }) {
 														: "Idle";
 									return (
 										<div className={styles.homeRow} key={row.key}>
-											<button className={styles.homeRowMain} onClick={() => openRow(row)} type="button">
+											<button
+												className={styles.homeRowMain}
+												onClick={() => openRow(row)}
+												onPointerDown={(event) => {
+													if (event.button === 0 && row.kind === "pi")
+														prepareSession(preHold, row.session.id, row.session.row);
+												}}
+												type="button"
+											>
 												<span className={styles.homeRowIcon}>
 													{row.kind === "pi" ? (
 														<SessionMark

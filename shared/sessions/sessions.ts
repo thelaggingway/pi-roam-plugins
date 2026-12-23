@@ -12,7 +12,7 @@ import type { SessionSummary } from "@earendil-works/pi-roam/v1/sessions";
 import { useSelection, useTargetNames, useWorkspace } from "@earendil-works/pi-roam/v1/web";
 import { markOf } from "@earendil-works/pi-roam/v1/web/sessions";
 import { useMemo } from "react";
-import { EverySession } from "../../ascend/contract.ts";
+import { AscendApp, EverySession } from "../../ascend/contract.ts";
 
 export type Session = {
 	readonly id: SessionId;
@@ -45,7 +45,8 @@ function stateOf(row: SelectionRow): Session["state"] {
 
 /** `pi`: Pi's own id; a session right in it is in no project. */
 export function useSessions(pi: WorkspaceId): Sessions {
-	const list = useSelection(EverySession, { workspace: PI_WORKSPACE });
+	// The rail and embedded views share one paged window across history entries.
+	const list = useSelection(EverySession, { workspace: PI_WORKSPACE, screen: AscendApp });
 	const found = list.kind === "ready" ? list.rows : undefined;
 	const parents = useMemo(() => [...new Set((found ?? []).map((row) => row.parent))], [found]);
 	const names = useTargetNames(useMemo(() => ({ workspaces: parents, things: [] }), [parents]));

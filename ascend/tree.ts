@@ -146,30 +146,35 @@ export type Node<S> = { readonly session: S; readonly children: readonly S[] };
 export type Section<S> = { readonly key: string; readonly title: string; readonly nodes: readonly Node<S>[] };
 
 /** Tests whether a single session directly matches the active sidebar filter. */
-export function matchesSessionFilter<S extends Listed>({
-	session,
-	triage,
-	labelsOf,
-	machineOf,
-	vmMachines,
-	filter,
-	now,
-}: {
-	readonly session: S;
-	readonly triage: ReadonlyMap<string, Triage>;
-	readonly labelsOf?: ReadonlyMap<string, readonly string[]>;
-	readonly machineOf: (session: string) => string | undefined;
-	readonly vmMachines?: ReadonlySet<string>;
-	readonly filter: Filter;
-	readonly now: number;
-}): boolean {
-	const words = filter.query.toLowerCase().split(/\s+/);
+export function matchesSessionFilter<S extends Listed>(
+	{
+		session,
+		triage,
+		labelsOf,
+		machineOf,
+		vmMachines,
+		filter,
+		now,
+	}: {
+		readonly session: S;
+		readonly triage: ReadonlyMap<string, Triage>;
+		readonly labelsOf?: ReadonlyMap<string, readonly string[]>;
+		readonly machineOf: (session: string) => string | undefined;
+		readonly vmMachines?: ReadonlySet<string>;
+		readonly filter: Filter;
+		readonly now: number;
+	},
+	words: readonly string[] = filter.query.toLowerCase().split(/\s+/).filter(Boolean),
+): boolean {
 	const kept = triage.get(session.id);
 	const sessionLabels = labelsOf?.get(session.id) ?? [];
-	const text = `${session.name} ${session.projectName} ${sessionLabels.join(" ")}`.toLowerCase();
+	if (words.length > 0) {
+		const text = `${session.name} ${session.projectName} ${sessionLabels.join(" ")}`.toLowerCase();
+		if (!words.every((word) => text.includes(word))) return false;
+	}
 	const away = isAway(session, kept, now);
-	const status = sessionStatusOf(session, kept, now);
-	const machine = machineOf(session.id);
+
+	const machine = filter.vmOnly || filter.machines.length > 0 ? machineOf(session.id) : undefined;
 	const touched = session.at ?? session.answeredAt;
 	const groupId = kept?.group ?? "";
 	const matchesGroup =
@@ -178,9 +183,10 @@ export function matchesSessionFilter<S extends Listed>({
 	const matchesLabel =
 		filter.labels.length === 0 || filter.labels.some((selected) => sessionLabels.includes(selected));
 	const matchesStatus =
-		filter.statuses.length === 0 ? !away || filter.query.trim() !== "" : filter.statuses.includes(status);
+		filter.statuses.length === 0
+			? !away || words.length > 0
+			: filter.statuses.includes(sessionStatusOf(session, kept, now));
 	return (
-		words.every((word) => text.includes(word)) &&
 		matchesTimeWindow(
 			touched,
 			filter.timeWindow,
@@ -208,50 +214,46 @@ export function matchedSessionsOf<S extends Listed>(args: {
 	readonly filter: Filter;
 	readonly now: number;
 }): S[] {
+	const words = args.filter.query.toLowerCase().split(/\s+/).filter(Boolean);
 	return args.sessions.filter((session) =>
-		matchesSessionFilter({
-			session,
-			triage: args.triage,
-			labelsOf: args.labelsOf,
-			machineOf: args.machineOf,
-			vmMachines: args.vmMachines,
-			filter: args.filter,
-			now: args.now,
-		}),
+		matchesSessionFilter(
+			{
+				session,
+				triage: args.triage,
+				labelsOf: args.labelsOf,
+				machineOf: args.machineOf,
+				vmMachines: args.vmMachines,
+				filter: args.filter,
+				now: args.now,
+			},
+			words,
+		),
 	);
 }
 
-export function sectionsOf<S extends Listed>({
-	sessions,
-	triage,
-	groups,
-	labelsOf,
-	machineOf,
-	vmMachines,
-	filter,
-	by,
-	now,
-}: {
-	readonly sessions: readonly S[];
-	readonly triage: ReadonlyMap<string, Triage>;
-	readonly groups: readonly SessionGroup[];
-	readonly labelsOf?: ReadonlyMap<string, readonly string[]>;
-	readonly machineOf: (session: string) => string | undefined;
-	readonly vmMachines?: ReadonlySet<string>;
-	readonly filter: Filter;
-	readonly by: "none" | "project" | "group";
-	readonly now: number;
-}): Section<S>[] {
+export function sectionsOf<S extends Listed>(
+	args: Parameters<typeof matchedSessionsOf<S>>[0] & {
+		readonly groups: readonly SessionGroup[];
+		readonly by: "none" | "project" | "group";
+	},
+	matched: readonly S[] = matchedSessionsOf(args),
+): Section<S>[] {
+	const { sessions, triage, groups, by } = args;
 	const groupOf = new Map(groups.map((group) => [group.id, group]));
-	const fits = (session: S): boolean =>
-		matchesSessionFilter({ session, triage, labelsOf, machineOf, vmMachines, filter, now });
+	// A matching child can show its parent without making that parent a bulk-action candidate.
+	const direct = new Set(matched);
+	const fits = (session: S) => direct.has(session);
 	const known = new Set<string>(sessions.map(({ id }) => id));
 	const below = new Map<string, S[]>();
 	const tops: S[] = [];
 	for (const session of sessions) {
 		const parent = triage.get(session.id)?.parent ?? "";
 		if (parent === "" || !known.has(parent)) tops.push(session);
-		else below.set(parent, [...(below.get(parent) ?? []), session]);
+		else {
+			const siblings = below.get(parent);
+			if (siblings === undefined) below.set(parent, [session]);
+			else siblings.push(session);
+		}
 	}
 	const nodes = tops.flatMap((session): Node<S>[] => {
 		const children = (below.get(session.id) ?? []).filter(fits);

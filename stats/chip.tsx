@@ -9,7 +9,7 @@
 import { Button, Drawer, IconButton } from "@earendil-works/elanor-react";
 import type { SessionId } from "@earendil-works/pi-roam/v1";
 import type { ConversationKey } from "@earendil-works/pi-roam/v1/harness";
-import { AgentConversation, type CompactionSettings, ROOT_MAIN } from "@earendil-works/pi-roam/v1/sessions";
+import type { CompactionSettings } from "@earendil-works/pi-roam/v1/sessions";
 import {
 	CloseIcon,
 	CompressIcon,
@@ -17,17 +17,15 @@ import {
 	navigate,
 	Popover,
 	useAction,
-	useHeld,
 	usePopup,
 	useSheet,
 } from "@earendil-works/pi-roam/v1/web";
 import { MeModalRoute } from "@earendil-works/pi-roam/v1/web/chrome";
 import { useModalRouteHref } from "@earendil-works/pi-roam/v1/web/kit";
-import { useSessionModels } from "@earendil-works/pi-roam/v1/web/providers";
 import { useSessionAgent } from "@earendil-works/pi-roam/v1/web/sessions";
 import type { ComposerButtonProps } from "@earendil-works/pi-roam/v1/web/transcript";
-import { useMemo, useState } from "react";
-import { Breakdown, lastSpeed, liveSpeed, rowsOf, useSessionStats } from "./breakdown.tsx";
+import { memo, useLayoutEffect, useMemo, useState } from "react";
+import { Breakdown, lastSpeed, liveSpeed, useSessionStats } from "./breakdown.tsx";
 import {
 	type CompactionLevel,
 	compactionPresetsFor,
@@ -35,88 +33,64 @@ import {
 	parseCompactAtInput,
 	reserveFromCompactAt,
 } from "./compaction.ts";
-import { CompactionDefaults, type GlobalCompaction, UNKNOWN } from "./contract.ts";
+import { UNKNOWN } from "./contract.ts";
 import { StatsChip, type StatsChipProps } from "./contract.web.ts";
 import { duration, money, orDash, percent, speed, tokens } from "./format.ts";
 import { KINDS } from "./kinds.ts";
 import styles from "./stats.module.css";
 import { totalsOf } from "./turns.ts";
-import { resolveContextWindow, usageFromViewEntries } from "./view-usage.ts";
-
-const AGENT_READ = ["settings", "model"] as const;
-const CONV_READ = ["view"] as const;
-const DEFAULTS_READ = ["value"] as const;
-const EMPTY_PARAMS = {} as const;
+import { useContextUsage } from "./use-context.ts";
 
 /** The chip in every session's composer; nothing on a new session's screen. */
 export function ComposerChip({ where }: ComposerButtonProps) {
 	return where.session === undefined ? null : <StatsChip conversation={where.conversation} session={where.session} />;
 }
 
-export function Chip({ session, conversation }: StatsChipProps) {
+// Run steps are reported by the agent, independently of transcript deltas. Only a change
+// into or out of compaction should update the chip.
+const CompactionMonitor = memo(function CompactionMonitor({
+	session,
+	conversation,
+	onChange,
+}: {
+	readonly session: SessionId;
+	readonly conversation: ConversationKey;
+	readonly onChange: (active: boolean) => void;
+}) {
+	const agent = useSessionAgent(session, ["conversations"] as const);
+	const run =
+		agent.kind === "ready"
+			? agent.held.data.conversations.rows.find((row) => row.conversation === conversation)?.run
+			: undefined;
+	const active = run?.kind === "busy" && run.work?.step.kind === "compacting";
+	useLayoutEffect(() => onChange(active), [onChange, active]);
+	return null;
+});
+
+export const Chip = memo(function Chip({ session, conversation }: StatsChipProps) {
 	const popup = usePopup();
 	const sheet = useSheet();
 	const hold = useSessionStats(session);
-	const agent = useSessionAgent(session, AGENT_READ);
-	const sessionModels = useSessionModels(session, "own");
-	const globalCompactionHold = useHeld(CompactionDefaults, EMPTY_PARAMS, DEFAULTS_READ);
-
 	const data = hold.kind === "ready" ? hold.held.data : undefined;
-	const all = data?.responses.rows;
-	const rows = useMemo(() => (all === undefined ? undefined : rowsOf(all, conversation)), [all, conversation]);
+	const {
+		rows,
+		convKey,
+		viewUsage,
+		windowSize,
+		threadCompaction,
+		effectiveSetting,
+		compactMethod,
+		setCompaction,
+		waitingForUsage,
+	} = useContextUsage(session, conversation, data?.responses.rows);
 	const recordedTotals = useMemo(() => (rows === undefined ? undefined : totalsOf(rows)), [rows]);
-
-	const convKey: ConversationKey =
-		(conversation as ConversationKey | undefined) ??
-		(rows?.[0]?.conversation as ConversationKey | undefined) ??
-		ROOT_MAIN;
-
-	const convParams = useMemo(() => ({ session, conversation: convKey }), [session, convKey]);
-	const convHold = useHeld(AgentConversation, convParams, CONV_READ);
-
-	const convView = convHold.kind === "ready" ? convHold.held.data.view : undefined;
-	const viewEntries = (convView as { readonly entries?: readonly unknown[] } | undefined)?.entries;
-	const viewUsage = useMemo(() => usageFromViewEntries(viewEntries), [viewEntries]);
-
-	const convSetting = useMemo(() => {
-		if (agent.kind !== "ready") return undefined;
-		return agent.held.data.settings.rows.find((row) => row.conversation === convKey);
-	}, [agent, convKey]);
-
-	const activeModel = convSetting?.model ?? (agent.kind === "ready" ? agent.held.data.model : null);
-	const threadCompaction = convSetting?.compaction;
-	const globalCompaction =
-		globalCompactionHold.kind === "ready"
-			? (globalCompactionHold.held.data as { value?: GlobalCompaction | null }).value
-			: undefined;
-
-	// Effective compaction cascade: per-thread override -> global Pi default -> Pi Durable built-in default.
-	const effectiveSetting: CompactionSettings | null | undefined = useMemo(() => {
-		if (threadCompaction !== null && threadCompaction !== undefined) return threadCompaction;
-		if (globalCompaction !== null && globalCompaction !== undefined) {
-			return {
-				enabled: globalCompaction.enabled,
-				...(globalCompaction.reserveTokens > 0 ? { reserveTokens: globalCompaction.reserveTokens } : {}),
-				...(globalCompaction.keepRecentTokens > 0 ? { keepRecentTokens: globalCompaction.keepRecentTokens } : {}),
-			};
-		}
-		return null;
-	}, [threadCompaction, globalCompaction]);
-
-	const setCompaction = agent.kind === "ready" ? agent.held.can.configure?.setCompaction : undefined;
-	const compactMethod = convHold.kind === "ready" ? convHold.held.can.configure?.compact : undefined;
-	const isCompacting =
-		convView !== undefined &&
-		typeof convView === "object" &&
-		convView !== null &&
-		"compacting" in convView &&
-		Boolean((convView as { compacting?: unknown }).compacting);
-
-	if (rows === undefined || recordedTotals === undefined) return null;
+	const [isCompacting, setCompacting] = useState(false);
+	const live = data?.live ?? null;
+	if (rows === undefined || recordedTotals === undefined || waitingForUsage) return null;
 
 	const hasRecorded = rows.length > 0;
 	const last = rows.at(-1);
-	const live = data?.live ?? null;
+
 	const answering = live !== null && (conversation === undefined || live.conversation === conversation);
 
 	const totals = hasRecorded
@@ -133,8 +107,6 @@ export function Chip({ session, conversation }: StatsChipProps) {
 			};
 
 	const used = hasRecorded ? (last?.contextTokens ?? 0) : viewUsage.used;
-	const modelRows = sessionModels.kind === "ready" ? sessionModels.rows : undefined;
-	const windowSize = resolveContextWindow(last?.contextWindow, modelRows, activeModel, viewUsage.lastModel);
 	const budget = effectiveCompactionBudget(used, windowSize, effectiveSetting);
 	const settled = last === undefined ? undefined : lastSpeed(last);
 	const now = (answering ? liveSpeed(live) : undefined) ?? settled;
@@ -142,6 +114,7 @@ export function Chip({ session, conversation }: StatsChipProps) {
 
 	return (
 		<>
+			<CompactionMonitor session={session} conversation={convKey} onChange={setCompacting} />
 			<Popover.Root popup={popup}>
 				<Popover.Trigger
 					aria-label={`Context ${budget.compactAt > 0 ? percent(budget.usedShare) : "–"}, ${orDash(now, speed)}, ${money(totals.cost)}. Open context and compaction`}
@@ -203,7 +176,7 @@ export function Chip({ session, conversation }: StatsChipProps) {
 			</Drawer.Root>
 		</>
 	);
-}
+});
 
 /** Crisp 16×16 SVG radial progress ring filled against the effective compaction threshold. */
 export function RadialRing({
