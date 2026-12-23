@@ -12,6 +12,7 @@ import {
 	exportThemeJson,
 	type Look,
 	LookPreference,
+	SIDEBAR_DEFAULT,
 	STARTER_PALETTES,
 	sanitizeHexColor,
 	sanitizeWallpaperUrl,
@@ -303,6 +304,7 @@ export function Appearance() {
 						setUrlDraft("");
 						update({
 							preset: DEFAULT_LOOK.preset,
+							sidebarWidth: SIDEBAR_DEFAULT,
 							accentColor: DEFAULT_LOOK.accentColor,
 							backgroundColor: DEFAULT_LOOK.backgroundColor,
 							foregroundColor: DEFAULT_LOOK.foregroundColor,

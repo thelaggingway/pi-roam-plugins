@@ -10,8 +10,18 @@ export type { PaletteModeTokens, ThemePreset } from "./theme-palette.ts";
 
 export const WALLPAPER_MAX_BYTES = 1_500_000;
 
+export const SIDEBAR_MIN = 220;
+export const SIDEBAR_MAX = 460;
+export const SIDEBAR_DEFAULT = 257; // Original 256px panel plus its divider.
+
+export function sidebarWidthOf(width: number | undefined, viewport: number): number {
+	const requested = width !== undefined && Number.isFinite(width) ? Math.round(width) : SIDEBAR_DEFAULT;
+	return Math.max(SIDEBAR_MIN, Math.min(requested, SIDEBAR_MAX, Math.floor(viewport) - 640));
+}
+
 export const LookValue = obj({
 	compact: bool(),
+	sidebarWidth: opt(int({ min: SIDEBAR_MIN, max: SIDEBAR_MAX })),
 	customTheme: opt(CustomTheme),
 	customThemeName: opt(str({ max: 100 })),
 	/** How the sessions are grouped in the sidebar. */

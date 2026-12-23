@@ -79,7 +79,16 @@ import { type Asked, Dialogs } from "./dialogs.tsx";
 import { type FleetStatus, useFleetStatus } from "./fleet-status.tsx";
 import { AcpStartComposer, Home, Wallpaper } from "./home.tsx";
 import { HostResourcesButton } from "./host-resources.tsx";
-import { appearanceVarsOf, type Look, LookPreference, MANAGED_APPEARANCE_VARS } from "./look.ts";
+import {
+	appearanceVarsOf,
+	type Look,
+	LookPreference,
+	MANAGED_APPEARANCE_VARS,
+	SIDEBAR_DEFAULT,
+	SIDEBAR_MAX,
+	SIDEBAR_MIN,
+	sidebarWidthOf,
+} from "./look.ts";
 import { ViewsMenu } from "./menus.tsx";
 import {
 	ALL_SETTINGS,
@@ -351,6 +360,7 @@ export function AscendShell({ route, focus, path }: AppProps<Spot>) {
 			) : (
 				<Sidebar hidden={zen || !sidebarOpen} shell={shell} />
 			)}
+			{!narrow && sidebarOpen && !zen ? <SidebarResize shell={shell} /> : null}
 			<div className={styles.column}>
 				{zen ? null : (
 					<header className={styles.top}>
@@ -430,6 +440,113 @@ const SessionFrameView = memo(function SessionFrameView({ session }: { readonly 
 		</MeasuredSession>
 	);
 });
+
+function watchViewport(change: () => void) {
+	window.addEventListener("resize", change);
+	return () => window.removeEventListener("resize", change);
+}
+const viewportWidth = () => window.innerWidth;
+
+function preview(node: HTMLDivElement, value: number) {
+	node.parentElement?.style.setProperty("--ascend-sidebar-width", `${value}px`);
+	node.setAttribute("aria-valuenow", String(value));
+}
+
+function SidebarResize({ shell }: { shell: Shell }) {
+	const viewport = useSyncExternalStore(watchViewport, viewportWidth);
+	const max = sidebarWidthOf(SIDEBAR_MAX, viewport);
+	const width = sidebarWidthOf(shell.look.sidebarWidth, viewport);
+	const handle = useRef<HTMLDivElement>(null);
+	const drag = useRef<{ id: number; x: number; start: number; live: number } | null>(null);
+
+	useLayoutEffect(() => {
+		const node = handle.current;
+		if (!node) return;
+		const parent = node.parentElement;
+		preview(node, width);
+		return () => {
+			parent?.style.removeProperty("--ascend-sidebar-width");
+		};
+	}, [width]);
+
+	function commit(node: HTMLDivElement, value: number) {
+		preview(node, sidebarWidthOf(value, viewport));
+		if (value !== (shell.look.sidebarWidth ?? SIDEBAR_DEFAULT)) shell.setLook({ sidebarWidth: value });
+	}
+
+	return (
+		// biome-ignore lint/a11y/useSemanticElements: A focusable splitter controls the sidebar width.
+		<div
+			ref={handle}
+			className={styles.sidebarResize}
+			role="separator"
+			tabIndex={0}
+			aria-orientation="vertical"
+			aria-label="Resize sidebar"
+			aria-valuemin={SIDEBAR_MIN}
+			aria-valuemax={max}
+			aria-valuenow={width}
+			title="Drag to resize sidebar. Double-click to reset."
+			onPointerDown={(event) => {
+				if (event.button !== 0 || !event.isPrimary || drag.current) return;
+				event.currentTarget.setPointerCapture(event.pointerId);
+				drag.current = { id: event.pointerId, x: event.clientX, start: width, live: width };
+				event.currentTarget.dataset.dragging = "";
+			}}
+			onPointerMove={(event) => {
+				const active = drag.current;
+				if (active?.id !== event.pointerId) return;
+				active.live = sidebarWidthOf(active.start + event.clientX - active.x, window.innerWidth);
+				preview(event.currentTarget, active.live);
+			}}
+			onPointerUp={(event) => {
+				const active = drag.current;
+				if (active?.id !== event.pointerId) return;
+				drag.current = null;
+				delete event.currentTarget.dataset.dragging;
+				if (active.live !== active.start) commit(event.currentTarget, active.live);
+			}}
+			onLostPointerCapture={(event) => {
+				if (drag.current?.id !== event.pointerId) return;
+				drag.current = null;
+				delete event.currentTarget.dataset.dragging;
+				preview(event.currentTarget, width);
+			}}
+			onPointerCancel={(event) => {
+				if (event.currentTarget.hasPointerCapture(event.pointerId))
+					event.currentTarget.releasePointerCapture(event.pointerId);
+			}}
+			onDoubleClick={(event) => commit(event.currentTarget, SIDEBAR_DEFAULT)}
+			onKeyDown={(event) => {
+				if (drag.current) return;
+				let value: number;
+				switch (event.key) {
+					case "ArrowLeft":
+					case "ArrowRight":
+						value = sidebarWidthOf(
+							Number(event.currentTarget.getAttribute("aria-valuenow")) + (event.key === "ArrowLeft" ? -16 : 16),
+							viewport,
+						);
+						break;
+					case "Home":
+						value = SIDEBAR_MIN;
+						break;
+					case "End":
+						value = max;
+						break;
+					case "Enter":
+					case "0":
+						value = SIDEBAR_DEFAULT;
+						break;
+					default:
+						return;
+				}
+				event.preventDefault();
+				commit(event.currentTarget, value);
+			}}
+		/>
+	);
+}
 
 /** What shows, by its view. */
 function Main({ shell, route, focus }: Pick<AppProps<Spot>, "route" | "focus"> & { readonly shell: Shell }): ReactNode {

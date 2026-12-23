@@ -271,6 +271,31 @@ html:root[data-ascend-shell][data-ascend-shell] {
 
 /* The sidebar */
 
+.sidebarResize {
+	position: relative;
+	z-index: 2;
+	flex: 0 0 8px;
+	margin-inline: -4px;
+	cursor: col-resize;
+	touch-action: none;
+	user-select: none;
+}
+
+.sidebarResize:is(:hover, :focus-visible, [data-dragging])::after {
+	content: "";
+	position: absolute;
+	inset-block: 0;
+	inset-inline-start: 3px;
+	inline-size: 2px;
+	background: color-mix(in srgb, var(--ascend-primary) 65%, transparent);
+}
+
+.app:has(> .sidebarResize[data-dragging]),
+.app:has(> .sidebarResize[data-dragging]) * {
+	cursor: col-resize;
+	user-select: none;
+}
+
 .side {
 	display: flex;
 	flex: none;
@@ -284,7 +309,7 @@ html:root[data-ascend-shell][data-ascend-shell] {
 	flex-direction: column;
 	gap: 8px;
 	box-sizing: border-box;
-	inline-size: 256px;
+	inline-size: calc(var(--ascend-sidebar-width, 257px) - 1px);
 	min-block-size: 0;
 	padding: 12px 10px 8px;
 }

@@ -569,3 +569,66 @@ it("Appearance filters themes, applies imported syntax colors and removes overri
 		await page.close(context);
 	}
 });
+
+it("desktop sidebar resizes live, persists, clamps, toggles and resets", async () => {
+	const page = await openPage(
+		{ plugins: ["."], as: owner, viewport: { ...DESKTOP, width: 1280 }, idleMs: 60000 },
+		context,
+	);
+	const { browser } = page;
+	try {
+		await page.open(`/?app=${AscendApp}`);
+		const divider = '[aria-label="Resize sidebar"]';
+		const handle = `document.querySelector('${divider}')`;
+		const width = (n: number) =>
+			browser.wait(
+				`${handle}?.getAttribute("aria-valuenow")==="${n}" && document.querySelector("aside").offsetWidth===${n}`,
+			);
+		const mouse = (type: string, x: number, clickCount = 1) =>
+			browser.call("Input.dispatchMouseEvent", {
+				type,
+				x,
+				y: 200,
+				button: "left",
+				buttons: type === "mouseReleased" ? 0 : 1,
+				clickCount,
+			});
+		await width(257);
+		await mouse("mousePressed", 257);
+		await mouse("mouseMoved", 90);
+		await width(220);
+		await mouse("mouseMoved", 700);
+		await width(460);
+		await mouse("mouseMoved", 350);
+		await width(350);
+		await mouse("mouseReleased", 350);
+		await browser.reload();
+		await width(350);
+		await browser.evaluate("void(window.originalSide=document.querySelector('aside'))");
+		await shortcut(browser, "b");
+		await browser.wait(`originalSide.hidden && !${handle}`);
+		await shortcut(browser, "b");
+		await width(350);
+		assert.ok(await browser.evaluate("originalSide===document.querySelector('aside')"));
+		for (const count of [1, 2]) {
+			await mouse("mousePressed", 350, count);
+			await mouse("mouseReleased", 350, count);
+		}
+		await width(257);
+		await browser.evaluate(`${handle}.focus()`);
+		for (const type of ["keyDown", "keyUp"])
+			await browser.call("Input.dispatchKeyEvent", {
+				type,
+				key: "ArrowRight",
+				code: "ArrowRight",
+				windowsVirtualKeyCode: 39,
+			});
+		await width(273);
+		await browser.size({ ...DESKTOP, width: 1024 });
+		await browser.wait(`originalSide.hidden && !${handle}`);
+		await browser.size({ ...DESKTOP, width: 1280 });
+		await width(273);
+	} finally {
+		await page.close(context);
+	}
+});

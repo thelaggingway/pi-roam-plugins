@@ -1,13 +1,16 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { checkValue } from "@earendil-works/pi-roam/v1";
 import {
 	appearanceVarsOf,
 	DEFAULT_LOOK,
 	exportThemeJson,
+	LookValue,
 	parseThemeJson,
 	STARTER_PALETTES,
 	sanitizeHexColor,
 	sanitizeWallpaperUrl,
+	sidebarWidthOf,
 } from "../look.ts";
 
 describe("custom appearance", () => {
@@ -75,4 +78,21 @@ describe("custom appearance", () => {
 		assert.equal(parseThemeJson('{"preset":"unknown-id"}')?.preset, undefined);
 		assert.equal(parseThemeJson("{not-json"), undefined);
 	});
+});
+
+it("clamps sidebar widths while preserving room for the main pane", () => {
+	assert.equal(sidebarWidthOf(undefined, 1440), 257);
+	assert.equal(sidebarWidthOf(100, 1440), 220);
+	assert.equal(sidebarWidthOf(550, 1440), 460);
+	assert.equal(sidebarWidthOf(460, 1025), 385);
+	assert.equal(sidebarWidthOf(325.6, 1200), 326);
+});
+it("accepts legacy preferences and round-trips only bounded integer widths", () => {
+	assert.equal(checkValue(LookValue, { compact: false }), undefined);
+	const look = { ...DEFAULT_LOOK, sidebarWidth: 333 };
+	const saved = JSON.parse(JSON.stringify(look));
+	assert.equal(checkValue(LookValue, saved), undefined);
+	assert.equal(saved.sidebarWidth, 333);
+	for (const sidebarWidth of [219, 461, 300.1, "320"])
+		assert.ok(checkValue(LookValue, { compact: false, sidebarWidth }));
 });
