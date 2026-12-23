@@ -40,6 +40,7 @@ import {
 	type InstaboxMachineInput,
 	InstaboxMachineKind,
 } from "../fleet-instabox/contract.ts";
+import { InstaboxController } from "../fleet-instabox/own.ts";
 import { type AcpLaunchPick, type AcpPickerBridge, AcpPickerBridgeContext } from "../shared/acp-bridge.ts";
 import { prepareSession } from "../shared/sessions/ahead.ts";
 import type { Session } from "../shared/sessions/sessions.ts";
@@ -640,6 +641,7 @@ function SpaceRidge({ color }: { readonly color: string }) {
 
 const NO_READ = [] as const;
 const ANY_PLACE = {} as const;
+const CONTROLLER_READ = ["config"] as const;
 const INSTABOX_TEMPLATES = INSTABOX_TEMPLATE_PRESETS.filter((p) => p.value !== "custom");
 
 /**
@@ -684,8 +686,18 @@ function InstaboxStartComposer({
 	const [pickedModel, setPickedModel] = useState<ModelChoice | null>();
 	const model = pickedModel === undefined ? firstOffered(models) : pickedModel;
 
+	const controllerHold = useHeld(InstaboxController, {}, CONTROLLER_READ);
+	const defaultSnapshotId =
+		controllerHold.kind === "ready" ? controllerHold.held.data.config.defaultSnapshotId.trim() : "";
+	const defaultTemplate =
+		controllerHold.kind === "ready" && controllerHold.held.data.config.defaultTemplate.trim() !== ""
+			? controllerHold.held.data.config.defaultTemplate.trim()
+			: "universal";
+	const defaultAutoSuspend =
+		controllerHold.kind === "ready" ? controllerHold.held.data.config.defaultAutoSuspendSeconds : 600;
+
 	const [boxTarget, setBoxTarget] = useState<string>("new");
-	const [template, setTemplate] = useState<string>("universal");
+	const [imageChoice, setImageChoice] = useState<string>("default");
 	const [size, setSize] = useState<string>("");
 	const [shared, setShared] = useState<boolean>(false);
 	const [prompt, setPrompt] = useState<string>("");
@@ -693,6 +705,8 @@ function InstaboxStartComposer({
 	const [pendingSend, setPendingSend] = useState<{ readonly session: SessionId; readonly text: string }>();
 	const action = useAction();
 
+	const effectiveSnapshot = imageChoice === "default" ? defaultSnapshotId : "";
+	const effectiveTemplate = imageChoice === "default" ? defaultTemplate : imageChoice;
 	const selectedExisting = boxTarget === "new" ? undefined : boxes.find((b) => b.id === boxTarget);
 	const canSubmit =
 		!action.pending &&
@@ -727,16 +741,20 @@ function InstaboxStartComposer({
 					.replace(/[^a-z0-9]+/g, "-")
 					.replace(/^-|-$/g, "")
 					.slice(0, 24);
-				const boxName = slug ? `box-${slug}` : `box-${template}`;
-				setStage(`Provisioning new ${template} InstaBox VM…`);
+				const boxName = slug ? `box-${slug}` : `box-${effectiveTemplate}`;
+				setStage(
+					effectiveSnapshot
+						? `Provisioning VM from snapshot ${effectiveSnapshot}…`
+						: `Provisioning new ${effectiveTemplate} InstaBox VM…`,
+				);
 				const input: InstaboxMachineInput = {
 					mode: "provision",
 					machineName: boxName,
-					template,
+					...(effectiveSnapshot !== "" ? { snapshotId: effectiveSnapshot } : { template: effectiveTemplate }),
 					...(pickedSize?.vcpus !== undefined ? { vcpus: pickedSize.vcpus } : {}),
 					...(pickedSize?.memMiB !== undefined ? { memMiB: pickedSize.memMiB } : {}),
 					...(shared ? { boundSessionId: "*" } : {}),
-					autoSuspendSeconds: 600,
+					autoSuspendSeconds: defaultAutoSuspend,
 					workspaceDir: folder,
 				};
 				const madeBox = await makeThing.makeThing(
@@ -854,11 +872,16 @@ function InstaboxStartComposer({
 					{boxTarget === "new" ? (
 						<>
 							<select
-								aria-label="Template"
+								aria-label="Template or snapshot"
 								className={styles.instaboxSelect}
-								onChange={(event) => setTemplate(event.currentTarget.value)}
-								value={template}
+								onChange={(event) => setImageChoice(event.currentTarget.value)}
+								value={imageChoice}
 							>
+								<option value="default">
+									{defaultSnapshotId
+										? `Default snapshot (${defaultSnapshotId})`
+										: `Default (${defaultTemplate})`}
+								</option>
 								{INSTABOX_TEMPLATES.map((p) => (
 									<option key={p.value} value={p.value}>
 										{p.value}

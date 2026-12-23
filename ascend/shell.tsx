@@ -47,7 +47,6 @@ import {
 } from "react";
 import { NewAcpSessionCommand } from "../acp/commands.web.ts";
 import { AcpSessionView } from "../acp/contract.ts";
-import { OpenFleetInstaboxCommand } from "../fleet-instabox/commands.web.ts";
 import type { AcpBridgeProvider, AcpLaunchPick, AcpPickerBridge } from "../shared/acp-bridge.ts";
 import { AcpPickerBridgeContext } from "../shared/acp-bridge.ts";
 import { prepareSession } from "../shared/sessions/ahead.ts";
@@ -317,10 +316,6 @@ export function AscendShell({ route, focus, path }: AppProps<Spot>) {
 	});
 	useCommand(OpenSettingsCommand, () => go(ALL_SETTINGS));
 	useCommand(NewAcpSessionCommand, () => setAsked({ kind: "acp" }));
-	useCommand(
-		OpenFleetInstaboxCommand,
-		fleet.controllerId !== undefined ? () => go({ view: "settings", piece: [fleet.controllerId!] }) : undefined,
-	);
 
 	const viewCommands = views.flatMap((view) =>
 		view.id !== "home" && view.command !== undefined ? (

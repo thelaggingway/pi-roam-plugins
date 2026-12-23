@@ -55,13 +55,23 @@ export function serveAgentFleet(host: FacetHost<PiRoamPrincipal>): void {
 						throw invalid("args", "fleet.instabox: could not resolve owner for agent box creation");
 					}
 					const cfg = store.controller.value;
-					const template = args.snapshotId ? undefined : (args.template ?? cfg.defaultTemplate);
+					const explicitSnapshot = args.snapshotId?.trim() || "";
+					const explicitTemplate = args.template?.trim() || "";
+					const resolvedSnapshot =
+						explicitSnapshot !== ""
+							? explicitSnapshot
+							: explicitTemplate === "" && cfg.defaultSnapshotId.trim() !== ""
+								? cfg.defaultSnapshotId.trim()
+								: "";
+					const template =
+						resolvedSnapshot !== "" ? undefined : explicitTemplate || cfg.defaultTemplate || "universal";
 					const workspaceDir = args.workspaceDir?.trim() || DEFAULT_WORKSPACE_DIR;
-					const displayName = args.name?.trim() || template || "instabox";
+					const displayName =
+						args.name?.trim() || (resolvedSnapshot ? "instabox-snapshot" : template) || "instabox";
 					const input: InstaboxMachineInput = {
 						mode: "provision",
 						...(args.name?.trim() ? { machineName: args.name.trim() } : {}),
-						...(args.snapshotId ? { snapshotId: args.snapshotId.trim() } : {}),
+						...(resolvedSnapshot !== "" ? { snapshotId: resolvedSnapshot } : {}),
 						...(template ? { template } : {}),
 						...(args.vcpus !== undefined ? { vcpus: args.vcpus } : {}),
 						...(args.memMiB !== undefined ? { memMiB: args.memMiB } : {}),
