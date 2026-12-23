@@ -366,6 +366,41 @@ export function AcpSessionScreen({ held }: ThingViewProps<typeof AcpSessionKind,
 	);
 }
 
+const TIME_TODAY = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+const TIME_OTHER_DAY = new Intl.DateTimeFormat(undefined, {
+	month: "short",
+	day: "numeric",
+	hour: "numeric",
+	minute: "2-digit",
+});
+
+function formatTurnTime(ms: number): { readonly label: string; readonly iso: string } | undefined {
+	if (!Number.isFinite(ms) || ms <= 0) return undefined;
+	const date = new Date(ms);
+	const now = new Date();
+	const sameDay =
+		date.getFullYear() === now.getFullYear() &&
+		date.getMonth() === now.getMonth() &&
+		date.getDate() === now.getDate();
+	return {
+		label: sameDay ? TIME_TODAY.format(date) : TIME_OTHER_DAY.format(date),
+		iso: date.toISOString(),
+	};
+}
+
+function formatTurnTiming(item: AcpTranscriptItem): string | undefined {
+	const parts: string[] = [];
+	if (item.ttftMs !== undefined && item.ttftMs >= 0) {
+		parts.push(item.ttftMs < 1000 ? `${Math.round(item.ttftMs)}ms TTFT` : `${(item.ttftMs / 1000).toFixed(1)}s TTFT`);
+	}
+	if (item.tokensPerSecond !== undefined && item.tokensPerSecond > 0) {
+		parts.push(
+			`${item.tokensPerSecond < 10 ? item.tokensPerSecond.toFixed(1) : Math.round(item.tokensPerSecond)} tok/s`,
+		);
+	}
+	return parts.length > 0 ? parts.join(" · ") : undefined;
+}
+
 // Draft typing and permission inputs leave the transcript and formatted tool diffs alone.
 const SessionTranscript = memo(function SessionTranscript({ items }: { readonly items: readonly AcpTranscriptItem[] }) {
 	return (
@@ -373,12 +408,26 @@ const SessionTranscript = memo(function SessionTranscript({ items }: { readonly 
 			{items.length === 0 ? (
 				<Text className={styles.muted}>Send a prompt to start working with this ACP agent.</Text>
 			) : (
-				items.map((item) =>
-					item.role === "user" ? (
-						<div className={styles.turnUser} data-acp-turn="user" key={item.id}>
-							{item.text}
-						</div>
-					) : (
+				items.map((item) => {
+					if (item.role === "user") {
+						const sentTime = formatTurnTime(item.createdAt);
+						return (
+							<div className={styles.turnUser} data-acp-turn="user" key={item.id}>
+								<div>{item.text}</div>
+								{sentTime ? (
+									<div className={styles.turnFoot} data-acp-turn-foot="">
+										<time dateTime={sentTime.iso} title={sentTime.iso}>
+											{sentTime.label}
+										</time>
+									</div>
+								) : null}
+							</div>
+						);
+					}
+					const doneTime =
+						item.status === "streaming" ? undefined : formatTurnTime(item.updatedAt || item.createdAt);
+					const timing = formatTurnTiming(item);
+					return (
 						<div className={styles.turnAssistant} data-acp-turn="assistant" key={item.id}>
 							{item.thought ? (
 								<details className={styles.thoughtBox} data-acp-thought="">
@@ -400,9 +449,21 @@ const SessionTranscript = memo(function SessionTranscript({ items }: { readonly 
 							) : null}
 
 							{item.error ? <Text className={styles.badgeError}>{item.error}</Text> : null}
+
+							{doneTime || timing ? (
+								<div className={styles.turnFoot} data-acp-turn-foot="">
+									{doneTime ? (
+										<time dateTime={doneTime.iso} title={doneTime.iso}>
+											{doneTime.label}
+										</time>
+									) : null}
+									{doneTime && timing ? <span aria-hidden="true">·</span> : null}
+									{timing ? <span data-acp-turn-timing="">{timing}</span> : null}
+								</div>
+							) : null}
 						</div>
-					),
-				)
+					);
+				})
 			)}
 		</div>
 	);

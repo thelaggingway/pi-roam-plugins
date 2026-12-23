@@ -83,6 +83,10 @@ type ActiveSession = {
 	acpSessionId: string;
 	state: AcpSessionState;
 	activeTurnId: string | null;
+	turnStartedAt: number;
+	turnFirstTokenAt: number | null;
+	turnStartOutputTokens: number;
+	turnReportedTps: number;
 	running: boolean;
 	readonly pendingPermissions: Map<string, PendingResolver<AcpPermissionAnswer>>;
 	readonly pendingPermissionQueue: AcpPendingPermission[];
@@ -724,6 +728,9 @@ export class AcpSupervisor {
 		};
 
 		active.activeTurnId = assistantId;
+		active.turnFirstTokenAt = null;
+		active.turnStartOutputTokens = active.state.usage.outputTokens;
+		active.turnReportedTps = 0;
 		active.state = {
 			...active.state,
 			status: "running",
@@ -737,21 +744,48 @@ export class AcpSupervisor {
 		await this.#flushNow(active);
 
 		const startedAt = Date.now();
+		active.turnStartedAt = startedAt;
 		try {
 			const res = await active.client.prompt(active.acpSessionId, text);
 			const finishedAt = Date.now();
-			const elapsedMs = finishedAt - startedAt;
+			const elapsedMs = Math.max(0, finishedAt - startedAt);
 			const finalStatus: AcpTranscriptItem["status"] = res.stopReason === "cancelled" ? "cancelled" : "done";
+
+			const rawUsage = {
+				...active.state.usage,
+				...(res.usage ?? {}),
+			};
+			const deltaOut = rawUsage.outputTokens - active.turnStartOutputTokens;
+			const turnOutputTokens =
+				deltaOut > 0 ? deltaOut : (res.usage?.outputTokens ?? 0) > 0 ? (res.usage?.outputTokens ?? 0) : 0;
+			const reportedTps =
+				res.usage?.tokensPerSecond && res.usage.tokensPerSecond > 0
+					? res.usage.tokensPerSecond
+					: active.turnReportedTps > 0
+						? active.turnReportedTps
+						: 0;
+			const computedTps =
+				reportedTps > 0
+					? reportedTps
+					: turnOutputTokens > 0 && elapsedMs > 0
+						? (turnOutputTokens * 1000) / elapsedMs
+						: 0;
+			const measuredTtftMs =
+				active.turnFirstTokenAt !== null ? Math.max(0, active.turnFirstTokenAt - startedAt) : undefined;
 
 			active.state = this.#updateTurn(active.state, assistantId, (turn) => ({
 				...turn,
 				status: finalStatus,
 				updatedAt: finishedAt,
+				...(measuredTtftMs !== undefined ? { ttftMs: measuredTtftMs } : {}),
+				durationMs: elapsedMs,
+				...(turnOutputTokens > 0 ? { outputTokens: turnOutputTokens } : {}),
+				...(computedTps > 0 ? { tokensPerSecond: computedTps } : {}),
 			}));
 			const mergedUsage = {
-				...active.state.usage,
-				...(res.usage ?? {}),
-				durationMs: res.usage?.durationMs ?? (active.state.usage.durationMs || elapsedMs),
+				...rawUsage,
+				durationMs: res.usage?.durationMs ?? (rawUsage.durationMs || elapsedMs),
+				...(computedTps > 0 ? { tokensPerSecond: computedTps } : {}),
 			};
 			active.state = {
 				...active.state,
@@ -768,12 +802,16 @@ export class AcpSupervisor {
 			const failedAt = Date.now();
 			const rawMessage = err instanceof AcpRpcError ? err.message : err instanceof Error ? err.message : String(err);
 			const message = redactSecrets(rawMessage);
+			const measuredTtftMs =
+				active.turnFirstTokenAt !== null ? Math.max(0, active.turnFirstTokenAt - startedAt) : undefined;
 
 			active.state = this.#updateTurn(active.state, assistantId, (turn) => ({
 				...turn,
 				status: "error",
 				error: message,
 				updatedAt: failedAt,
+				...(measuredTtftMs !== undefined ? { ttftMs: measuredTtftMs } : {}),
+				durationMs: Math.max(0, failedAt - startedAt),
 			}));
 			active.state = {
 				...active.state,
@@ -789,6 +827,9 @@ export class AcpSupervisor {
 		} finally {
 			active.running = false;
 			active.activeTurnId = null;
+			active.turnStartedAt = 0;
+			active.turnFirstTokenAt = null;
+			active.turnReportedTps = 0;
 			this.#cancelAllPending(active);
 			if (!active.client.closed) {
 				this.#armIdleTimer(active);
@@ -1060,6 +1101,10 @@ export class AcpSupervisor {
 			acpSessionId: currentState.acpSessionId,
 			state: currentState,
 			activeTurnId: null,
+			turnStartedAt: 0,
+			turnFirstTokenAt: null,
+			turnStartOutputTokens: 0,
+			turnReportedTps: 0,
 			running: false,
 			pendingPermissions: new Map(),
 			pendingPermissionQueue: [],
@@ -1200,21 +1245,33 @@ export class AcpSupervisor {
 	#applyUpdate(active: ActiveSession, update: AcpNormalizedUpdate): void {
 		const now = Date.now();
 		let immediate = false;
+		const captureFirstToken = (): number | undefined => {
+			if (active.turnFirstTokenAt === null && active.turnStartedAt > 0) {
+				active.turnFirstTokenAt = now;
+			}
+			return active.turnFirstTokenAt !== null && active.turnStartedAt > 0
+				? Math.max(0, active.turnFirstTokenAt - active.turnStartedAt)
+				: undefined;
+		};
 
 		if (update.kind === "message_chunk") {
 			if (active.activeTurnId) {
+				const ttftMs = captureFirstToken();
 				active.state = this.#updateTurn(active.state, active.activeTurnId, (turn) => ({
 					...turn,
 					text: turn.text + update.text,
+					...(ttftMs !== undefined && turn.ttftMs === undefined ? { ttftMs } : {}),
 					updatedAt: now,
 				}));
 				active.state = { ...active.state, retryMessage: "", updatedAt: now };
 			}
 		} else if (update.kind === "thought_chunk") {
 			if (active.activeTurnId) {
+				const ttftMs = captureFirstToken();
 				active.state = this.#updateTurn(active.state, active.activeTurnId, (turn) => ({
 					...turn,
 					thought: turn.thought + update.text,
+					...(ttftMs !== undefined && turn.ttftMs === undefined ? { ttftMs } : {}),
 					updatedAt: now,
 				}));
 				active.state = { ...active.state, updatedAt: now };
@@ -1222,6 +1279,7 @@ export class AcpSupervisor {
 		} else if (update.kind === "tool_call") {
 			immediate = true;
 			if (active.activeTurnId) {
+				const ttftMs = captureFirstToken();
 				active.state = this.#updateTurn(active.state, active.activeTurnId, (turn) => {
 					const idx = turn.tools.findIndex((t) => t.id === update.id);
 					const prev = idx >= 0 ? turn.tools[idx] : undefined;
@@ -1236,7 +1294,12 @@ export class AcpSupervisor {
 					};
 					const nextTools =
 						idx >= 0 ? turn.tools.map((t, i) => (i === idx ? merged : t)) : [...turn.tools, merged];
-					return { ...turn, tools: nextTools, updatedAt: now };
+					return {
+						...turn,
+						tools: nextTools,
+						...(ttftMs !== undefined && turn.ttftMs === undefined ? { ttftMs } : {}),
+						updatedAt: now,
+					};
 				});
 				active.state = { ...active.state, updatedAt: now };
 			}
@@ -1258,6 +1321,9 @@ export class AcpSupervisor {
 			};
 		} else if (update.kind === "usage") {
 			immediate = true;
+			if (update.usage.tokensPerSecond !== undefined && update.usage.tokensPerSecond > 0) {
+				active.turnReportedTps = update.usage.tokensPerSecond;
+			}
 			active.state = {
 				...active.state,
 				usage: {

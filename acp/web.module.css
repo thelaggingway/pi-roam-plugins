@@ -148,6 +148,9 @@
 	background: var(--surface-accent-subtle, rgba(59, 130, 246, 0.12));
 	border: 1px solid var(--border-accent-subtle, rgba(59, 130, 246, 0.28));
 	white-space: pre-wrap;
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
 }
 
 .turnAssistant {
@@ -158,6 +161,19 @@
 	padding: 10px 12px;
 	border-radius: 10px;
 	border: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.25));
+}
+
+.turnFoot {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	font-size: 11px;
+	opacity: 0.65;
+	font-variant-numeric: tabular-nums;
+}
+
+.turnUser .turnFoot {
+	justify-content: flex-end;
 }
 
 .thoughtBox {

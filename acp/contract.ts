@@ -219,6 +219,10 @@ export const AcpTranscriptItem = obj({
 	error: str(),
 	createdAt: int(),
 	updatedAt: int(),
+	ttftMs: opt(int()),
+	durationMs: opt(int()),
+	outputTokens: opt(int()),
+	tokensPerSecond: opt(num()),
 });
 export type AcpTranscriptItem = Static<typeof AcpTranscriptItem>;
 
