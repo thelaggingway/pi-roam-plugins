@@ -21,7 +21,8 @@
 			"vision",
 			"checkpoints",
 			"auto-continue",
-			"guardrails"
+			"guardrails",
+			"automations"
 		]
 	},
 	"engines": {
@@ -57,6 +58,7 @@
 		"./vision/contract": "./vision/contract.ts",
 		"./checkpoints/contract": "./checkpoints/contract.ts",
 		"./auto-continue/contract": "./auto-continue/contract.ts",
-		"./guardrails/contract": "./guardrails/contract.ts"
+		"./guardrails/contract": "./guardrails/contract.ts",
+		"./automations/contract": "./automations/contract.ts"
 	}
 }

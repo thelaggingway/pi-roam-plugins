@@ -1,0 +1,7 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "automations",
+	"version": "0.1.0",
+	"title": "Automations",
+	"description": "24/7 host-scheduled agent automations with model/provider/thinking selection, folder & InstaBox VM targeting, Sydney + IST dual-timezone dashboard, and agent management tools."
+}

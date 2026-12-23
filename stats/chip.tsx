@@ -122,7 +122,7 @@ export const Chip = memo(function Chip({ session, conversation }: StatsChipProps
 					<span>{budget.compactAt > 0 ? percent(budget.usedShare) : "–"}</span>
 				</Popover.Trigger>
 				<Popover.Portal>
-					<Popover.Positioner align="end" side="top" sideOffset={8}>
+					<Popover.Positioner align="start" side="top" sideOffset={8}>
 						<Popover.Popup
 							aria-label="Context and compaction"
 							className={styles.ctxPop}

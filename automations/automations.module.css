@@ -1,0 +1,301 @@
+/* Automations dashboard: dual-timezone (Sydney + IST) 24/7 host scheduler UI. */
+
+.root {
+	display: grid;
+	gap: 18px;
+	max-inline-size: 1040px;
+	margin: 0 auto;
+	padding: 20px 18px 40px;
+	color: var(--semantic-color-text-primary);
+}
+
+.header {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: flex-start;
+	justify-content: space-between;
+	gap: 14px;
+}
+
+.titleGroup {
+	display: grid;
+	gap: 4px;
+}
+
+.title {
+	margin: 0;
+	font-size: 1.35rem;
+	font-weight: 650;
+	letter-spacing: -0.01em;
+}
+
+.subtitle {
+	margin: 0;
+	font-size: 0.88rem;
+	color: var(--semantic-color-text-secondary);
+}
+
+.clocks {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+}
+
+.clockPill {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	padding: 5px 10px;
+	border: 1px solid var(--semantic-color-border-secondary);
+	border-radius: 999px;
+	background: var(--semantic-color-background-surface);
+	font-size: 0.82rem;
+	font-variant-numeric: tabular-nums;
+	color: var(--semantic-color-text-secondary);
+}
+
+.clockPill strong {
+	color: var(--semantic-color-text-primary);
+	font-weight: 600;
+}
+
+.summaryGrid {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+	gap: 10px;
+}
+
+.statCard {
+	display: grid;
+	gap: 4px;
+	padding: 12px 14px;
+	border: 1px solid var(--semantic-color-border-secondary);
+	border-radius: 12px;
+	background: var(--semantic-color-background-surface);
+}
+
+.statLabel {
+	font-size: 0.78rem;
+	color: var(--semantic-color-text-secondary);
+}
+
+.statValue {
+	font-size: 1.05rem;
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+}
+
+.statSub {
+	font-size: 0.78rem;
+	color: var(--semantic-color-text-secondary);
+	font-variant-numeric: tabular-nums;
+}
+
+.editorCard {
+	display: grid;
+	gap: 14px;
+	padding: 16px;
+	border: 1px solid var(--semantic-color-border-primary);
+	border-radius: 14px;
+	background: var(--semantic-color-background-surface);
+}
+
+.editorHead {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
+}
+
+.formGrid {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+	gap: 12px;
+}
+
+.field {
+	display: grid;
+	gap: 5px;
+	font-size: 0.85rem;
+}
+
+.fieldLabel {
+	font-weight: 500;
+	color: var(--semantic-color-text-secondary);
+}
+
+.select,
+.textarea,
+.timeInput {
+	box-sizing: border-box;
+	inline-size: 100%;
+	padding: 7px 10px;
+	border: 1px solid var(--semantic-color-border-secondary);
+	border-radius: 8px;
+	background: var(--semantic-color-background-primary);
+	color: var(--semantic-color-text-primary);
+	font: inherit;
+}
+
+.textarea {
+	resize: vertical;
+	min-block-size: 104px;
+	font-family: inherit;
+	line-height: 1.45;
+}
+
+.dayRow {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+}
+
+.dayPill {
+	padding: 4px 10px;
+	border: 1px solid var(--semantic-color-border-secondary);
+	border-radius: 999px;
+	background: transparent;
+	color: var(--semantic-color-text-secondary);
+	font-size: 0.8rem;
+	cursor: pointer;
+}
+
+.dayPill[data-active="true"] {
+	border-color: var(--semantic-color-accent-primary, #2563eb);
+	background: color-mix(in srgb, var(--semantic-color-accent-primary, #2563eb) 14%, transparent);
+	color: var(--semantic-color-text-primary);
+	font-weight: 600;
+}
+
+.dualPreview {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px 14px;
+	padding: 8px 12px;
+	border-radius: 8px;
+	background: color-mix(in srgb, var(--semantic-color-accent-primary, #2563eb) 8%, transparent);
+	font-size: 0.82rem;
+	font-variant-numeric: tabular-nums;
+}
+
+.list {
+	display: grid;
+	gap: 12px;
+}
+
+.card {
+	display: grid;
+	gap: 10px;
+	padding: 14px 16px;
+	border: 1px solid var(--semantic-color-border-secondary);
+	border-radius: 12px;
+	background: var(--semantic-color-background-surface);
+}
+
+.card[data-disabled="true"] {
+	opacity: 0.72;
+}
+
+.cardTop {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: flex-start;
+	justify-content: space-between;
+	gap: 10px;
+}
+
+.cardTitle {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	font-size: 1rem;
+	font-weight: 600;
+}
+
+.badge {
+	display: inline-flex;
+	align-items: center;
+	padding: 2px 8px;
+	border-radius: 999px;
+	border: 1px solid var(--semantic-color-border-secondary);
+	font-size: 0.75rem;
+	font-weight: 500;
+	color: var(--semantic-color-text-secondary);
+}
+
+.badge[data-tone="on"] {
+	border-color: color-mix(in srgb, #16a34a 45%, transparent);
+	color: #16a34a;
+}
+
+.badge[data-tone="error"] {
+	border-color: color-mix(in srgb, #dc2626 45%, transparent);
+	color: #dc2626;
+}
+
+.badge[data-tone="vm"] {
+	border-color: color-mix(in srgb, #2563eb 45%, transparent);
+	color: #2563eb;
+}
+
+.metaRow {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px 14px;
+	font-size: 0.82rem;
+	color: var(--semantic-color-text-secondary);
+	font-variant-numeric: tabular-nums;
+}
+
+.promptPreview {
+	margin: 0;
+	padding: 8px 10px;
+	border-radius: 8px;
+	background: var(--semantic-color-background-primary);
+	font-size: 0.83rem;
+	color: var(--semantic-color-text-secondary);
+	white-space: pre-wrap;
+	max-block-size: 84px;
+	overflow: hidden;
+}
+
+.actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+}
+
+.runsList {
+	display: grid;
+	gap: 6px;
+	padding-top: 6px;
+	border-top: 1px solid var(--semantic-color-border-secondary);
+}
+
+.runRow {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	padding: 6px 8px;
+	border-radius: 8px;
+	background: var(--semantic-color-background-primary);
+	font-size: 0.8rem;
+	font-variant-numeric: tabular-nums;
+}
+
+.empty {
+	padding: 32px 18px;
+	border: 1px dashed var(--semantic-color-border-secondary);
+	border-radius: 14px;
+	text-align: center;
+	display: grid;
+	gap: 8px;
+	justify-items: center;
+	color: var(--semantic-color-text-secondary);
+}

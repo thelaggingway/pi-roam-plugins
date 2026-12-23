@@ -26,6 +26,6 @@ export default defineFacet((_host, self) => {
 		component: PresetSection,
 	});
 	composerPart(self, { slot: "footer", part: composerPlugin.id("presets"), component: PresetButton });
-	composerPart(self, { slot: "footer", part: composerPlugin.id("history"), component: ComposerHistoryBridge });
+	composerPart(self, { slot: "below", part: composerPlugin.id("history"), component: ComposerHistoryBridge });
 	self.contribute(Translations, messages.translations);
 });
