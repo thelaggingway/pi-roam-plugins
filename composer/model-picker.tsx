@@ -520,8 +520,8 @@ function PickerPanel({
 											type="button"
 										>
 											<span className={styles.rowTitle}>
-												<span>
-													{item.model.name}
+												<span title={item.model.name}>
+													<span className={styles.modelNameText}>{item.model.name}</span>
 													{item.preset !== undefined ? (
 														<b className={styles.aliasTag}>@{item.preset.alias}</b>
 													) : null}
@@ -649,7 +649,7 @@ function shortLevel(level: string): string {
 		case "medium":
 			return "med";
 		case "xhigh":
-			return "max";
+			return "xhigh";
 		default:
 			return level;
 	}

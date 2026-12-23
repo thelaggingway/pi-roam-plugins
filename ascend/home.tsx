@@ -12,6 +12,7 @@ import {
 	LayersIcon,
 	SmartToyIcon,
 	useAction,
+	useTargetNames,
 	useWorkspace,
 } from "@earendil-works/pi-roam/v1/web";
 import { StartComposer } from "@earendil-works/pi-roam/v1/web/coding";
@@ -50,6 +51,15 @@ const GROUP_COLOR_HEX: Record<SessionGroup["color"], string> = {
 	blue: "#2563eb",
 	violet: "#7c3aed",
 };
+
+const PROJECT_PALETTE = Object.values(GROUP_COLOR_HEX);
+
+/** Deterministic color per project id so card colors never shift when activity reorders projects. */
+function stableProjectColor(id: string): string {
+	let hash = 0;
+	for (let i = 0; i < id.length; i++) hash = (hash * 31 + id.charCodeAt(i)) >>> 0;
+	return PROJECT_PALETTE[hash % PROJECT_PALETTE.length] ?? "#2563eb";
+}
 
 type ActivityRow =
 	| {
@@ -129,13 +139,20 @@ export function Home({ shell }: { readonly shell: Shell }) {
 
 	const windowMs = HOME_WINDOWS.find((w) => w.value === homeWindow)?.ms ?? null;
 
+	const machineIds = useMemo(
+		() => [...new Set([...agents.values()].flatMap(({ machine }) => machine ?? []))],
+		[agents],
+	);
+	const targetNames = useTargetNames(useMemo(() => ({ workspaces: [], things: machineIds as never[] }), [machineIds]));
+
 	const allActivity = useMemo<ActivityRow[]>(() => {
 		const list: ActivityRow[] = [];
 		for (const session of activePi) {
 			const kept = triage.of.get(session.id);
-			const machine = agents.get(session.id)?.machine;
+			const machineId = agents.get(session.id)?.machine;
+			const machineName = machineId === undefined ? undefined : targetNames.things.get(machineId as never)?.name;
 			const metaParts = [session.projectName];
-			if (machine !== undefined && machine !== "") metaParts.push(machine);
+			if (machineName !== undefined && machineName !== "") metaParts.push(machineName);
 			list.push({
 				kind: "pi",
 				key: `pi:${session.id}`,
@@ -162,7 +179,7 @@ export function Home({ shell }: { readonly shell: Shell }) {
 		}
 		list.sort((a, b) => b.at - a.at);
 		return list;
-	}, [activePi, acpSessions, triage.of, agents]);
+	}, [activePi, acpSessions, triage.of, agents, targetNames.things]);
 
 	const recentRows = useMemo(
 		() => allActivity.filter((row) => windowMs === null || row.state === "working" || now - row.at <= windowMs),
@@ -226,14 +243,13 @@ export function Home({ shell }: { readonly shell: Shell }) {
 			if (session.state === "waiting" || session.state === "failed") entry.needs++;
 			byProject.set(session.project, entry);
 		}
-		const palette = Object.values(GROUP_COLOR_HEX);
 		return [...byProject.entries()]
 			.map(
-				([id, s], idx): SpaceTile => ({
+				([id, s]): SpaceTile => ({
 					kind: "project",
 					id,
 					name: s.name,
-					color: palette[idx % palette.length] ?? "#2563eb",
+					color: stableProjectColor(id),
 					needsCount: s.needs,
 					workingCount: s.working,
 					totalCount: s.total,
