@@ -1,6 +1,6 @@
 // Main conversations only, behind code mode. Every call runs under the worker principal.
 import { type Context, defineFacet, obj, SessionId } from "@earendil-works/pi-roam/v1";
-import { chord, defineExtension } from "@earendil-works/pi-roam/v1/worker";
+import { chord, defineExtension, GenerationTask, hook, ToolTask } from "@earendil-works/pi-roam/v1/worker";
 import { answered, defineTool, HarnessPlugins } from "@earendil-works/pi-roam/v1/worker/harness";
 import {
 	AgentTriage,
@@ -17,6 +17,8 @@ import {
 	Snooze,
 } from "./agent-triage.ts";
 import { ascendPlugin } from "./plugin.ts";
+import { pullCommand, pullsNamed, pullsRun } from "./pulls.ts";
+import { PullRecorder } from "./pulls-contract.ts";
 
 const namespace = {
 	name: "ascend__triage",
@@ -95,8 +97,52 @@ export const triageTools = [
 		execute: (args, _api, context) => change({ kind: "nest", ...args }, context),
 	}),
 ];
+// Record links only. GitHub work never runs on the tool or generation path.
+async function record(urls: string[], changed: boolean, context: Context, number?: number) {
+	if (!urls.length && !changed) return;
+	try {
+		await chord(
+			async (ctx) => (await ctx.get(PullRecorder, {})).record({ urls, changed, ...(number ? { number } : {}) }, ctx),
+			context,
+		);
+	} catch {
+		/* Telemetry is optional, even when the server is offline. */
+	}
+}
+export const pullHooks = [
+	hook(GenerationTask, {
+		beforeRequest: async ({ messages }, _api, context) => {
+			// Only the trailing user input, never links from previous turns, tool output or assistant text.
+			const texts: string[] = [];
+			for (let i = messages.length - 1; i >= 0; i--) {
+				const message = messages[i]!;
+				if (message.role !== "user") break;
+				if (typeof message.content === "string") texts.push(message.content);
+				else for (const part of message.content) if (part.type === "text") texts.push(part.text);
+			}
+			if (texts.length) await record(pullsNamed(texts.join("\n")), false, context);
+			return undefined;
+		},
+	}),
+	hook(ToolTask, {
+		afterTool: async (call, result, _api, context) => {
+			const script = call.arguments.command;
+			if (result.isError || (call.name !== "bash" && call.name !== "powershell") || typeof script !== "string")
+				return;
+			const command = pullCommand(script);
+			if (!command) return;
+			const value = result.structuredOutput;
+			const output =
+				value && typeof value === "object" && "output" in value && typeof value.output === "string"
+					? value.output
+					: "";
+			await record(pullsRun(script, output), command.changed, context, command.number);
+			return undefined;
+		},
+	}),
+];
 export default defineFacet((_host, self) => {
 	self.contribute(HarnessPlugins, [
-		defineExtension({ name: ascendPlugin.id("triage"), namespace, tools: triageTools }),
+		defineExtension({ name: ascendPlugin.id("triage"), namespace, tools: triageTools, hooks: pullHooks }),
 	]);
 });

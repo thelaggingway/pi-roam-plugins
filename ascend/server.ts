@@ -7,13 +7,18 @@ import { SessionRemoved } from "@earendil-works/pi-roam/v1/server/sessions";
 import { EverySession } from "./contract.ts";
 import { LensesPreference } from "./lenses.ts";
 import { LookPreference } from "./look.ts";
+import { forgetPulls, servePulls } from "./pulls.server.ts";
 import { forgetSession, serveTriage } from "./triage.server.ts";
 import { serveAgentTriage } from "./triage-agent.server.ts";
 
 export default defineFacet((host, self) => {
 	serveSelections(host, [EverySession]);
 	serveTriage(host);
+	servePulls(host);
 	serveAgentTriage(host);
-	self.contribute(SessionRemoved, forgetSession);
+	self.contribute(SessionRemoved, async (session, ctx) => {
+		await forgetSession(session, ctx);
+		await forgetPulls(session, ctx);
+	});
 	self.contribute(Preferences, [LookPreference, LensesPreference]);
 });
