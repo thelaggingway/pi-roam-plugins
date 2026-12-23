@@ -1,3 +1,3 @@
 import { plugin } from "@earendil-works/pi-roam/v1";
 
-export const councilPlugin = plugin("yash.council");
+export const councilPlugin = plugin("council");

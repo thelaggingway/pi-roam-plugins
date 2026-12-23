@@ -1,4 +1,4 @@
-// Web facet for `yash.acp`: registers `thingPage` views & make forms for `AcpProviderKind`
+// Web facet for `acp`: registers `thingPage` views & make forms for `AcpProviderKind`
 // and `AcpSessionKind`, Coding rail sections & row appearances, `+ New` recommendations, and translations.
 
 import { defineFacet, Pi, Translations } from "@earendil-works/pi-roam/v1";

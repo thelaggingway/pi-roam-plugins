@@ -51,6 +51,6 @@ describe("swarm brief generation", () => {
 		assert.match(message, /"folder": "\/repo"/);
 		assert.match(message, /"tools": \[\s*"read"\s*\]/);
 		assert.match(message, /"runtime": "acp"/);
-		assert.match(message, /yash__acp__session__start/);
+		assert.match(message, /acp__session__start/);
 	});
 });

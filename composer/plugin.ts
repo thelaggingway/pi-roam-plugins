@@ -2,4 +2,4 @@
 
 import { plugin } from "@earendil-works/pi-roam/v1";
 
-export const composerPlugin = plugin("yash.composer");
+export const composerPlugin = plugin("composer");

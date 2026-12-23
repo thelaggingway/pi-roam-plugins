@@ -6,14 +6,14 @@ import { BASE, open } from "./lib.mjs";
 
 const read = `import json,os,sqlite3
 c=sqlite3.connect("file:"+os.path.expanduser("~/.local/share/pi/pis/default/server/store.sqlite")+"?mode=ro",uri=True)
-r=c.execute('select value from "pi.preferences.store:pi.preferences.values" where key=?',("yash.ascend.look",)).fetchone()
+r=c.execute('select value from "pi.preferences.store:pi.preferences.values" where key=?',("ascend.look",)).fetchone()
 print(r[0] if r else "{}")`;
 const look = () => JSON.parse(execFileSync("python3", ["-I", "-c", read], { encoding: "utf8" }));
 const FIRST = { sidebar: "ridge", home: "ridge", compact: false, scene: "contours", sections: "none", everyView: false };
 
 async function set(want) {
 	const { browser, page } = await open({ width: 1500, height: 950 });
-	await page.goto(`${BASE}/?app=yash.ascend.app`);
+	await page.goto(`${BASE}/?app=ascend.app`);
 	const shell = page.locator("[data-ascend]");
 	await shell.waitFor();
 	const layouts = async (act) => {

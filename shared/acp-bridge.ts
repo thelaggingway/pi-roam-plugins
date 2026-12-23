@@ -1,7 +1,7 @@
-// Cross-plugin React context bridge between `yash.ascend` (Home / New Session) and `yash.composer`'s tabbed
+// Cross-plugin React context bridge between `ascend` (Home / New Session) and `composer`'s tabbed
 // ModelPicker so ACP providers (Antigravity, Mistral Vibe) appear as first-class horizontal tabs when starting
 // a new session — while strictly preserving Architecture C (selecting an ACP model launches a genuine
-// `yash.acp.session` thing and never touches `pi.providers.model-provider`).
+// `acp.session` thing and never touches `pi.providers.model-provider`).
 
 import { type Context, createContext, useContext } from "react";
 import type { AcpHarness, AcpModelInfo, AcpProviderId } from "../acp/contract.ts";
@@ -32,7 +32,7 @@ export type AcpPickerBridge = {
 	readonly onClearAcp: () => void;
 };
 
-const BRIDGE_KEY = Symbol.for("yash.pi-roam.acp-picker-bridge.v1");
+const BRIDGE_KEY = Symbol.for("ascend.pi-roam.acp-picker-bridge.v1");
 
 function getBridgeContext(): Context<AcpPickerBridge | undefined> {
 	const bag = globalThis as Record<PropertyKey, unknown>;

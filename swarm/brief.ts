@@ -1,6 +1,6 @@
 // Spaces-inspired Swarm brief builder: one Lead orchestrator spawns parallel subagent workers with granular
 // per-worker model + thinking, optional machine/folder override, tool scope (all / read-only / chat-only),
-// context mode (fresh vs fork), and optional ACP worker delegation via `yash__acp__session__*` Code Mode tools.
+// context mode (fresh vs fork), and optional ACP worker delegation via `acp__session__*` Code Mode tools.
 
 import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import type { LocationChoice } from "@earendil-works/pi-roam/v1/sessions";
@@ -91,7 +91,7 @@ export function swarmMessage(
 	});
 
 	const acpNote = hasAcpLane
-		? '\n- For any lane marked `"runtime": "acp"`, delegate via `tools.yash__acp__session__start` / `prompt` / `status` / `stop` using its `acpProviderId` instead of `pi__subagents__tools__spawn`.'
+		? '\n- For any lane marked `"runtime": "acp"`, delegate via `tools.acp__session__start` / `prompt` / `status` / `stop` using its `acpProviderId` instead of `pi__subagents__tools__spawn`.'
 		: "";
 
 	return `${job}

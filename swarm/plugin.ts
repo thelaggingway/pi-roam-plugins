@@ -1,3 +1,3 @@
 import { plugin } from "@earendil-works/pi-roam/v1";
 
-export const swarmPlugin = plugin("yash.swarm");
+export const swarmPlugin = plugin("swarm");

@@ -1,4 +1,4 @@
-// Worker facet for `yash.acp`: registers Code Mode `thingTools` on `AcpSessionKind`
+// Worker facet for `acp`: registers Code Mode `thingTools` on `AcpSessionKind`
 // (`list`, `start`, `prompt`, `answer`, `status`, `stop`) so native Pi sessions can delegate
 // work to Google Antigravity or Mistral Vibe sessions.
 // Because every tool invokes the `AcpSessionKind` server contract as the calling session's `agent`
@@ -69,7 +69,7 @@ export default defineFacet((_host, self) => {
 		description:
 			"ACP Sessions: delegate coding tasks to standalone Google Antigravity (agy acp) or Mistral Vibe (vibe-acp) agents.",
 		instructions: [
-			"Use `list` to discover existing ACP sessions in this workspace, or `start` to create a new ACP session against an available `yash.acp.provider`.",
+			"Use `list` to discover existing ACP sessions in this workspace, or `start` to create a new ACP session against an available `acp.provider`.",
 			"Use `prompt` to send a task and receive the agent's reply, status, and any live permission or elicitation request.",
 			"Permissions are NEVER auto-approved: when `status` is `waiting_permission` or `waiting_elicitation`, ask the user or use `answer` with the exact `requestId`.",
 			"Personal Google Antigravity providers enforce strict single-owner access: only the provider owner's own Pi sessions may create or drive them.",

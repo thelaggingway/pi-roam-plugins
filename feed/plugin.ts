@@ -2,4 +2,4 @@
 
 import { plugin } from "@earendil-works/pi-roam/v1";
 
-export const feedPlugin = plugin("yash.feed");
+export const feedPlugin = plugin("feed");

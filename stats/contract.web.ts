@@ -3,7 +3,7 @@
 import type { SessionId } from "@earendil-works/pi-roam/v1";
 import { plugin } from "@earendil-works/pi-roam/v1/web";
 
-const statsWeb = plugin("yash.stats");
+const statsWeb = plugin("stats");
 
 /** What the chip takes: the session, and the conversation shown (left out: the session's main one). */
 export type StatsChipProps = { readonly session: SessionId; readonly conversation?: string | undefined };

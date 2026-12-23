@@ -5,7 +5,7 @@ import { BASE, open, SHOTS } from "./lib.mjs";
 
 const { browser, page, errors } = await open();
 for (const [plane, view] of [["capy", "folders"], ["amp", "threads"]]) {
-	await page.goto(`${BASE}/-/connection?app=yash.${plane}.app`);
+	await page.goto(`${BASE}/-/connection?app=${plane}.app`);
 	await page.locator("[data-service-key]").fill("not-a-real-key");
 	await page.getByRole("button", { name: "Save" }).click();
 	const outcome = page.locator("[data-service-mode=live], [data-error-line]").first();

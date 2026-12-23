@@ -50,7 +50,7 @@ let srv: TestServer;
 let pi: WorkspaceId;
 
 beforeEach(async () => {
-	scratchDir = mkdtempSync(path.join(tmpdir(), "yash-acp-srv-"));
+	scratchDir = mkdtempSync(path.join(tmpdir(), "acp-srv-"));
 	srv = await testServer({ plugins: [PLUGIN_ROOT] }, context);
 	pi = await srv.host.root(async (ctx) => {
 		const things = await ctx.get(Things, {});
@@ -111,7 +111,7 @@ async function makePiSessionWorkspace(
 	return sessionId;
 }
 
-describe("yash.acp server security, persistence, and Pi Roam 1.10.0 integration", () => {
+describe("acp server security, persistence, and Pi Roam 1.10.0 integration", () => {
 	it("enforces strict single-owner Antigravity policy against another person, shared/spoofed agent sessions, server caller, and unprobed custom wrappers", async () => {
 		const alice = await owner(srv, context);
 		// Bob is an Editor on Pi (can create sessions & projects), and Alice grants Bob Admin directly on the provider

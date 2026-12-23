@@ -2,7 +2,7 @@
 // - Horizontal provider tabs (★ Favorites + every native/Bifrost provider + ACP provider tabs on Home)
 // - Instant search across all providers with keyboard navigation (Up/Down/Enter, Left/Right tabs)
 // - Inline reasoning/thinking level selection right inside the picker + active thinking footer strip
-// - One-click ★ favorite saving/unsaving synced live with `yash.composer`'s `@alias` presets
+// - One-click ★ favorite saving/unsaving synced live with `composer`'s `@alias` presets
 
 import { Button, Skeleton, Text } from "@earendil-works/elanor-react";
 import { PI_WORKSPACE } from "@earendil-works/pi-roam/v1";

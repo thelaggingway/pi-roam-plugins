@@ -1,5 +1,5 @@
-// Public contract for `yash.acp`: standalone ACP provider and session kinds.
-// Exported as `./contract` so other plugins (such as `yash.ascend`) can embed and type-check against it.
+// Public contract for `acp`: standalone ACP provider and session kinds.
+// Exported as `./contract` so other plugins (such as `ascend`) can embed and type-check against it.
 
 import {
 	admin,
@@ -138,7 +138,7 @@ export type AcpProviderInput = Static<typeof AcpProviderInput>;
 export const AcpProviderView = acpPlugin.view("provider");
 
 /**
- * Standalone ACP provider (`yash.acp.provider`): owns binary config, isolated `0700` profile directory,
+ * Standalone ACP provider (`acp.provider`): owns binary config, isolated `0700` profile directory,
  * auth flow summary, and cached model/mode/config-option discovery.
  * Never implements `pi.providers.model-provider`.
  */
@@ -314,7 +314,7 @@ export type AcpSessionInput = Static<typeof AcpSessionInput>;
 export const AcpSessionView = acpPlugin.view("session");
 
 /**
- * Standalone ACP session (`yash.acp.session`): drives a live ACP agent session with streaming text,
+ * Standalone ACP session (`acp.session`): drives a live ACP agent session with streaming text,
  * thinking, tool calls/diffs, live permission & elicitation dialogs, model/thought_level/mode controls,
  * cancel, resume, fork, and usage metrics.
  */

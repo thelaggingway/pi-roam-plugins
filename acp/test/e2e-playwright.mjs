@@ -48,7 +48,7 @@ try {
 	const ownerLink = linkMatch[0];
 	const origin = new URL(ownerLink).origin;
 
-	console.log("[e2e] Installing yash.acp plugin into live Pi Roam 1.10.0...");
+	console.log("[e2e] Installing acp plugin into live Pi Roam 1.10.0...");
 	const installOut = runPiRoam(["plugin", "install", PLUGIN_ROOT, "--yes"]);
 	console.log(`[e2e] plugin install output:\n${installOut.trim()}`);
 
@@ -81,7 +81,7 @@ try {
 	console.log("[e2e] Creating ACP Provider via + New menu...");
 	await page.locator("[data-coding-new]").first().hover();
 	await page.locator("[data-coding-new-more]").first().click({ force: true });
-	await page.locator('[data-coding-new-entry="yash.acp.provider"]').click();
+	await page.locator('[data-coding-new-entry="acp.provider"]').click();
 
 	await page.waitForSelector("[data-acp-provider-harness]", { timeout: 15_000 });
 	await page.waitForSelector("[data-acp-tos-notice]", { timeout: 10_000 });
@@ -112,7 +112,7 @@ try {
 	console.log("[e2e] Creating ACP Session via + New menu...");
 	await page.locator("[data-coding-new]").first().hover();
 	await page.locator("[data-coding-new-more]").first().click({ force: true });
-	await page.locator('[data-coding-new-entry="yash.acp.session"]').click();
+	await page.locator('[data-coding-new-entry="acp.session"]').click();
 
 	await page.waitForSelector("[data-acp-session-folder]", { timeout: 15_000 });
 	await page.locator("[data-acp-session-folder]").fill(workDir);

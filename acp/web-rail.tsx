@@ -1,4 +1,4 @@
-// Coding app rail integration for `yash.acp`:
+// Coding app rail integration for `acp`:
 // - `AcpSessionsRailSection` (`CodingRailSections`, `slot: "body"`): lists ACP sessions alongside Pi sessions.
 // - `AcpSessionRowMark` / `AcpSessionRowLine` (`CodingRailRows`): live status indicator and model/harness badge.
 

@@ -1,4 +1,4 @@
-// Server-side SQLite persistence (`AcpStore`) for `yash.acp`:
+// Server-side SQLite persistence (`AcpStore`) for `acp`:
 // - Stores providers (never plaintext API keys — only opaque `Secrets` tokens) and sessions.
 // - Enforces canonical `profileDir` non-overlap on the same machine.
 // - Recovers stuck sessions (`running`, `waiting_permission`, `waiting_elicitation`) cleanly on startup.

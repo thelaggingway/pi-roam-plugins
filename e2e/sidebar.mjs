@@ -14,7 +14,7 @@ const act = async (id, ...labels) => {
 	for (const label of labels) await menu.getByText(label, { exact: true }).first().click();
 	await menu.waitFor({ state: "detached" });
 };
-await page.goto(`${BASE}/?app=yash.ascend.app`);
+await page.goto(`${BASE}/?app=ascend.app`);
 await page.locator("aside [data-ascend-session]").nth(3).waitFor();
 assert.equal(await page.locator("[data-ascend-tabs]").count(), 0, "no tabs, no bar");
 const ids = await page.locator("aside [data-ascend-session]").evaluateAll((rows) => rows.map((one) => one.dataset.ascendSession));

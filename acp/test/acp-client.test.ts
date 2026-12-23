@@ -1,4 +1,4 @@
-// Unit & supervisor tests for `yash.acp`:
+// Unit & supervisor tests for `acp`:
 // - Pure ACP v1 negotiation (Antigravity + Mistral Vibe mock profiles, plus unsupported version rejection)
 // - Real unauthenticated `initialize` handshakes against installed `agy` (1.6.1) and `vibe-acp` (3.2.7)
 // - Streaming chunks, thinking, tool diffs, live permission (normal + interaction_* + concurrent),
@@ -34,7 +34,7 @@ const MOCK_VIBE = path.join(TEST_DIR, "mock-vibe-agent.mjs");
 let scratchRoot: string;
 
 beforeEach(() => {
-	scratchRoot = mkdtempSync(path.join(tmpdir(), "yash-acp-unit-"));
+	scratchRoot = mkdtempSync(path.join(tmpdir(), "acp-unit-"));
 });
 
 afterEach(() => {
@@ -150,7 +150,7 @@ describe("Harness, profile, redaction, and transport safety", () => {
 		transport.onLine((line) => dispatched.push(line));
 		const client = new AcpClient(transport);
 		try {
-			await client.initialize({ name: "yash.acp-test", version: "0.1.0" });
+			await client.initialize({ name: "acp-test", version: "0.1.0" });
 			const opened = await client.newSession(profileDir);
 			await assert.rejects(client.prompt(opened.sessionId, "OVERSIZED_LINE"), /exceeded limit|closed|exited/i);
 			assert.equal(
@@ -172,7 +172,7 @@ describe("Harness, profile, redaction, and transport safety", () => {
 		);
 		try {
 			await assert.rejects(
-				badClient.initialize({ name: "yash.acp-test", version: "0.1.0" }),
+				badClient.initialize({ name: "acp-test", version: "0.1.0" }),
 				/Unsupported ACP protocolVersion: 99/,
 			);
 		} finally {
@@ -432,7 +432,7 @@ describe("Real CLI unauthenticated initialize handshakes", () => {
 		const spec = buildAcpSpawnSpec({ harness: "antigravity", binaryPath: agyBin, profileDir });
 		const client = new AcpClient(new LocalSpawnTransport({ ...spec, cwd: profileDir }));
 		try {
-			const init = await client.initialize({ name: "yash.acp-test", version: "0.1.0" });
+			const init = await client.initialize({ name: "acp-test", version: "0.1.0" });
 			assert.equal(init.protocolVersion, 1);
 			assert.match(init.agentInfo.name, /Antigravity/i);
 			assert.ok(init.agentInfo.version.length > 0);
@@ -451,7 +451,7 @@ describe("Real CLI unauthenticated initialize handshakes", () => {
 		const spec = buildAcpSpawnSpec({ harness: "mistral-vibe", binaryPath: vibeBin, profileDir });
 		const client = new AcpClient(new LocalSpawnTransport({ ...spec, cwd: profileDir }));
 		try {
-			const init = await client.initialize({ name: "yash.acp-test", version: "0.1.0" });
+			const init = await client.initialize({ name: "acp-test", version: "0.1.0" });
 			assert.equal(init.protocolVersion, 1);
 			assert.match(`${init.agentInfo.name} ${init.agentInfo.title ?? ""}`, /mistral/i);
 			assert.ok(init.agentInfo.version.length > 0);

@@ -27,7 +27,7 @@ export const SESSION_READ = ["session"] as const;
 
 const EMPTY_PROVIDER_ROWS: readonly { readonly thing: string; readonly name: string }[] = [];
 
-/** Creation form for a new `yash.acp.session`. */
+/** Creation form for a new `acp.session`. */
 export function AcpSessionMake({ workspace, blocked, onState }: MakeProps<AcpSessionInput>) {
 	const providers = useThings(workspace, { kind: AcpProviderKind });
 	const rows = providers.kind === "ready" ? providers.rows : EMPTY_PROVIDER_ROWS;

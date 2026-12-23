@@ -85,7 +85,7 @@ describe("the CLI on this device", () => {
 	let env: NodeJS.ProcessEnv;
 	let runs: readonly CliRun[] = [];
 	before(async () => {
-		home = await mkdtemp(join(tmpdir(), "yash-cli-"));
+		home = await mkdtemp(join(tmpdir(), "instabox-cli-test-"));
 		const stand = join(home, "instabox");
 		await writeFile(
 			stand,

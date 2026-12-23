@@ -1,10 +1,10 @@
 {
 	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
-	"name": "yash.council",
+	"name": "council",
 	"version": "0.1.0",
 	"title": "Council",
 	"description": "Optional multi-model council: independent read-only advisors debate a question and challenge each other before the Lead synthesizes a verdict.",
 	"icon": "forum",
 	"default": "off",
-	"requires": ["yash.ascend"]
+	"requires": ["ascend"]
 }

@@ -483,9 +483,9 @@ function PhoneBar({ shell }: { readonly shell: Shell }) {
 function useTheme(look: Look): void {
 	useEffect(() => {
 		const root = document.documentElement;
-		root.dataset.yashAscend = "";
+		root.dataset.ascendShell = "";
 		return () => {
-			delete root.dataset.yashAscend;
+			delete root.dataset.ascendShell;
 		};
 	}, []);
 	useEffect(() => {

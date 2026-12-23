@@ -1,6 +1,6 @@
 {
 	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
-	"name": "yash.stats",
+	"name": "stats",
 	"version": "0.1.0",
 	"title": "Stats",
 	"description": "Per-response tokens, cache, speed and cost: a live HUD and context breakdown in every session, and a full-page history with charts.",

@@ -18,7 +18,7 @@ export async function open({ width = 1440, height = 900, scheme = "light" } = {}
 	const errors = [];
 	page.on("pageerror", (error) => errors.push(`pageerror: ${error.message}`));
 	page.on("console", (message) => {
-		if (message.type() === "error" || /yash|never uses it|answered busy/.test(message.text()))
+		if (message.type() === "error" || /never uses it|answered busy/.test(message.text()))
 			errors.push(`${message.type()}: ${message.text()}`);
 	});
 	if (!signedIn) {

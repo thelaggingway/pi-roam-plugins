@@ -1,12 +1,12 @@
 # ACP Agents
 
-`yash.acp` is a standalone, zero-fork Pi Roam 1.10.0 plugin that runs **Google Antigravity (`agy acp`)** and **Mistral Vibe (`vibe-acp`)** (plus custom ACP binaries) as first-class Pi Roam things (`yash.acp.provider` and `yash.acp.session`) without modifying Pi Roam or registering them under `pi.providers.model-provider`.
+`acp` is a standalone, zero-fork Pi Roam 1.10.0 plugin that runs **Google Antigravity (`agy acp`)** and **Mistral Vibe (`vibe-acp`)** (plus custom ACP binaries) as first-class Pi Roam things (`acp.provider` and `acp.session`) without modifying Pi Roam or registering them under `pi.providers.model-provider`.
 
 ## Architecture
 
-- **`contract.ts`** (exported as `./contract` for embedding by downstream plugins such as `yash.ascend`):
-  - `AcpProviderKind` (`yash.acp.provider`): harness config (`antigravity | mistral-vibe | custom`), local `ThisDevice` target, binary override, isolated `0700` `profileDir`, safe auth summary (zero secrets), cached models/modes/configOptions.
-  - `AcpSessionKind` (`yash.acp.session`): live streaming transcript, thinking, tool call/diff cards, permission & elicitation dialogs, model / `thought_level` / mode pickers, cancel, resume, fork, and usage/speed metrics.
+- **`contract.ts`** (exported as `./contract` for embedding by downstream plugins such as `ascend`):
+  - `AcpProviderKind` (`acp.provider`): harness config (`antigravity | mistral-vibe | custom`), local `ThisDevice` target, binary override, isolated `0700` `profileDir`, safe auth summary (zero secrets), cached models/modes/configOptions.
+  - `AcpSessionKind` (`acp.session`): live streaming transcript, thinking, tool call/diff cards, permission & elicitation dialogs, model / `thought_level` / mode pickers, cancel, resume, fork, and usage/speed metrics.
 - **`acp/transport.ts`**: abstract NDJSON `AcpTransport` + `LocalSpawnTransport` (`detached: true`, `shell: false`, bounded line buffer, stderr tail, process-group kill `-pid`). Remote machine targets are explicitly refused on Pi Roam 1.10.0 because `MachineHost` does not yet expose remote `openProcess`, leaving a clean transport seam for a future `PiEnvProcessTransport`.
 - **`acp/harness.ts`**: minimal allowlisted environments per harness (`GEMINI_HOME`, `SSH_CONNECTION` fallback, file token storage flags for `agy acp`; `VIBE_HOME`, file token store, optional `MISTRAL_API_KEY` from Pi Roam `Secrets` only for `vibe-acp`).
 - **`acp/client.ts`**: JSON-RPC 2.0 ACP v1 client (`protocolVersion: 1`, matching both `agy 1.6.1` and `vibe-acp 3.2.7`), advertising `{ fs: { readTextFile: false, writeTextFile: false }, terminal: false, elicitation: { form: {} } }`, replying `-32601` to unknown agent requests, never auto-approving permissions, supporting concurrent permission/elicitation requests, `interaction_*` questions, `elicitation/create` (`qN` + `qN_other`), `thought_level` & legacy `thinking` / `field_meta.thinking_levels`, `usage_update`, `_session/retrying`, `-31001` rate limits, and `session/resume` over `session/load`.
@@ -47,12 +47,11 @@ vibe-acp --version
 
 Ensure `~/.local/bin` is on the `PATH` of the `pi-roam` service environment.
 
-### 2. Install and apply `yash.acp`
+### 2. Install and apply `acp`
 
 ```bash
-# From a local checkout:
-pi-roam plugin check /path/to/pi-roam-acp
-pi-roam plugin install /path/to/pi-roam-acp --yes
+# Install the plugin suite (then keep only `acp` enabled if desired):
+pi-roam plugin install git:github.com/thelaggingway/pi-roam-plugins
 pi-roam apply
 ```
 

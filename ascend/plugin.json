@@ -1,6 +1,6 @@
 {
 	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
-	"name": "yash.ascend",
+	"name": "ascend",
 	"version": "0.1.0",
 	"title": "Ascend",
 	"description": "One streamlined ADE shell around everything: clean Home composer, single Feed triage queue, unified Pi + ACP session list, custom appearance, and live VM status.",

@@ -112,7 +112,7 @@ const NO_READ = [] as const;
 
 /**
  * Architecture-C ACP launch composer shown on Home when the user picks an Antigravity or Mistral Vibe tab
- * in the Model Picker: creates a genuine `yash.acp.session` thing and opens it inside Ascend.
+ * in the Model Picker: creates a genuine `acp.session` thing and opens it inside Ascend.
  */
 export function AcpStartComposer({
 	pi,

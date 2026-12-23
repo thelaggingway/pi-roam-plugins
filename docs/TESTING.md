@@ -1,6 +1,6 @@
 # Testing & Independent Audit Ledger
 
-Every plugin in this repository was verified against **Pi Roam `1.10.0` (build `202612211633`)** through static checks, automated unit/integration tests, real CLI handshakes where applicable, live Playwright Firefox end-to-end walkthroughs, and an independent read-only security/OpenAPI audit by **Codex (`gpt-6.3-astra`)**.
+Every plugin in this repository is verified against **Pi Roam `1.10.0` (build `202612211633`)** through static checks, automated unit/integration tests, real CLI handshakes where applicable, live Playwright Firefox end-to-end walkthroughs, and independent read-only security/OpenAPI audits by **Codex (`gpt-6.3-astra`)**.
 
 ---
 
@@ -8,26 +8,26 @@ Every plugin in this repository was verified against **Pi Roam `1.10.0` (build `
 
 | Plugin Group | Static Checks (`tsc`, Biome, `pi-roam plugin check`) | Automated Tests (`npm test`) | Live / E2E Checks | Independent Audit |
 | --- | --- | --- | --- | --- |
-| **UI Suite (9 plugins):** `yash.ascend`, `yash.feed`, `yash.canvas`, `yash.teams`, `yash.composer`, `yash.stats`, `yash.instabox-ui`, `yash.amp`, `yash.capy` | `tsc` 0 errors · Biome 0 errors · `pi-roam plugin check` 0 errors | **48/48 pass** (10 suites) | Live Playwright Firefox walkthroughs across all views, 5 Ascend layouts, light/dark, mobile viewport, Views Settings 3-col grid, sidebar filters/nesting/groups/tabs, real `instabox` CLI full command catalogue (>100 cmds), live Bifrost sessions in `yash.stats` | Codex Astra audit completed; `yash.hoplite` removed; all 4 findings fixed & regression-tested |
-| **`yash.acp`** (`acp/`) | `tsc` 0 errors · Biome 0 errors / 0 warnings · `pi-roam plugin check` **0 findings** | **16/16 pass** (6 suites) | Real unauthenticated ACP v1 `initialize` handshakes against **`agy 1.6.1`** and **`vibe-acp 3.2.7`**; live Pi Roam `1.10.0` apply + Playwright Firefox E2E (provider create, model refresh, rail row, streaming thinking + tool diff + live permission approval, usage footer, model/`thought_level` switch) — **0 console/page errors** | Codex Astra audit completed; all 9 security & ACP protocol findings fixed & regression-tested |
-| **`fleet.instabox`** (`fleet-instabox/`) | `tsc` 0 errors · Biome 0 errors / 0 warnings · `pi-roam plugin check` **0 findings** | **14/14 pass** (7 suites, incl. **5/5 official `machineConnectorCases`**) | Real bundled `@earendil-works/pi-env` stdio loopback execution; live Pi Roam `1.10.0` apply + Playwright Firefox E2E (owner sign-in, controller config, attach paused box with `resumeCount === 0`, Wake → Pause → Wake → Settle → Verify Cleanup → audit-only Delete blocked with `deleteCount === 0`) — **0 console/page errors** | Codex Astra audit completed against live InstaBox OpenAPI v1 spec; all P0 & P1 findings fixed & regression-tested |
+| **Core Shell & UI Suite (10 plugins):** `ascend`, `feed`, `swarm`, `council`, `canvas`, `composer`, `stats`, `instabox-ui`, `amp`, `capy` | `tsc` 0 errors · Biome 0 errors · `pi-roam plugin check` 0 errors | **67/67 pass** (14 suites: triage, labels, BTW context digest, custom appearance, sidebar tree/multi-select statuses/time filters/bulk eligibility, Swarm brief, Model Picker tabs/search/favorites, Feed deck, Stats, Instabox CLI & redaction, Amp/Capy pagination & SSE relay) | Live preview VM (`pi-roam apply` + Firefox walkthrough across Ascend Ridge shell, Home Pi+ACP launch, Feed single-row switcher & empty states, Swarm/Council split, Side chat BTW, custom colors & wallpaper, T3-style sidebar filters & Saved Lenses, tabbed Model Picker + `+` Add Provider, real `instabox` CLI catalogue, live Bifrost sessions in `stats`) | Codex Astra Audit #1 completed (4 findings fixed); Audit #4 covering streamline/Swarm/BTW/filters/picker/rename |
+| **`acp`** (`acp/`) | `tsc` 0 errors · Biome 0 errors / 0 warnings · `pi-roam plugin check` **0 findings** | **16/16 pass** (6 suites) | Real unauthenticated ACP v1 `initialize` handshakes against **`agy 1.6.1`** and **`vibe-acp 3.2.7`**; live Pi Roam `1.10.0` apply + Playwright Firefox E2E (provider create, model refresh, rail row, streaming thinking + tool diff + live permission approval, usage footer, model/`thought_level` switch) — **0 console/page errors** | Codex Astra Audit #2 completed; all 9 security & ACP protocol findings fixed & regression-tested |
+| **`fleet.instabox`** (`fleet-instabox/`) | `tsc` 0 errors · Biome 0 errors / 0 warnings · `pi-roam plugin check` **0 findings** | **14/14 pass** (7 suites, incl. **5/5 official `machineConnectorCases`**) | Real bundled `@earendil-works/pi-env` stdio loopback execution; live Pi Roam `1.10.0` apply + Playwright Firefox E2E (owner sign-in, controller config, attach paused box with `resumeCount === 0`, Wake → Pause → Wake → Settle → Verify Cleanup → audit-only Delete blocked with `deleteCount === 0`) — **0 console/page errors** | Codex Astra Audit #3 completed against live InstaBox OpenAPI v1 spec; all P0 & P1 findings fixed & regression-tested |
 
-**Combined automated test suite:** **78/78 tests passing** against Pi Roam `1.10.0` (`npm run check && npm test`).
+**Combined automated test suite:** **97/97 tests passing across 27 suites** against Pi Roam `1.10.0` (`npm run check && npm test`).
 
 ---
 
 ## 2. Independent Codex Astra Audits & Fixes Applied
 
-### Audit 1 — UI Suite (`yash.ascend`, `yash.instabox-ui`, `yash.amp`, `yash.capy`, `yash.stats`, `yash.composer`, `yash.feed`, `yash.canvas`, `yash.teams`)
+### Audit 1 — Initial UI Suite (`ascend`, `instabox-ui`, `amp`, `capy`, `stats`, `composer`, `feed`, `canvas`, `swarm`/`council`)
 - **Verified clean:** All 22 distinct Pi Roam `1.10.0` import paths resolved cleanly; `admitOwner`, `untraced`, SSE admission checks, server-only `Secrets` vault, `MeModalRoute`, `PreferenceSections`, and `HarnessPlugins` `afterResponse` hooks all matched installed Pi Roam docs.
-- **Removed:** `yash.hoplite` (no public API spec; removed cleanly with zero remaining references).
+- **Removed:** Unverified `hoplite` prototype (no public API spec; removed cleanly with zero remaining references).
 - **Fixed (4 findings):**
   1. **Critical — Unsafe Instabox command discovery (`instabox-ui/cli.server.ts`, `cli-help.ts`):** Replaced shell-completion walking (`__complete ... <cmd>` + `-h`, which on a signed-in account could execute `instabox ssh <machine> -h`) with read-only `instabox help <group>` parsing (`Commands:` blocks). Added regression test where `__complete` returns live sandbox names and `ssh` fails loudly if ever invoked.
   2. **High — Secret retention in CLI run history (`instabox-ui/cli.server.ts`, `cli-help.ts`):** Added `redactArgv` and `redactOutput` scrubbing `secrets set NAME=VALUE`, sensitive flags, `ibk_*`, `whsec_*`, `sk-*`, `_token=`, Bearer headers, JSON secret fields, and PEM private keys before storing/broadcasting runs.
   3. **High — Amp live chat pagination (`shared/service/upstream-service.server.ts`):** Updated `followed()` to walk Amp's `nextCursor` (`limit=100`, up to 50 pages) and drop stale page-1 ETags on multi-page threads so messages past #50 stream live.
   4. **Medium — Capy transcript pagination (`capy/views.tsx`):** Updated `Conversation` to walk Capy's directional `after` cursor (`limit=200`, up to 25 pages) before merging live SSE events.
 
-### Audit 2 — `yash.acp` (`acp/`)
+### Audit 2 — `acp` (`acp/`)
 - **Verified clean:** Zero Pi Roam API fabrications and zero Architecture C / TOS design violations.
 - **Fixed (9 findings):**
   1. **Critical — Unprobed `custom` Antigravity wrapper bypass:** `supervisor.ts` now checks `initialize` `agentInfo` on every live session startup *before* `session/new`/`session/resume`, persists detection, and tears down immediately if caller is not the owner.
@@ -55,5 +55,5 @@ Every plugin in this repository was verified against **Pi Roam `1.10.0` (build `
 ## 3. What Remains Untested Until Live Production Account Sign-In
 
 - **Real paid InstaBox cloud lifecycle & SSH gateway canary (`fleet.instabox`):** All `fleet.instabox` tests ran against the OpenAPI-strict mock API + real local bundled `pi-env` stdio loopback. Before arming cloud deletion (`deletionArmed: true`), run the 1-box SSH canary checklist in [`docs/DEPLOYMENT.md`](DEPLOYMENT.md).
-- **Real signed-in `agy acp` and `vibe-acp` turns (`yash.acp`):** Real binaries were verified through unauthenticated `initialize` handshakes; full signed-in turns run once authenticated on your Pi Roam host.
-- **Real AmpCode & Capy accounts (`yash.amp`, `yash.capy`):** Verified against real endpoints rejecting a fake key + mock pagination/SSE; live data verification happens once you add your real API keys in Pi Roam's Connection tab. Note that Amp's thread usage endpoint requires M2M OAuth (personal tokens won't populate that tab).
+- **Real signed-in `agy acp` and `vibe-acp` turns (`acp`):** Real binaries were verified through unauthenticated `initialize` handshakes; full signed-in turns run once authenticated on your Pi Roam host.
+- **Real AmpCode & Capy accounts (`amp`, `capy`):** Verified against real endpoints rejecting a fake key + mock pagination/SSE; live data verification happens once you add your real API keys in Pi Roam's Connection tab. Note that Amp's thread usage endpoint requires M2M OAuth (personal tokens won't populate that tab).

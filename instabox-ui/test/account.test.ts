@@ -47,7 +47,7 @@ const MACHINES = [
 beforeEach(async () => {
 	seen = [];
 	good = "ibk_good";
-	home = await mkdtemp(join(tmpdir(), "yash-instabox-"));
+	home = await mkdtemp(join(tmpdir(), "instabox-ui-test-"));
 	api = createServer((request, response) => {
 		const url = new URL(request.url ?? "/", "http://x");
 		seen.push({
@@ -316,7 +316,7 @@ printf '%s' '${credentials("ibk_good")}' > '${file}'`,
 		await (await t.client(ann, context)).root(async (ctx) => {
 			await assert.rejects(ctx.get(Instabox, {}));
 		}, context);
-		assert.equal(instaboxPlugin.name, "yash.instabox-ui");
+		assert.equal(instaboxPlugin.name, "instabox-ui");
 	});
 });
 

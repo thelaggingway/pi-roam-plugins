@@ -19,7 +19,7 @@ import styles from "./web.module.css";
 
 export const PROVIDER_READ = ["info"] as const;
 
-/** Creation form for a new `yash.acp.provider`. */
+/** Creation form for a new `acp.provider`. */
 export function AcpProviderMake({ blocked, onState }: MakeProps<AcpProviderInput>) {
 	const { t } = useMessages(messages);
 	const [harness, setHarness] = useState<AcpHarness>("antigravity");

@@ -74,7 +74,7 @@ after(async () => {
 });
 
 const get = (path: string, as: PagePerson | undefined, headers: Record<string, string> = {}, signal?: AbortSignal) =>
-	fetch(`http://127.0.0.1:${t.port}/x/yash.${path}`, {
+	fetch(`http://127.0.0.1:${t.port}/x/${path}`, {
 		headers: { ...headers, ...(as === undefined ? {} : { authorization: `Bearer ${t.token(as)}` }) },
 		...(signal === undefined ? {} : { signal }),
 	});

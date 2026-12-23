@@ -6,7 +6,7 @@ import { BASE, open, SHOTS } from "./lib.mjs";
 const { browser, page, errors } = await open();
 // The demos remember what they were told until Pi restarts: each run says something of its own.
 const mark = String(Date.now()).slice(-6);
-const at = (plugin) => `${BASE}/?app=yash.${plugin}.app`;
+const at = (plugin) => `${BASE}/?app=${plugin}.app`;
 const streams = [];
 page.on("response", (response) => {
 	if (response.url().includes("/stream/"))
@@ -48,7 +48,7 @@ await page.screenshot({ path: `${SHOTS}planes-connection.png` });
 
 console.log("streams:", streams);
 assert.ok(streams.length >= 2 && streams.every(([status, type]) => status === 200 && type.startsWith("text/event-stream")));
-const bare = await fetch(`${BASE}/x/yash.amp/stream/threads`);
+const bare = await fetch(`${BASE}/x/amp/stream/threads`);
 assert.equal(bare.status, 401, "no sign-in, no stream");
 assert.deepEqual(errors, []);
 console.log("amp, capy: ok");

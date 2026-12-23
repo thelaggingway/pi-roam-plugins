@@ -5,7 +5,7 @@ import { BASE, open, SHOTS } from "./lib.mjs";
 
 const { browser, page, errors } = await open({ width: 1600, height: 950 });
 const shot = (name) => page.screenshot({ path: `${SHOTS}ascend-${name}.png` });
-await page.goto(`${BASE}/?app=yash.ascend.app`);
+await page.goto(`${BASE}/?app=ascend.app`);
 await page.locator("[data-ascend-home]").waitFor();
 
 for (const scene of ["aurora", "paper", "coast", "dusk", "mountains", "none", "contours"]) {

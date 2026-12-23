@@ -1,6 +1,6 @@
 {
 	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
-	"name": "yash.amp",
+	"name": "amp",
 	"version": "0.1.0",
 	"title": "Amp",
 	"description": "Your AmpCode threads in Pi: read one as it is written, and follow up. The key stays in Pi's vault.",

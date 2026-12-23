@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { BASE, open, SHOTS } from "./lib.mjs";
 
 const { browser, page, errors } = await open();
-const app = `${BASE}/-/machines?app=yash.instabox-ui.app`;
+const app = `${BASE}/-/machines?app=instabox-ui.app`;
 await page.goto(app);
 const rows = page.locator("[data-instabox-machine]");
 await rows.first().waitFor();

@@ -2,4 +2,4 @@
 
 import { plugin } from "@earendil-works/pi-roam/v1";
 
-export const capyPlugin = plugin("yash.capy");
+export const capyPlugin = plugin("capy");

@@ -5,7 +5,7 @@ import type { SessionId } from "@earendil-works/pi-roam/v1";
 import { type OnPiece, plugin } from "@earendil-works/pi-roam/v1/web";
 import type { ComponentType } from "react";
 
-const ascendWeb = plugin("yash.ascend");
+const ascendWeb = plugin("ascend");
 
 /** What a view gets: its piece of the address, how it changes it, and the way to a session without leaving Ascend. */
 export type AscendViewProps = {

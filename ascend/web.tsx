@@ -26,7 +26,7 @@ export default defineFacet((host, self) => {
 					else
 						report({
 							message: `ascend: view "${view.id}" is taken`,
-							plugins: [taken?.plugin ?? "yash.ascend", plugin],
+							plugins: [taken?.plugin ?? "ascend", plugin],
 						});
 				}
 			return [...views.values()].map(({ view }) => view).sort((a, b) => a.order - b.order);

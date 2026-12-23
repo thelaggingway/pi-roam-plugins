@@ -1,6 +1,6 @@
 {
 	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
-	"name": "yash.instabox-ui",
+	"name": "instabox-ui",
 	"version": "0.1.0",
 	"title": "Instabox",
 	"description": "Your instabox account in Pi, signed in through the instabox CLI: machines, commands, files, Secrets, snapshots, ports, CI, usage and the workspace. Requests go through Pi's server; the token never reaches the browser.",

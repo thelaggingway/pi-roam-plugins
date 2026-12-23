@@ -1,5 +1,5 @@
 // Live ACP sessions & providers folded into Ascend's unified sidebar and Home model picker.
-// Gracefully returns empty lists whenever `yash.acp` is turned off.
+// Gracefully returns empty lists whenever `acp` is turned off.
 
 import { PI_WORKSPACE, type ThingId, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { useThing, useThings } from "@earendil-works/pi-roam/v1/web";

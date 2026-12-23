@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { BASE, open, SHOTS } from "./lib.mjs";
 
 const { browser, page, errors } = await open({ width: 1500, height: 950 });
-const home = `${BASE}/?app=yash.ascend.app`;
+const home = `${BASE}/?app=ascend.app`;
 const grid = page.locator("[data-ascend-settings]");
 const dialog = page.getByRole("dialog");
 const start = async () => {
@@ -32,7 +32,7 @@ const SHOWS = {
 	secrets: [page.locator("[data-ascend=settings]"), "Vault"],
 	mcp: [page.locator("[data-ascend=settings]"), "mcp.json"],
 	address: [page.locator("[data-ascend=settings]"), "instabox.tech"],
-	plugins: [page.locator("body"), "yash.ascend"],
+	plugins: [page.locator("body"), "ascend"],
 	settings: [page.locator("[data-ascend=settings]"), "Session defaults"],
 	coding: [page.locator("[data-coding-start-composer]"), ""],
 };
@@ -52,7 +52,7 @@ for (const id of ids) {
 }
 
 // A row pressed inside Pi's settings opens that thing here, and the way back leads to all.
-await page.goto(`${BASE}/-/settings/all?app=yash.ascend.app`);
+await page.goto(`${BASE}/-/settings/all?app=ascend.app`);
 await page.locator("[data-ascend=settings]").getByText("Public address", { exact: true }).first().click();
 await page.locator("[data-ascend=settings]").getByText("instabox.tech").first().waitFor();
 await page.getByRole("button", { name: "All of Pi's settings" }).click();

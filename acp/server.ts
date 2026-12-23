@@ -1,4 +1,4 @@
-// Server facet for `yash.acp`:
+// Server facet for `acp`:
 // - Serves `AcpStore` + internal `AcpHostBridge` (owning `AcpSupervisor` Chord lifecycle).
 // - Serves `AcpProviderKind` and `AcpSessionKind` with `policy: { restrict: {} }`.
 // - Enforces strict single-owner Antigravity TOS checks on every provider/session call AND immediately
@@ -140,7 +140,7 @@ export default defineFacet((host) => {
 		);
 
 		return {
-			dataDir: async () => runtimeReg.value?.dataDir ?? path.join(process.cwd(), ".yash-acp-data"),
+			dataDir: async () => runtimeReg.value?.dataDir ?? path.join(process.cwd(), ".acp-data"),
 			resolveThisDevice: async (_args, ctx) => {
 				try {
 					const things = await ctx.get(Things, {});
@@ -477,7 +477,7 @@ export default defineFacet((host) => {
 			const rawProfileDir =
 				input.profileDir && input.profileDir.trim().length > 0
 					? input.profileDir.trim()
-					: path.join(dataDir, "yash-acp", "profiles", thing);
+					: path.join(dataDir, "acp", "profiles", thing);
 			const canonicalProfileDir = canonicalizeProfileDir(rawProfileDir);
 			const isAntigravity = input.harness === "antigravity" || isAntigravityBinary(binaryPath);
 

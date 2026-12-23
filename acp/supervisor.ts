@@ -131,7 +131,7 @@ export class AcpSupervisor {
 		},
 	) {
 		this.#callbacks = callbacks;
-		const envIdle = Number(process.env.YASH_ACP_IDLE_MS);
+		const envIdle = Number(process.env.ACP_IDLE_MS ?? process.env.YASH_ACP_IDLE_MS);
 		this.#idleMs = options?.idleMs ?? (Number.isFinite(envIdle) && envIdle > 0 ? envIdle : DEFAULT_IDLE_MS);
 		this.#rpcTimeoutMs = options?.rpcTimeoutMs ?? 20_000;
 		this.#transportFactory = options?.transportFactory ?? ((spec) => new LocalSpawnTransport(spec));
@@ -166,7 +166,7 @@ export class AcpSupervisor {
 
 		const now = Date.now();
 		try {
-			const init = await client.initialize({ name: "yash.acp", version: "0.1.0" });
+			const init = await client.initialize({ name: "acp", version: "0.1.0" });
 			const isAntigravity =
 				provider.harness === "antigravity" ||
 				provider.info.isAntigravity ||
@@ -913,7 +913,7 @@ export class AcpSupervisor {
 		this.#sessions.set(sessionThing, active);
 
 		try {
-			const init = await client.initialize({ name: "yash.acp", version: "0.1.0" });
+			const init = await client.initialize({ name: "acp", version: "0.1.0" });
 
 			// Critical security check: inspect `agentInfo` on EVERY live session startup BEFORE
 			// calling `session/new` or `session/resume`, so unprobed `custom` Antigravity wrappers

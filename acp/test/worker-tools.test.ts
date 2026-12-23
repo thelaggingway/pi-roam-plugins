@@ -1,6 +1,6 @@
 // Worker facet (`thingTools`) integration test using Pi Roam's `testHarness`:
 // Verifies that native Pi sessions can delegate to Antigravity / Mistral Vibe via Code Mode tools
-// (`yash__acp__session__start`, `list`, `prompt`, `status`, `stop`).
+// (`acp__session__start`, `list`, `prompt`, `status`, `stop`).
 
 import assert from "node:assert/strict";
 import path from "node:path";
@@ -43,7 +43,7 @@ afterEach(async () => {
 	await srv.close(context);
 });
 
-describe("yash.acp worker thingTools (Code Mode delegation)", () => {
+describe("acp worker thingTools (Code Mode delegation)", () => {
 	it("exposes start, list, prompt, status, and stop behind Code Mode for the owner's Pi session", async () => {
 		const alice = await owner(srv, context);
 		const client = await srv.client(alice, context);

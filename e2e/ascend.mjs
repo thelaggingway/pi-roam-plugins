@@ -6,7 +6,7 @@ import { BASE, open, pickModel, SHOTS } from "./lib.mjs";
 const { browser, page, errors } = await open({ width: 1600, height: 950 });
 const shell = page.locator("[data-ascend]");
 const title = page.locator("[data-ascend-title]");
-await page.goto(`${BASE}/?app=yash.ascend.app`);
+await page.goto(`${BASE}/?app=ascend.app`);
 await page.locator("[data-ascend-home]").waitFor();
 await page.waitForTimeout(1500);
 await page.screenshot({ path: `${SHOTS}ascend-home.png` });
@@ -106,14 +106,14 @@ assert.deepEqual(errors, []);
 await browser.close();
 
 const dark = await open({ width: 1600, height: 950, scheme: "dark" });
-await dark.page.goto(`${BASE}/?app=yash.ascend.app`);
+await dark.page.goto(`${BASE}/?app=ascend.app`);
 await dark.page.locator("[data-ascend-home]").waitFor();
 await dark.page.waitForTimeout(1500);
 await dark.page.screenshot({ path: `${SHOTS}ascend-dark.png` });
 await dark.browser.close();
 
 const phone = await open({ width: 390, height: 844 });
-await phone.page.goto(`${BASE}/?app=yash.ascend.app`);
+await phone.page.goto(`${BASE}/?app=ascend.app`);
 await phone.page.locator("[data-ascend-bar]").waitFor();
 await phone.page.waitForTimeout(1200);
 await phone.page.screenshot({ path: `${SHOTS}ascend-phone.png` });

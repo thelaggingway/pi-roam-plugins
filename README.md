@@ -1,67 +1,117 @@
 # pi-roam-plugins
 
-A zero-fork plugin suite for **Pi Roam `1.10.0`** (build `202612211633`), organized as independent plugins in one repository so each plugin can be enabled, disabled, tested, and upgraded on its own without patching Pi Roam core.
+A modular, zero-fork plugin suite for **Pi Roam `1.10.0`** (build `202612211633`).
+
+**One repository, 12 independent plugins:** install the repository once, then **pick and choose** whichever plugins you want directly from Pi Roam's **Settings → Plugins** page (live toggle, zero server restart) or via `pi-roam plugin on/off <name>`. Every standalone plugin works on its own even if you keep Ascend disabled.
 
 ## Plugins (12 total)
 
-| Folder | Plugin ID | Default | Role | Depends on |
-| --- | --- | --- | --- | --- |
-| [`ascend/`](ascend/README.md) | `yash.ascend` | **On** | Streamlined ADE shell: single Ridge layout, clean Home composer (Pi + ACP launch), unified Pi + ACP sidebar (status + time-window + `#label` filters, collapsible Settled/Archived buckets), **Side chat (BTW)** session pane, top-left `+` Create menu, customizable colors + wallpaper, Fleet VM footer chip, searchable Views + Settings grid | `pi.coding` |
-| [`feed/`](feed/README.md) | `yash.feed` | **On** | Single action-first triage queue with Settle/Unsettle & Archive integration | `yash.ascend` |
-| [`swarm/`](swarm/README.md) | `yash.swarm` | **On** | Spaces-inspired Lead + parallel workers orchestration with per-worker model/thinking, machine/VM, tool scope (`All` / `Read-only` / `Chat only`), `Fresh`/`Fork` context, and optional ACP lane | `yash.ascend` |
-| [`composer/`](composer/README.md) | `yash.composer` | **On** | T3-style horizontal-tabbed `ModelPicker` (★ Favorites, native/Bifrost provider tabs, ACP launch tabs on Home, cross-provider search, inline reasoning levels) + `@alias` quick presets | — |
-| [`stats/`](stats/README.md) | `yash.stats` | **On** | Per-session speed/TTFT/context breakdown chip + cross-session usage & cost history charts | — |
-| [`instabox-ui/`](instabox-ui/README.md) | `yash.instabox-ui` | **On** | InstaBox fleet management UI backed by the local authenticated `instabox` CLI (sandboxes, snapshots, ports, secrets, read-only `instabox help` command catalogue with secret redaction) | — |
-| [`acp/`](acp/README.md) | `yash.acp` | **On** | Standalone **Agent Client Protocol (ACP v1)** plugin supervising unmodified `agy acp` (Google Antigravity) and `vibe-acp` (Mistral Vibe) subprocesses, folded into Ascend's sidebar and Home picker tabs while preserving strict single-owner Antigravity TOS enforcement | — |
-| [`fleet-instabox/`](fleet-instabox/README.md) | `fleet.instabox` | **On** | Native Pi Roam `Machine` v1 execution provider for ephemeral InstaBox cloud sandboxes (non-waking passive reads, `beforeTool` wake + activity leases, `0600` SSH launcher with `hostTrust` `known_hosts`, fail-closed 48h deletion gate in audit-only default) | — |
-| [`council/`](council/README.md) | `yash.council` | Off (toggle live) | Multi-model council with enforced read-only advisors debating before the Chair decides | `yash.ascend` |
-| [`canvas/`](canvas/README.md) | `yash.canvas` | Off (toggle live) | Spatial board showing every session and its subagents | `yash.ascend` |
-| [`amp/`](amp/README.md) | `yash.amp` | Off (toggle live) | Live AmpCode threads via server-side Secrets vault & cursor-paginated ETag streaming | — |
-| [`capy/`](capy/README.md) | `yash.capy` | Off (toggle live) | Live Capy folders, needs-you queue, captain SSE chat (with directional cursor pagination), and usage | — |
+### Core Shell & Daily Workflow (Default On)
 
-### Shared Modules
-- `shared/acp-bridge.ts` — lightweight cross-bundle React context bridge letting Ascend's Home/New composer surface ACP provider tabs inside `yash.composer`'s `TabbedModelPicker` without violating Architecture C.
-- `shared/service/` — server-side Secrets vault, `admitOwner` admission, cursor-paginated ETag polling, and SSE relay shared by `yash.amp` and `yash.capy`.
-- `shared/sessions/` — shared session-list helpers used by `yash.ascend`, `yash.feed`, `yash.canvas`, and `yash.teams`.
+| Folder | Plugin ID | Role | Depends on |
+| --- | --- | --- | --- |
+| [`ascend/`](ascend/README.md) | `ascend` | Streamlined ADE shell: single Ridge sidebar, clean Home composer (Pi + ACP launch), unified Pi + ACP session list (multi-select status pills, `Last` / `Older than` + custom time filters, multi-select projects/groups/`#labels`/machines, Saved Lenses, bulk Settle/Archive, collapsible Settled/Archived buckets), **Side chat (BTW)** session pane with one-click context sync, top-left `+` Create menu, customizable colors + wallpaper, live Fleet VM footer chip, searchable Views + Settings grid | `pi.coding` |
+| [`feed/`](feed/README.md) | `feed` | Single action-first triage queue (`For you` / `Working` / `All` / `Settled`) with Settle/Unsettle & Archive integration | `ascend` |
+| [`swarm/`](swarm/README.md) | `swarm` | Spaces-inspired Lead + parallel workers orchestration with per-worker model, reasoning, machine/VM, tool scope (`All` / `Read-only` / `Chat only`), `Fresh`/`Fork` context, and optional ACP lane | `ascend` |
+| [`composer/`](composer/README.md) | `composer` | Horizontal provider-tabbed `ModelPicker` (★ Favorites, native/Bifrost provider tabs, `+` Add Model Provider trigger, ACP launch tabs on Home, cross-provider search, inline reasoning levels) + `@alias` quick presets | — (standalone) |
+| [`stats/`](stats/README.md) | `stats` | Per-session speed/TTFT/context breakdown chip + cross-session usage & cost history charts | — (standalone) |
+| [`instabox-ui/`](instabox-ui/README.md) | `instabox-ui` | InstaBox fleet management UI backed by the local authenticated `instabox` CLI (sandboxes, snapshots, ports, secrets, read-only `instabox help` command catalogue with secret redaction) | — (standalone) |
+| [`acp/`](acp/README.md) | `acp` | Standalone **Agent Client Protocol (ACP v1)** plugin supervising unmodified `agy acp` (Google Antigravity) and `vibe-acp` (Mistral Vibe) subprocesses, folded into Ascend's sidebar and Home picker tabs while preserving strict single-owner Antigravity TOS enforcement | — (standalone) |
+| [`fleet-instabox/`](fleet-instabox/README.md) | `fleet.instabox` | Native Pi Roam `Machine` v1 execution provider for ephemeral InstaBox cloud sandboxes (non-waking passive reads, `beforeTool` wake + periodic activity leases, `0600` SSH launcher with `hostTrust` `known_hosts`, fail-closed 48h deletion gate in audit-only default) | — (standalone) |
+
+### Optional Plugins (Default Off — Toggle Live Anytime)
+
+| Folder | Plugin ID | Role | Depends on |
+| --- | --- | --- | --- |
+| [`council/`](council/README.md) | `council` | Multi-model council with enforced read-only advisors debating up to two rounds before the Chair decides | `ascend` |
+| [`canvas/`](canvas/README.md) | `canvas` | Spatial board showing every session and its subagents, grouped by state or project | `ascend` |
+| [`amp/`](amp/README.md) | `amp` | Live AmpCode threads via server-side Secrets vault & cursor-paginated ETag streaming | — (standalone) |
+| [`capy/`](capy/README.md) | `capy` | Live Capy folders, needs-you queue, captain SSE chat (with directional cursor pagination), and usage | — (standalone) |
+
+### Shared Internal Modules
+- `shared/acp-bridge.ts` — lightweight cross-bundle React context bridge letting Ascend's Home/New composer surface ACP provider tabs inside `composer`'s tabbed `ModelPicker` without violating Architecture C.
+- `shared/service/` — server-side Secrets vault, `admitOwner` admission, cursor-paginated ETag polling, and SSE relay shared by `amp` and `capy`.
+- `shared/sessions/` — shared session-list helpers used by `ascend`, `feed`, `canvas`, `swarm`, and `council`.
+
+---
+
+## Install & Pick Which Plugins You Want
+
+### Option 1: Install from Git (Recommended)
+
+From a terminal on your Pi Roam host:
+
+```sh
+pi-roam plugin install git:github.com/thelaggingway/pi-roam-plugins
+pi-roam apply
+```
+
+Or from the Pi Roam web UI: open **Settings → Plugins → Add plugin**, paste `git:github.com/thelaggingway/pi-roam-plugins`, click **Look up**, review the 12 plugins, and click **Install**.
+
+### Option 2: Install from a Local Checkout
+
+```sh
+git clone https://github.com/thelaggingway/pi-roam-plugins.git ~/code/pi-roam-plugins
+cd ~/code/pi-roam-plugins
+pi-roam plugin install "$PWD" --yes
+pi-roam apply
+```
+
+### Pick and Choose Individual Plugins (Zero Restart)
+
+Because this repository follows Pi Roam's multi-plugin suite layout (`package.json` `chord.plugins`), every plugin appears independently under **Settings → Plugins**:
+
+- **In the UI:** Toggle any plugin **On** or **Off** in **Settings → Plugins** — Pi Roam hot-reloads affected facets live across open tabs with zero server restart.
+- **From the CLI:**
+
+```sh
+# See every installed plugin and its state
+pi-roam plugin list
+
+# Example: use ONLY the tabbed Model Picker, Stats, and InstaBox Fleet on stock Pi Roam
+pi-roam plugin off ascend feed swarm instabox-ui acp
+pi-roam plugin on composer stats fleet.instabox
+pi-roam apply
+
+# Example: turn on optional plugins anytime
+pi-roam plugin on council canvas amp capy
+pi-roam apply
+```
+
+> **Dependency note:** Only `feed`, `swarm`, `council`, and `canvas` require `ascend` (they render as Ascend views). All other plugins (`composer`, `stats`, `instabox-ui`, `acp`, `fleet.instabox`, `amp`, `capy`) are **100% standalone** and work cleanly on stock Pi Roam (`/?app=pi.coding.app`).
+
+---
 
 ## Documentation
 
-- [**ACP & Terms of Service Posture (`docs/ACP-TOS-COMPLIANCE.md`)**](docs/ACP-TOS-COMPLIANCE.md) — Why `yash.acp` uses Architecture C (unmodified official ACP subprocesses, never `ModelProvider`), technical safeguards against credential sharing/extraction, and principles for adding future ACP clients.
-- [**Testing & Independent Audit Ledger (`docs/TESTING.md`)**](docs/TESTING.md) — Complete record of static checks, unit/integration suites, live CLI handshakes, Playwright Firefox E2E walkthroughs, and all three independent Codex Astra security/OpenAPI audits and fixes.
-- [**Production Deployment & Operations (`docs/DEPLOYMENT.md`)**](docs/DEPLOYMENT.md) — Step-by-step setup on a Pi Roam `1.10.0` host, native vs. ACP vs. CLI authentication flows, SSH canary verification for `fleet.instabox`, and upgrade checklist.
+- [**ACP & Terms of Service Posture (`docs/ACP-TOS-COMPLIANCE.md`)**](docs/ACP-TOS-COMPLIANCE.md) — Why `acp` uses Architecture C (unmodified official ACP subprocesses, never `ModelProvider`), technical safeguards against credential sharing/extraction, and principles for adding future ACP clients.
+- [**Testing & Independent Audit Ledger (`docs/TESTING.md`)**](docs/TESTING.md) — Complete record of static checks, unit/integration suites, live CLI handshakes, Playwright Firefox E2E walkthroughs, and independent Codex Astra security/OpenAPI audits and fixes.
+- [**Production Deployment & Operations (`docs/DEPLOYMENT.md`)**](docs/DEPLOYMENT.md) — Step-by-step setup on a Pi Roam `1.10.0` host, native vs. ACP vs. CLI authentication flows, multi-machine linking via Tailscale SSH (`pi.ssh`) + `fleet.instabox`, SSH canary verification, and upgrade checklist.
 
-## Quickstart (Development & Local Checks)
+---
+
+## Development & Local Checks
 
 Types and test helpers come directly from the locally installed Pi Roam `1.10.0` release (npm carries other versions only).
 
 ```sh
-# 1. Install dev dependencies (without pulling mismatched peer packages) and link installed Pi Roam 1.10.0
+# 1. Install dev dependencies and link the installed Pi Roam 1.10.0 release
+#    IMPORTANT: If node_modules/@earendil-works is already linked, remove it before running npm install
+#    so npm does not prune the symlinked Pi Roam installation!
+rm -rf node_modules/@earendil-works
 npm install --ignore-scripts
 npm run link
 
-# 2. Run strict TypeScript, Biome lint/format, and Pi Roam manifest checks across all 11 plugins
+# 2. Run strict TypeScript, Biome lint/format, and Pi Roam manifest checks across all 12 plugins
 npm run check
 
-# 3. Run all server, supervisor, security, pagination, CLI, and pi-env integration tests
+# 3. Run all server, supervisor, security, pagination, CLI, UI logic, and pi-env tests
 npm test
 ```
 
 Run `npm run link` again after every Pi Roam upgrade.
 
-## Installing on a Pi Roam Server
-
-```sh
-ln -sfn "$PWD" ~/.config/pi/server/default/plugins/pi-roam-plugins
-pi-roam plugin check "$PWD"
-pi-roam apply
-pi-roam plugin list
-```
-
-Disable any individual plugin at any time without affecting unrelated plugins:
-
-```sh
-pi-roam plugin off yash.<name>
-```
+---
 
 ## Security Principles
 

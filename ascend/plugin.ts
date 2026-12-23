@@ -2,4 +2,4 @@
 
 import { plugin } from "@earendil-works/pi-roam/v1";
 
-export const ascendPlugin = plugin("yash.ascend");
+export const ascendPlugin = plugin("ascend");

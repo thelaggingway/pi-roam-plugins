@@ -1,6 +1,6 @@
 {
 	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
-	"name": "yash.composer",
+	"name": "composer",
 	"version": "0.1.0",
 	"title": "Model Picker & Presets",
 	"description": "Horizontal provider-tabbed model picker with search, inline reasoning levels, one-click favorites/presets (@alias), and optional ACP launch tabs.",

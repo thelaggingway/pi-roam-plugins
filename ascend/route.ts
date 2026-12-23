@@ -26,7 +26,7 @@ export function sessionSpot(session: SessionId, helper?: ConversationKey): Spot 
 	return { view: "session", piece: helper === undefined ? [session] : [session, helper] };
 }
 
-/** An ACP session (`yash.acp.session`) opened inside Ascend. */
+/** An ACP session (`acp.session`) opened inside Ascend. */
 export function acpSpot(thing: ThingId, workspace?: WorkspaceId): Spot {
 	return { view: "acp", piece: workspace === undefined ? [thing] : [thing, workspace] };
 }

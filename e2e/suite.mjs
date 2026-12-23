@@ -16,7 +16,7 @@ await page.keyboard.press("Escape");
 await page.waitForTimeout(400);
 await page.screenshot({ path: `${SHOTS}session-stats-chip.png` });
 
-await page.goto(`${BASE}/?app=yash.stats.history`);
+await page.goto(`${BASE}/?app=stats.history`);
 await page.locator("[data-stats-chart=tokens] svg").waitFor();
 await page.locator("[data-stats-chart=tokens] [data-stats-step=filled]").last().hover();
 await page.locator("[data-stats-tooltip]").waitFor();
@@ -31,7 +31,7 @@ assert.deepEqual(errors, []);
 console.log("stats: ok");
 await browser.close();
 const dark = await open({ scheme: "dark" });
-await dark.page.goto(`${BASE}/?app=yash.stats.history`);
+await dark.page.goto(`${BASE}/?app=stats.history`);
 await dark.page.locator("[data-stats-chart=tokens] svg").waitFor();
 await dark.page.waitForTimeout(500);
 await dark.page.screenshot({ path: `${SHOTS}stats-history-dark.png` });

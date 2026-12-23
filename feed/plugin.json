@@ -1,9 +1,9 @@
 {
 	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
-	"name": "yash.feed",
+	"name": "feed",
 	"version": "0.1.0",
 	"title": "Feed",
 	"description": "Your sessions one at a time, the ones that need you first: read, answer, archive, go on. A view of Ascend.",
 	"icon": "view_agenda",
-	"requires": ["yash.ascend"]
+	"requires": ["ascend"]
 }

@@ -1,4 +1,4 @@
-// User-facing texts for the ACP plugin (`yash.acp`), in English and German.
+// User-facing texts for the ACP plugin (`acp`), in English and German.
 
 import { acpPlugin } from "./plugin.ts";
 

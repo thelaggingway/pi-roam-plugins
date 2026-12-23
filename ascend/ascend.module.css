@@ -18,7 +18,7 @@
 		U+0000-00FF, U+0131, U+0152-0153, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212;
 }
 
-html:root[data-yash-ascend][data-yash-ascend] {
+html:root[data-ascend-shell][data-ascend-shell] {
 	--ascend-side: light-dark(#f6f8fc, #0e131e);
 	--ascend-soft: light-dark(#e6eeff, #1a2747);
 	--ascend-hover: light-dark(#ecf1fa, #151d2c);
@@ -1493,7 +1493,7 @@ html:root[data-yash-ascend][data-yash-ascend] {
 }
 
 /* The section shows over Pi's own app too, where Ascend's palette isn't on the page. */
-html:not([data-yash-ascend]) .appearance {
+html:not([data-ascend-shell]) .appearance {
 	--ascend-line: var(--semantic-color-border-secondary);
 	--ascend-side: var(--semantic-color-background-fill-secondary);
 	--ascend-soft: var(--semantic-color-background-fill-secondary);

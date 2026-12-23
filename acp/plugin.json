@@ -1,6 +1,6 @@
 {
 	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
-	"name": "yash.acp",
+	"name": "acp",
 	"version": "0.1.0",
 	"title": "ACP Agents",
 	"description": "Standalone ACP client for Google Antigravity (agy acp) and Mistral Vibe (vibe-acp)."
