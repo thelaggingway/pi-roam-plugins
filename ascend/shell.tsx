@@ -327,15 +327,17 @@ function Main({ shell, route, focus }: Pick<AppProps<Spot>, "route" | "focus"> &
 	);
 }
 
-/** Settings: of the thing named (`/settings/<thing>`), else of what the address is on, else Pi's own. */
+/** Settings: of a workspace (`/settings/workspace/<id>`), a thing (`/settings/<thing>`), else focused or Pi's own. */
 function SettingsView({ shell: { pi, spot, go }, focus }: Pick<AppProps<Spot>, "focus"> & { readonly shell: Shell }) {
-	const [at] = spot.piece;
+	const [at, second] = spot.piece;
 	const target: Parameters<typeof Settings>[0]["target"] =
-		at !== undefined && /^[0-9a-f-]{36}$/.test(at)
-			? { kind: "thing", workspace: pi, thing: at as ThingId }
-			: at === undefined && (focus?.kind === "thing" || focus?.kind === "workspace")
-				? focus
-				: { kind: "workspace", workspace: pi };
+		at === "workspace" && second !== undefined && /^[0-9a-f-]{36}$/.test(second)
+			? { kind: "workspace", workspace: second as WorkspaceId }
+			: at !== undefined && /^[0-9a-f-]{36}$/.test(at)
+				? { kind: "thing", workspace: pi, thing: at as ThingId }
+				: at === undefined && (focus?.kind === "thing" || focus?.kind === "workspace")
+					? focus
+					: { kind: "workspace", workspace: pi };
 	const id = target.kind === "thing" ? target.thing : target.workspace;
 	return (
 		<div className={styles.scroll}>

@@ -3,8 +3,17 @@
 import { Button, Input } from "@earendil-works/elanor-react";
 import type { SessionId } from "@earendil-works/pi-roam/v1";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
-import { AddThing, ConfirmSheet, ErrorLine, SheetFrame, useAction, useWorkspace } from "@earendil-works/pi-roam/v1/web";
-import { SessionLocation } from "@earendil-works/pi-roam/v1/web/sessions";
+import {
+	AddThing,
+	ConfirmSheet,
+	ErrorLine,
+	ManageDialog,
+	MoveDialog,
+	SheetFrame,
+	useAction,
+	useWorkspace,
+} from "@earendil-works/pi-roam/v1/web";
+import { SessionLocation, usePlaceActs } from "@earendil-works/pi-roam/v1/web/sessions";
 import { useState } from "react";
 import { AcpSessionKind } from "../acp/contract.ts";
 import type { Session } from "../shared/sessions/sessions.ts";
@@ -16,7 +25,10 @@ import type { Shell } from "./shell.tsx";
 
 /** `group`: `id` one to change, else a new one, for `session` if one was meant. `project`/`acp`: create upfront at Pi. */
 export type Asked =
-	| { readonly kind: "rename" | "move" | "delete" | "labels" | "handoff"; readonly session: SessionId }
+	| {
+			readonly kind: "rename" | "move" | "move-project" | "share" | "delete" | "labels" | "handoff";
+			readonly session: SessionId;
+	  }
 	| { readonly kind: "group"; readonly id?: string; readonly session?: SessionId }
 	| { readonly kind: "project" }
 	| { readonly kind: "acp" };
@@ -60,6 +72,10 @@ export function Dialogs({
 	switch (asked.kind) {
 		case "rename":
 			return <RenameSheet onClose={onClose} session={session} />;
+		case "share":
+			return <ManageDialog onClose={onClose} workspace={session.id} />;
+		case "move-project":
+			return <MoveProjectSheet onClose={onClose} session={session} />;
 		case "move":
 			return (
 				<SheetFrame onClose={onClose} title="Machine and folder">
@@ -79,6 +95,14 @@ export function Dialogs({
 		case "handoff":
 			return <HandoffSheet onClose={onClose} session={session} shell={shell} />;
 	}
+}
+
+function MoveProjectSheet({ session, onClose }: { readonly session: Session; readonly onClose: () => void }) {
+	const acts = usePlaceActs(session.id);
+	if (acts === undefined) return null;
+	return (
+		<MoveDialog kind={acts.kind} moving="workspace" onClose={onClose} parent={acts.parent} workspace={session.id} />
+	);
 }
 
 function LabelsSheet({

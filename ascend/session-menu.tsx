@@ -19,7 +19,10 @@ import {
 	LinkIcon,
 	Menu,
 	MoreHorizIcon,
+	MoveUpIcon,
 	OpenInNewIcon,
+	PersonAddIcon,
+	SettingsIcon,
 	SubdirectoryArrowRightIcon,
 	TaskAltIcon,
 	usePopup,
@@ -167,6 +170,9 @@ export function SessionItems({ shell, session }: { readonly shell: Shell; readon
 			>
 				Copy link
 			</Item>
+			<Item icon={PersonAddIcon} onPress={() => ask({ kind: "share", session: id })}>
+				Share…
+			</Item>
 			<Menu.Separator />
 			<Item
 				icon={kept?.pinned === true ? KeepOffIcon : KeepIcon}
@@ -194,6 +200,11 @@ export function SessionItems({ shell, session }: { readonly shell: Shell; readon
 				</>
 			)}
 			<Menu.Separator />
+			{acts?.moveTo === true ? (
+				<Item icon={MoveUpIcon} onPress={() => ask({ kind: "move-project", session: id })}>
+					Move to project…
+				</Item>
+			) : null}
 			<Item
 				icon={FolderIcon}
 				more
@@ -242,6 +253,9 @@ export function SessionItems({ shell, session }: { readonly shell: Shell; readon
 			</Item>
 			<Item icon={CallSplitIcon} onPress={() => ask({ kind: "handoff", session: id })}>
 				Continue with…
+			</Item>
+			<Item icon={SettingsIcon} onPress={() => go({ view: "settings", piece: ["workspace", id] })}>
+				Session settings…
 			</Item>
 			{archive === undefined ? null : (
 				<Item
