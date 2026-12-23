@@ -10,6 +10,7 @@ const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
 export const STATUSES = [
+	["you", "For you"],
 	["working", "Working"],
 	["needs", "Needs you"],
 	["idle", "Idle"],
@@ -135,7 +136,11 @@ export function isAway({ state, answeredAt }: Listed, triage: Triage | undefined
 }
 
 /** Classifies a non-archived session into its multi-select status bucket. */
-export function sessionStatusOf(session: Listed, kept: Triage | undefined, now: number): Exclude<Status, "archived"> {
+export function sessionStatusOf(
+	session: Listed,
+	kept: Triage | undefined,
+	now: number,
+): Exclude<Status, "archived" | "you"> {
 	if (session.state === "working") return "working";
 	if (session.state === "waiting" || session.state === "failed") return "needs";
 	if (isAway(session, kept, now)) return "settled";
@@ -185,7 +190,8 @@ export function matchesSessionFilter<S extends Listed>(
 	const matchesStatus =
 		filter.statuses.length === 0
 			? !away || words.length > 0
-			: filter.statuses.includes(sessionStatusOf(session, kept, now));
+			: filter.statuses.includes(sessionStatusOf(session, kept, now)) ||
+				(filter.statuses.includes("you") && !away && (session.state !== "quiet" || kept?.unread === true));
 	return (
 		matchesTimeWindow(
 			touched,
@@ -365,7 +371,12 @@ export function filterAcpSessions<
 			return false;
 		const itemStatus: Exclude<Status, "settled" | "archived"> =
 			item.state === "working" ? "working" : item.state === "waiting" || item.state === "failed" ? "needs" : "idle";
-		if (filter.statuses.length > 0 && !filter.statuses.includes(itemStatus)) return false;
+		if (
+			filter.statuses.length > 0 &&
+			!filter.statuses.includes(itemStatus) &&
+			!(filter.statuses.includes("you") && itemStatus !== "idle")
+		)
+			return false;
 		if (words.length === 0) return true;
 		const hay = `${item.name} ${item.harness} ${item.model} ${item.folder} acp`.toLowerCase();
 		return words.every((word) => hay.includes(word));

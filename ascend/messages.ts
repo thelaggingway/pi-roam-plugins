@@ -10,6 +10,7 @@ export const messages = ascendPlugin.messages({
 		manyGroups: "That is as many groups as fit.",
 		cmdOpenHome: "Ascend: Open Home",
 		cmdNewSession: "Ascend: New session",
+		cmdToggleSidebar: "Ascend: Toggle sidebar",
 		cmdToggleZen: "Ascend: Toggle Zen mode",
 		cmdCloseTab: "Ascend: Close current tab",
 		cmdPrevTab: "Ascend: Previous tab",

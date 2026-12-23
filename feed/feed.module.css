@@ -247,3 +247,6 @@
 		display: none;
 	}
 }
+.feedHead {
+	flex-wrap: wrap;
+}

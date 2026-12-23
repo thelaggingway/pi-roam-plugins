@@ -18,45 +18,44 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import { markOf, reasonOf, SessionMark, TimeAgo } from "@earendil-works/pi-roam/v1/web/sessions";
 import { useMemo, useState } from "react";
-import type { AscendViewProps } from "../ascend/contract.web.ts";
-import { isAway } from "../ascend/tree.ts";
-import { useTriage } from "../ascend/use-triage.ts";
+import { threadView } from "../ascend/thread-view.tsx";
+import { filtersOn, isAway, NO_FILTER } from "../ascend/tree.ts";
+
 import { prepareSession } from "../shared/sessions/ahead.ts";
 import { useArchive } from "../shared/sessions/archive.ts";
 import pieces from "../shared/sessions/pieces.module.css";
-import { type Session, usePi, useSessions } from "../shared/sessions/sessions.ts";
+import type { Session } from "../shared/sessions/sessions.ts";
 import { MainTalk } from "../shared/sessions/talk.tsx";
 import { NextFeedCardCommand, PrevFeedCardCommand } from "./commands.web.ts";
 import { actionCueOf, type Deck, dealt, FEEDS, type FeedKey } from "./deck.ts";
 import styles from "./feed.module.css";
 
 const feedWeb = plugin("feed");
-const Selection = feedWeb.pageSlot<FeedKey>("selection", { initial: "you" });
+
 const LastCard = feedWeb.pageSlot<string | undefined>("last-card", { initial: undefined });
 
-export function Feed({ piece, onPiece, openSession }: AscendViewProps) {
-	const sessions = useSessions(usePi());
+export const Feed = threadView(function Feed({ piece, onPiece, openSession, threads }) {
+	const { sessions, rows, triage, filter, setFilter, now } = threads;
 	const preHold = usePreHold();
-	const triage = useTriage();
-	const [feed, setFeed] = usePageSlot(Selection);
+	const status = filter.statuses.length === 1 ? filter.statuses[0] : undefined;
+	const feed: FeedKey = status === "you" || status === "working" || status === "settled" ? status : "all";
+	const setFeed = (key: FeedKey) => setFilter({ ...filter, statuses: key === "all" ? [] : [key] });
 	const [lastCard, setLastCard] = usePageSlot(LastCard, feed);
 	const [kept, setKept] = useState<Deck>({ feed, ids: [] });
-	const [now] = useState(() => Date.now());
+
 	const annotated = useMemo(
 		() =>
-			sessions.rows
-				.filter((session) => !triage.btwSessionIds.has(session.id))
-				.map((session) => {
-					const keptTriage = triage.of.get(session.id);
-					return {
-						...session,
-						away: isAway(session, keptTriage, now),
-						unread: keptTriage?.unread === true,
-					};
-				}),
-		[sessions.rows, triage.of, triage.btwSessionIds, now],
+			rows.map((session) => {
+				const keptTriage = triage.of.get(session.id);
+				return {
+					...session,
+					away: isAway(session, keptTriage, now),
+					unread: keptTriage?.unread === true,
+				};
+			}),
+		[rows, triage.of, now],
 	);
-	const deck = useMemo(() => dealt(kept, feed, annotated), [kept, feed, annotated]);
+	const deck = useMemo(() => dealt(kept, feed, annotated, true), [kept, feed, annotated]);
 	if (deck !== kept) setKept(deck);
 	const cards = useMemo(() => {
 		const byId = new Map(annotated.map((session) => [session.id as string, session]));
@@ -81,26 +80,28 @@ export function Feed({ piece, onPiece, openSession }: AscendViewProps) {
 	};
 	useCommand(NextFeedCardCommand, at < cards.length - 1 ? () => show(at + 1) : undefined);
 	useCommand(PrevFeedCardCommand, at > 0 ? () => show(at - 1) : undefined);
-	const activeCount = useMemo(() => annotated.filter((s) => !s.away).length, [annotated]);
-	const settledCount = useMemo(() => annotated.filter((s) => s.away).length, [annotated]);
+	const filtered = filter.query.trim() !== "" || filtersOn(filter) > 0;
 	const emptyCopy =
-		feed === "you"
-			? { title: "All clear", description: "Nothing needs you, and nothing is working right now." }
-			: feed === "working"
-				? { title: "Nothing working", description: "No agents are currently running." }
-				: feed === "settled"
-					? {
-							title: "No settled sessions",
-							description: "Settled sessions stay tucked away here until they answer again.",
-						}
-					: { title: "No sessions yet", description: "Start a session from Home and it will appear here." };
+		filtered && (feed === "all" || filtersOn(filter) > 1 || filter.query.trim() !== "")
+			? { title: "No matching sessions", description: "Change your filters or clear them to see more sessions." }
+			: feed === "you"
+				? { title: "All clear", description: "Nothing needs you, and nothing is working right now." }
+				: feed === "working"
+					? { title: "Nothing working", description: "No agents are currently running." }
+					: feed === "settled"
+						? {
+								title: "No settled sessions",
+								description: "Settled sessions stay tucked away here until they answer again.",
+							}
+						: { title: "No sessions yet", description: "Start a session from Home and it will appear here." };
 	return (
 		<div className={styles.feed} data-ascend-feed={feed}>
 			<header className={styles.feedHead} data-empty={cards.length === 0 ? "true" : undefined}>
+				{threads.controls}
 				<div className={pieces.modes}>
 					{FEEDS.map(({ key, label }) => (
 						<button
-							aria-pressed={key === feed}
+							aria-pressed={key === feed && (key !== "all" || filter.statuses.length === 0)}
 							key={key}
 							onClick={() => {
 								setFeed(key);
@@ -147,6 +148,7 @@ export function Feed({ piece, onPiece, openSession }: AscendViewProps) {
 					</>
 				)}
 			</header>
+			{threads.other}
 			{(sessions.error ?? triage.error) ? (
 				<div className={styles.feedError}>
 					<ErrorLine text={sessions.error ?? triage.error} />
@@ -161,29 +163,17 @@ export function Feed({ piece, onPiece, openSession }: AscendViewProps) {
 							</span>
 							<h2 className={styles.emptyTitle}>{emptyCopy.title}</h2>
 							<p className={styles.emptyDesc}>{emptyCopy.description}</p>
-							{feed !== "all" && activeCount > 0 ? (
+							{filtered ? (
 								<Button
 									density="compact"
 									hierarchy="secondary"
 									onClick={() => {
-										setFeed("all");
+										setFilter(NO_FILTER);
 										onPiece([], "replace");
 									}}
 									type="button"
 								>
-									View all ({activeCount})
-								</Button>
-							) : feed !== "settled" && settledCount > 0 ? (
-								<Button
-									density="compact"
-									hierarchy="secondary"
-									onClick={() => {
-										setFeed("settled");
-										onPiece([], "replace");
-									}}
-									type="button"
-								>
-									View settled ({settledCount})
+									Clear filters
 								</Button>
 							) : null}
 						</div>
@@ -239,7 +229,7 @@ export function Feed({ piece, onPiece, openSession }: AscendViewProps) {
 			)}
 		</div>
 	);
-}
+});
 
 function Card({
 	session,

@@ -1225,6 +1225,7 @@ html:root[data-ascend-shell][data-ascend-shell] {
 }
 
 .filterButton {
+	min-block-size: 30px;
 	display: inline-flex;
 	flex: none;
 	align-items: center;
@@ -3287,4 +3288,32 @@ html:not([data-ascend-shell]) .appearance {
 	block-size: 100%;
 	border: 0;
 	background: #fff;
+}
+
+.side[hidden] {
+	display: none;
+}
+
+.filterPopup {
+	display: grid;
+	gap: 8px;
+	box-sizing: border-box;
+	inline-size: min(340px, 94vw);
+	max-block-size: min(80dvh, var(--available-height, 80dvh));
+	overflow-y: auto;
+	padding: 10px;
+	border: 1px solid var(--ascend-line);
+	border-radius: 12px;
+	background: var(--semantic-color-background-surface);
+	color: var(--semantic-color-text-primary);
+	font: 500 13px / 1.4 var(--semantic-font-family-ui);
+	box-shadow: 0 12px 28px rgb(0 0 0 / 20%);
+}
+.filterPopup :is(button, input, select) {
+	font-family: inherit;
+}
+.otherThreads {
+	max-block-size: 26dvh;
+	overflow: auto;
+	background: var(--semantic-color-background-surface);
 }

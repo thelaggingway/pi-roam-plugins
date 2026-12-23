@@ -8,6 +8,7 @@ import {
 	CloseIcon,
 	type Command,
 	HomeIcon,
+	MenuIcon,
 	OpenInFullIcon,
 	SearchIcon,
 	SettingsIcon,
@@ -27,6 +28,13 @@ export const NewSessionCommand: Command = {
 	title: messages.message("cmdNewSession"),
 	icon: AddIcon,
 	keys: ["alt+n"],
+};
+
+export const ToggleSidebarCommand: Command = {
+	id: ascendPlugin.id("toggle-sidebar"),
+	title: messages.message("cmdToggleSidebar"),
+	icon: MenuIcon,
+	keys: ["alt+shift+b"],
 };
 
 export const ToggleZenCommand: Command = {
@@ -74,6 +82,7 @@ export const OpenSettingsCommand: Command = {
 export const ASCEND_COMMANDS: readonly Command[] = [
 	OpenHomeCommand,
 	NewSessionCommand,
+	ToggleSidebarCommand,
 	ToggleZenCommand,
 	CloseTabCommand,
 	PrevTabCommand,

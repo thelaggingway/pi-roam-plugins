@@ -28,9 +28,9 @@ import type { Shell } from "./shell.tsx";
 
 type Props = { readonly shell: Shell };
 
-export function Sidebar({ shell }: Props) {
+export function Sidebar({ shell, hidden }: Props & { readonly hidden?: boolean }) {
 	return (
-		<aside className={styles.side} data-side="ridge">
+		<aside hidden={hidden} className={styles.side} data-side="ridge">
 			<div className={styles.panel}>
 				<Brand shell={shell} />
 				<ViewList shell={shell} />

@@ -3,7 +3,25 @@
 
 import type { SessionId } from "@earendil-works/pi-roam/v1";
 import { type Command, type OnPiece, plugin } from "@earendil-works/pi-roam/v1/web";
-import type { ComponentType } from "react";
+import type { ComponentType, ReactNode } from "react";
+import type { Session, Sessions } from "../shared/sessions/sessions.ts";
+import type { Agent } from "./agents.tsx";
+import type { Filter } from "./tree.ts";
+import type { TriageDesk } from "./use-triage.ts";
+
+/** The shell owns filtering and pagination. Rows are direct Pi matches, without contextual parents. */
+export type Threads = {
+	readonly sessions: Sessions;
+	readonly rows: readonly Session[];
+	readonly filter: Filter;
+	readonly setFilter: (filter: Filter) => void;
+	readonly now: number;
+	readonly triage: Pick<TriageDesk, "of" | "set" | "error">;
+	readonly agents: ReadonlyMap<string, Agent>;
+	readonly controls: ReactNode;
+	/** ACP and archived entries open or restore through the same actions as the rail. */
+	readonly other: ReactNode;
+};
 
 const ascendWeb = plugin("ascend");
 
@@ -13,6 +31,7 @@ export const BucketOpen = ascendWeb.pageSlot<boolean>("bucket-open", { initial: 
 
 /** What a view gets: its piece of the address, how it changes it, and the way to a session without leaving Ascend. */
 export type AscendViewProps = {
+	readonly threads?: Threads;
 	readonly piece: readonly string[];
 	readonly onPiece: OnPiece;
 	/** Warm a known destination on primary press. The host resolves the latest main conversation. */
@@ -35,6 +54,7 @@ export type AscendView = {
 	readonly order: number;
 	/** Stands in the sidebar before "more views" is opened. */
 	readonly primary?: true;
+	readonly usesThreads?: true;
 	readonly component: ComponentType<AscendViewProps>;
 };
 

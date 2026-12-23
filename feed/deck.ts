@@ -42,7 +42,7 @@ export function actionCueOf(state: Session["state"], away: boolean, unread = fal
 }
 
 /** `deck` with what `rows` adds (and drops cards whose away/settled state no longer fits); same object if unchanged. */
-export function dealt(deck: Deck, feed: FeedKey, rows: readonly Listed[]): Deck {
+export function dealt(deck: Deck, feed: FeedKey, rows: readonly Listed[], exact = false): Deck {
 	const holds = FEEDS.find(({ key }) => key === feed)!.holds;
 	const byId = new Map(rows.map((row) => [row.id as string, row]));
 	const kept =
@@ -50,11 +50,14 @@ export function dealt(deck: Deck, feed: FeedKey, rows: readonly Listed[]): Deck 
 			? deck.ids.filter((id) => {
 					const row = byId.get(id);
 					if (row === undefined) return false;
+					if (exact) return true;
 					return feed === "settled" ? row.away === true : row.away !== true;
 				})
 			: [];
 	const known = new Set(kept);
-	const joins = rows.filter((row) => holds(row) && !known.has(row.id)).sort((a, b) => rankOf(a) - rankOf(b));
+	const joins = rows
+		.filter((row) => (exact || holds(row)) && !known.has(row.id))
+		.sort((a, b) => rankOf(a) - rankOf(b));
 	if (joins.length === 0 && deck.feed === feed && kept.length === deck.ids.length) return deck;
 	return { feed, ids: [...kept, ...joins.map(({ id }) => id as string)] };
 }

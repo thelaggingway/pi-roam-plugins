@@ -20,6 +20,7 @@ export default defineFacet((_host, self) => {
 			command: OpenFeedCommand,
 			order: 1,
 			primary: true,
+			usesThreads: true,
 			component: Feed,
 		},
 	]);

@@ -28,6 +28,7 @@ export default defineFacet((_host, self) => {
 			key: "KeyC",
 			command: OpenCanvasCommand,
 			order: 2,
+			usesThreads: true,
 			component: Canvas,
 		},
 	]);

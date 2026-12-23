@@ -60,6 +60,26 @@ const show = (
 	]);
 
 describe("the sidebar's list", () => {
+	it("uses the Feed attention preset across views and preserves explicit multi-status matches", () => {
+		const rows = [
+			session("idle"),
+			session("manual"),
+			session("ready", { state: "ready" }),
+			session("running", { state: "working" }),
+			session("done", { state: "ready" }),
+		];
+		const triage = new Map([kept("manual", { unread: true }), kept("done", { settledAt: 50 })]);
+		const matches = (statuses: readonly ("you" | "settled")[]) =>
+			matchedSessionsOf({
+				sessions: rows,
+				filter: { ...NO_FILTER, statuses },
+				triage,
+				machineOf: () => undefined,
+				now: 100,
+			}).map((s) => s.id);
+		assert.deepEqual(matches(["you"]), ["manual", "ready", "running"]);
+		assert.deepEqual(matches(["you", "settled"]), ["manual", "ready", "running", "done"]);
+	});
 	it("puts a settled session away until it answers again, and never hides one that works or asks", () => {
 		const settled = kept("a", { settledAt: 50 })[1];
 		assert.ok(isAway(session("a"), settled, 100));

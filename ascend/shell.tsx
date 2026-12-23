@@ -66,6 +66,7 @@ import {
 	OpenHomeCommand,
 	OpenSettingsCommand,
 	PrevTabCommand,
+	ToggleSidebarCommand,
 	ToggleZenCommand,
 } from "./commands.web.ts";
 import { AscendApp } from "./contract.ts";
@@ -88,6 +89,7 @@ import {
 	shownSession,
 	spotAt,
 } from "./route.ts";
+import { useSessionMatches, viewThreads } from "./session-list.tsx";
 import { SessionMenu } from "./session-menu.tsx";
 import { Sidebar } from "./sidebar.tsx";
 import { Tabs } from "./tabs.tsx";
@@ -127,6 +129,7 @@ export type Shell = {
 	readonly triage: TriageDesk;
 	/** Each listed session's machine and subagents, as far as they were told. */
 	readonly agents: ReadonlyMap<string, Agent>;
+	readonly matched: ReturnType<typeof useSessionMatches>;
 	readonly filter: Filter;
 	readonly setFilter: (filter: Filter) => void;
 	/** Asks something about a session or creates a project/group/ACP session in a sheet. */
@@ -170,6 +173,7 @@ export function AscendShell({ route, focus, path }: AppProps<Spot>) {
 	}, [sessionById]);
 	const { agents, watch } = useAgents(sessions.rows);
 	const [filter, setFilter] = useState(NO_FILTER);
+	const matched = useSessionMatches({ sessions, triage, agents, fleet, filter, acpSessions: acp.items });
 	const [asked, setAsked] = useState<Asked>();
 	const [look, saveLook] = usePreference(LookPreference);
 	const save = useAction();
@@ -179,6 +183,20 @@ export function AscendShell({ route, focus, path }: AppProps<Spot>) {
 	const { value: spot, go: move } = route;
 	useTheme(look);
 	const at = spotAt(spot, focus, path);
+	// A manual override lasts for this view, including its own piece changes (e.g. Feed cards).
+	// Fleet contributes controller settings rather than registering a standalone view.
+	const custom =
+		(at.view !== "home" && views.some((view) => view.id === at.view)) ||
+		(at.view === "settings" && fleet.controllerId !== undefined && at.piece[0] === fleet.controllerId);
+	const [override, setOverride] = useState<{ view: string; open: boolean }>();
+	if (override && override.view !== at.view) setOverride(undefined);
+	const sidebarOpen = override?.view === at.view ? override.open : !custom;
+	const toggleSidebar = () => {
+		if (narrow) {
+			if (drawer.isOpen("sidebar")) drawer.close();
+			else drawer.open("sidebar");
+		} else setOverride({ view: at.view, open: !sidebarOpen });
+	};
 	const preHold = usePreHold();
 	const prepare = useCallback(
 		(id: SessionId, helper?: ReturnType<typeof shownHelper>) => {
@@ -214,6 +232,7 @@ export function AscendShell({ route, focus, path }: AppProps<Spot>) {
 		zen: () => setZen(true),
 		triage,
 		agents,
+		matched,
 		filter,
 		setFilter,
 		ask: setAsked,
@@ -227,6 +246,7 @@ export function AscendShell({ route, focus, path }: AppProps<Spot>) {
 	}, [shown]);
 	useCommand(OpenHomeCommand, () => go(HOME));
 	useCommand(NewSessionCommand, () => go({ view: "new", piece: [] }));
+	useCommand(ToggleSidebarCommand, zen ? undefined : toggleSidebar);
 	useCommand(ToggleZenCommand, () => setZen((was) => !was));
 	useCommand(
 		CloseTabCommand,
@@ -257,9 +277,11 @@ export function AscendShell({ route, focus, path }: AppProps<Spot>) {
 			: undefined,
 	);
 	useCommand(FocusSearchCommand, () => {
+		if (zen) setZen(false);
 		if (narrow) drawer.open("sidebar");
+		else setOverride({ view: at.view, open: true });
 		requestAnimationFrame(() => {
-			const input = document.querySelector<HTMLInputElement>('[aria-label="Search sessions"]');
+			const input = document.querySelector<HTMLInputElement>('aside [aria-label="Search sessions"]');
 			input?.focus();
 			input?.select();
 		});
@@ -287,10 +309,10 @@ export function AscendShell({ route, focus, path }: AppProps<Spot>) {
 			{acpProv.watch}
 			{fleet.watch}
 			<Dialogs asked={asked} onClose={() => setAsked(undefined)} shell={shell} />
-			{zen ? null : narrow ? (
+			{narrow ? (
 				<Drawer.Root
 					onOpenChange={(open) => (open ? undefined : drawer.close())}
-					open={drawer.isOpen("sidebar")}
+					open={!zen && drawer.isOpen("sidebar")}
 					swipeDirection="left"
 				>
 					<Drawer.Portal>
@@ -303,21 +325,21 @@ export function AscendShell({ route, focus, path }: AppProps<Spot>) {
 					</Drawer.Portal>
 				</Drawer.Root>
 			) : (
-				<Sidebar shell={shell} />
+				<Sidebar hidden={zen || !sidebarOpen} shell={shell} />
 			)}
 			<div className={styles.column}>
 				{zen ? null : (
 					<header className={styles.top}>
-						{narrow ? (
-							<button
-								aria-label="Views and sessions"
-								className={styles.icon}
-								onClick={() => drawer.open("sidebar")}
-								type="button"
-							>
-								<MenuIcon />
-							</button>
-						) : null}
+						<button
+							aria-label="Views and sessions"
+							aria-expanded={narrow ? drawer.isOpen("sidebar") : sidebarOpen}
+							className={styles.icon}
+							title="Toggle sidebar (Alt+Shift+B)"
+							onClick={toggleSidebar}
+							type="button"
+						>
+							<MenuIcon />
+						</button>
 						<Title shell={shell} />
 						<span className={styles.gap} />
 						<ViewsMenu shell={shell} side="bottom">
@@ -366,7 +388,16 @@ function Main({ shell, route, focus }: Pick<AppProps<Spot>, "route" | "focus"> &
 	if (spot.view === "new") return <NewSession shell={shell} />;
 	const view = views.find(({ id }) => id === spot.view);
 	if (view === undefined || view.id === "home") return <Home shell={shell} />;
-	return <RegisteredView view={view} spot={spot} route={route} go={go} prepare={shell.prepare} />;
+	return (
+		<RegisteredView
+			{...(view.usesThreads ? { threads: viewThreads(shell) } : {})}
+			view={view}
+			spot={spot}
+			route={route}
+			go={go}
+			prepare={shell.prepare}
+		/>
+	);
 }
 
 const AcpFrame = memo(function AcpFrame({
@@ -387,16 +418,27 @@ const RegisteredView = memo(function RegisteredView({
 	view,
 	spot,
 	route: { go: push, replace },
+	threads,
 	go,
 	prepare,
-}: Pick<Shell, "spot" | "go" | "prepare"> & Pick<AppProps<Spot>, "route"> & { readonly view: AscendView }) {
+}: Pick<Shell, "spot" | "go" | "prepare"> &
+	Pick<AppProps<Spot>, "route"> &
+	Pick<AscendViewProps, "threads"> & { readonly view: AscendView }) {
 	const View = view.component;
 	const openSession = useCallback((id: SessionId) => go(sessionSpot(id)), [go]);
 	const onPiece = useCallback<AscendViewProps["onPiece"]>(
 		(piece, how) => (how === "push" ? push : replace)({ view: view.id, piece: [...piece] }),
 		[push, replace, view.id],
 	);
-	return <View onPiece={onPiece} openSession={openSession} prepareSession={prepare} piece={spot.piece} />;
+	return (
+		<View
+			{...(threads ? { threads } : {})}
+			onPiece={onPiece}
+			openSession={openSession}
+			prepareSession={prepare}
+			piece={spot.piece}
+		/>
+	);
 });
 
 /** Settings: of a workspace (`/settings/workspace/<id>`), a thing (`/settings/<thing>`), else focused or Pi's own. */

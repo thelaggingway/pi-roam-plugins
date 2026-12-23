@@ -259,3 +259,9 @@
 		inline-size: max-content;
 	}
 }
+.other {
+	position: absolute;
+	inset: 12px 12px auto auto;
+	inline-size: min(280px, 80%);
+	cursor: default;
+}

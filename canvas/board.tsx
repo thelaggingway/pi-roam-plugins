@@ -5,7 +5,7 @@ import { Button, SegmentedControl } from "@earendil-works/elanor-react";
 import type { ConversationKey } from "@earendil-works/pi-roam/v1/harness";
 import { AddIcon, CloseIcon, ErrorLine, useAction, usePreHold } from "@earendil-works/pi-roam/v1/web";
 import { usePreference } from "@earendil-works/pi-roam/v1/web/preferences";
-import { markOf, reasonOf, SessionMark, TimeAgo, useSessionAgent } from "@earendil-works/pi-roam/v1/web/sessions";
+import { markOf, reasonOf, SessionMark, TimeAgo } from "@earendil-works/pi-roam/v1/web/sessions";
 import {
 	memo,
 	type PointerEvent as Press,
@@ -16,12 +16,12 @@ import {
 	useRef,
 	useState,
 } from "react";
-import type { AscendViewProps } from "../ascend/contract.web.ts";
-import { isAway } from "../ascend/tree.ts";
-import { useTriage } from "../ascend/use-triage.ts";
+import type { Helper } from "../ascend/agents.tsx";
+import { threadView } from "../ascend/thread-view.tsx";
+
 import { prepareSession } from "../shared/sessions/ahead.ts";
 import pieces from "../shared/sessions/pieces.module.css";
-import { type Session, usePi, useSessions } from "../shared/sessions/sessions.ts";
+import type { Session } from "../shared/sessions/sessions.ts";
 import { MainTalk, Talk } from "../shared/sessions/talk.tsx";
 import { BoardPreference } from "./board.ts";
 import styles from "./canvas.module.css";
@@ -32,8 +32,6 @@ type Peeked = { readonly session: Session; readonly agent?: { readonly name: str
 
 const NEAREST = 1.6;
 const FARTHEST = 0.2;
-/** Cards on the board; the rest are in the sidebar's list. */
-const MOST = 120;
 const STATES = [
 	["Needs you", ["waiting", "failed"]],
 	["Ready to read", ["ready"]],
@@ -46,26 +44,23 @@ function islandsOf(
 	projects: readonly { readonly id: string; readonly name: string }[],
 	by: "project" | "state",
 ): Island[] {
-	const capped = rows.slice(0, MOST);
 	const made =
 		by === "state"
 			? STATES.map(([name, states]) => ({
 					id: name,
 					name,
-					sessions: capped.filter(({ state }) => (states as readonly string[]).includes(state)),
+					sessions: rows.filter(({ state }) => (states as readonly string[]).includes(state)),
 				}))
 			: projects.map(({ id, name }) => ({
 					id,
 					name,
-					sessions: capped.filter(({ project }) => project === id),
+					sessions: rows.filter(({ project }) => project === id),
 				}));
 	return made.filter((island) => island.sessions.length > 0);
 }
 
-export function Canvas({ openSession, prepareSession: prepare }: AscendViewProps) {
-	const sessions = useSessions(usePi());
-	const triage = useTriage();
-	const [now] = useState(() => Date.now());
+export const Canvas = threadView(function Canvas({ openSession, prepareSession: prepare, threads }) {
+	const { sessions, rows: visibleRows, agents } = threads;
 	const [kept, keep] = usePreference(BoardPreference);
 	const saving = useAction();
 	const frame = useRef<HTMLDivElement>(null);
@@ -74,13 +69,7 @@ export function Canvas({ openSession, prepareSession: prepare }: AscendViewProps
 	const [dragged, setDragged] = useState<{ readonly id: string; readonly x: number; readonly y: number }>();
 	const [peeked, setPeeked] = useState<Peeked>();
 	const { by } = kept;
-	const visibleRows = useMemo(
-		() =>
-			sessions.rows.filter(
-				(session) => !triage.btwSessionIds.has(session.id) && !isAway(session, triage.of.get(session.id), now),
-			),
-		[sessions.rows, triage.btwSessionIds, triage.of, now],
-	);
+	if (peeked && !visibleRows.some((row) => row.id === peeked.session.id)) setPeeked(undefined);
 	const islands = useMemo(() => islandsOf(visibleRows, sessions.projects, by), [visibleRows, sessions.projects, by]);
 	const placeOf = (id: string) => (dragged?.id === id ? dragged : kept.moved.find(({ island }) => island === id));
 
@@ -230,6 +219,7 @@ export function Canvas({ openSession, prepareSession: prepare }: AscendViewProps
 								>
 									{island.sessions.map((session) => (
 										<Card
+											helpers={agents.get(session.id)?.helpers}
 											key={session.id}
 											onPeek={setPeeked}
 											peeked={peeked?.session.id === session.id ? (peeked.agent?.key ?? "main") : undefined}
@@ -244,12 +234,13 @@ export function Canvas({ openSession, prepareSession: prepare }: AscendViewProps
 				{sessions.loading || islands.length > 0 ? null : (
 					<div className={styles.canvasEmpty}>
 						<div className={styles.canvasEmptyCard}>
-							<strong>No sessions yet</strong>
-							<p>Start a session from Home to see it mapped here.</p>
+							<strong>No matching sessions</strong>
+							<p>Check the filters or start a session from Home.</p>
 						</div>
 					</div>
 				)}
 				<div className={styles.canvasBar} onPointerDown={(event) => event.stopPropagation()}>
+					{threads.controls}
 					<SegmentedControl.Root
 						aria-label="Islands"
 						density="compact"
@@ -285,6 +276,9 @@ export function Canvas({ openSession, prepareSession: prepare }: AscendViewProps
 							Tidy up
 						</button>
 					)}
+				</div>
+				<div className={styles.other} onPointerDown={(event) => event.stopPropagation()}>
+					{threads.other}
 				</div>
 				<ErrorLine text={sessions.error ?? saving.error} />
 			</div>
@@ -325,27 +319,25 @@ export function Canvas({ openSession, prepareSession: prepare }: AscendViewProps
 			)}
 		</div>
 	);
-}
+});
 
 function columnsOf(cards: number): number {
 	return cards > 9 ? 3 : cards > 3 ? 2 : 1;
 }
 
-const SUBAGENTS = ["subagents"] as const;
-
 const Card = memo(function Card({
+	helpers,
 	session,
 	peeked,
 	onPeek,
 }: {
 	readonly session: Session;
+	readonly helpers: readonly Helper[] | undefined;
 	/** Whose conversation shows beside the board: `main`, or a subagent's; `undefined`: another card's or none. */
 	readonly peeked: string | undefined;
 	readonly onPeek: (peeked: Peeked) => void;
 }) {
 	const preHold = usePreHold();
-	const agent = useSessionAgent(session.id, SUBAGENTS);
-	const helpers = agent.kind === "ready" ? agent.held.data.subagents.rows.toReversed() : [];
 	return (
 		<div className={styles.boardCard} data-ascend-card={session.id}>
 			<button
@@ -366,9 +358,9 @@ const Card = memo(function Card({
 					</time>
 				</small>
 			</button>
-			{helpers.length === 0 ? null : (
+			{!helpers || helpers.length === 0 ? null : (
 				<ul>
-					{helpers.map(({ conversation, name, run }) => (
+					{helpers.map(({ key: conversation, name, run }) => (
 						<li key={conversation}>
 							<button
 								aria-pressed={peeked === conversation}
@@ -378,7 +370,7 @@ const Card = memo(function Card({
 								onClick={() => onPeek({ session, agent: { name, key: conversation } })}
 								type="button"
 							>
-								<i className={pieces.runDot} data-run={run.kind} />
+								<i className={pieces.runDot} data-run={run} />
 								{name}
 							</button>
 						</li>

@@ -6,6 +6,12 @@ type Listed = Parameters<typeof dealt>[2][number];
 const row = (id: string, state: Listed["state"], away = false): Listed => ({ id: id as Listed["id"], state, away });
 
 describe("the feed's deck", () => {
+	it("keeps exact shared matches including mixed active and settled results, dropping stale cards", () => {
+		const matches = [row("a", "quiet", true), row("b", "working"), row("c", "ready")];
+		const first = dealt({ feed: "all", ids: [] }, "all", matches, true);
+		assert.deepEqual(first.ids, ["c", "b", "a"]);
+		assert.deepEqual(dealt(first, "all", [matches[0]!], true).ids, ["a"]);
+	});
 	it("deals what waits on a person first, and leaves the quiet ones out", () => {
 		const rows = [row("a", "working"), row("b", "quiet"), row("c", "ready"), row("d", "waiting")];
 		assert.deepEqual(dealt({ feed: "you", ids: [] }, "you", rows).ids, ["d", "c", "a"]);

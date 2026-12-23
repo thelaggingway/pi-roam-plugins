@@ -2,7 +2,8 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
-import { BACKGROUND_CONTEXT as context, type SessionId } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT as context, type PluginName, type SessionId } from "@earendil-works/pi-roam/v1";
+import { ControlPlugins } from "@earendil-works/pi-roam/v1/control";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import {
 	type Browser,
@@ -18,13 +19,14 @@ import { AscendApp, MyTriage } from "../contract.ts";
 const rows = "aside [data-ascend-session]";
 const row = (id: SessionId) => `aside [data-ascend-session="${id}"]`;
 const size = 53; // Pi Roam 1.10 pages selections by 50.
+const viewFilters = ":is([data-ascend-feed],[data-ascend-canvas]) [aria-label=Filters]";
 const older = `[...document.querySelectorAll('aside button')].find(b => b.textContent === "Older sessions")`;
 
-async function shortcut(browser: Browser, key: "z" | "u") {
+async function shortcut(browser: Browser, key: "z" | "u" | "c" | "f" | "b" | "h") {
 	for (const type of ["keyDown", "keyUp"]) {
 		await browser.call("Input.dispatchKeyEvent", {
 			type,
-			modifiers: 1,
+			modifiers: key === "b" ? 9 : 1,
 			code: `Key${key.toUpperCase()}`,
 			key,
 			windowsVirtualKeyCode: key.toUpperCase().charCodeAt(0),
@@ -45,6 +47,11 @@ it("press warms one worker and A → B → A retains the paged rail and drafts w
 				context,
 			);
 		}
+		await (await server.client(page.as, context)).root(async (ctx) => {
+			const control = await ctx.get(ControlPlugins, {});
+			const answer = await control.switch({ plugins: ["canvas" as PluginName], on: true }, ctx);
+			assert.equal(answer.kind, "delivered");
+		}, context);
 		await page.open(`/?app=${AscendApp}`);
 		await browser.wait(older);
 		const count = `document.querySelectorAll('${rows}').length`;
@@ -124,7 +131,7 @@ it("press warms one worker and A → B → A retains the paged rail and drafts w
 		const times = await browser.evaluate<number[]>("probe.times");
 		assert.equal(times.length, sequence.length);
 		t.diagnostic(`Click to composer DOM in ms (pressed A, cold B, warm A/B/A) ${times.join(", ")}`);
-		// Zen unmounts the sidebar. The closed section and open tab should survive its return.
+		// Zen hides the sidebar. The closed section and open tab should survive its return.
 		const client = await server.client(page.as, context);
 		await client.root(async (ctx) => {
 			const mine = await ctx.get(MyTriage, {});
@@ -138,6 +145,71 @@ it("press warms one worker and A → B → A retains the paged rail and drafts w
 		assert.equal(
 			await browser.evaluate('document.querySelector("aside [data-category=pinned]").getAttribute("aria-expanded")'),
 			"false",
+		);
+		const collapsed = 'document.querySelector("aside").hidden';
+		await shortcut(browser, "f");
+		await browser.wait(`document.querySelector("[data-ascend-feed]") && ${collapsed}`);
+		await shortcut(browser, "b");
+		await browser.wait(`!${collapsed}`);
+		assert.equal(
+			await browser.evaluate(
+				'probe.rail.isConnected && document.querySelector("aside [data-category=pinned]").getAttribute("aria-expanded")',
+			),
+			"false",
+		);
+		await browser.click('button[aria-label="Views and sessions"]');
+		await browser.wait(collapsed);
+		await shortcut(browser, "c");
+		await browser.wait(`document.querySelectorAll("[data-ascend-card]").length===${size} && ${collapsed}`);
+		await browser.click(viewFilters);
+		await browser.type('[aria-label="Session filters"] [aria-label="Search sessions"]', "Session 42");
+		await browser.wait('document.querySelectorAll("[data-ascend-card]").length===1');
+		const selected = await browser.evaluate<string>(
+			'document.querySelector("[data-ascend-card]").dataset.ascendCard',
+		);
+		await browser.click(viewFilters);
+		await shortcut(browser, "f");
+		await browser.wait(`document.querySelector("[data-ascend-feed-card]")?.dataset.ascendFeedCard==="${selected}"`);
+		await browser.click(viewFilters);
+		await browser.wait('document.querySelector("[data-ascend-filter-panel]")');
+		await browser.evaluate(
+			`[...document.querySelectorAll('[data-ascend-filter-panel] button')].find(b=>b.textContent==="Reset").click()`,
+		);
+		await browser.click(viewFilters);
+		await browser.click('button[aria-label="Views and sessions"]');
+		await browser.wait(`!${collapsed} && ${count}===${size - 1}`);
+		// Change a status in Feed, then select a label in the rail and see the same card on Canvas.
+		await browser.evaluate(
+			`[...document.querySelectorAll('[data-ascend-feed] button')].find(b=>b.textContent==="Working").click()`,
+		);
+		await browser.wait(`${count}===0 && document.querySelector("[data-ascend-feed-empty]")`);
+		await client.root(async (ctx) => {
+			await (await ctx.get(MyTriage, {})).setLabels({ session: selected as SessionId, labels: ["Ship"] }, ctx);
+		}, context);
+		await browser.click("aside [data-ascend-filters]");
+		await browser.click('[data-ascend-status="working"][aria-pressed="true"]');
+		await browser.click('[data-ascend-multi="All labels"]');
+		await browser.click('[aria-label="All labels"] button[aria-pressed="false"]');
+		await browser.wait(
+			`${count}===1 && document.querySelector("[data-ascend-feed-card]")?.dataset.ascendFeedCard==="${selected}"`,
+		);
+		await browser.click('[data-ascend-multi="All labels"]');
+		await browser.click("aside [data-ascend-filters]");
+		await shortcut(browser, "c");
+		await browser.wait(
+			`${collapsed} && document.querySelectorAll("[data-ascend-card]").length===1 && document.querySelector("[data-ascend-card]").dataset.ascendCard==="${selected}"`,
+		);
+		await shortcut(browser, "b");
+		await browser.type('aside [aria-label="Search sessions"]', "Session 42");
+		await shortcut(browser, "f");
+		await browser.wait(
+			`${count}===1 && document.querySelector("[data-ascend-feed-card]")?.dataset.ascendFeedCard==="${selected}"`,
+		);
+		await shortcut(browser, "h");
+		await browser.wait(`document.querySelector("[data-ascend-home]") && !${collapsed}`);
+		assert.equal(
+			await browser.evaluate(`document.querySelector('aside [aria-label="Search sessions"]').value`),
+			"Session 42",
 		);
 		await browser.click(`[data-ascend-tab="${b}"] button`);
 		await browser.wait(`document.querySelector('main [data-coding-session="${b}"] [data-message]')`);
@@ -199,7 +271,7 @@ it("creates a private BTW, syncs context, clears the link and restores Feed sele
 		const selected = await browser.evaluate<string>(
 			'document.querySelector("[data-ascend-feed-card]").dataset.ascendFeedCard',
 		);
-		await browser.click("[data-ascend-view=home]");
+		await shortcut(browser, "h");
 		await browser.wait('document.querySelector("[data-ascend-home]")');
 		await browser.click("[data-ascend-view=feed]");
 		await browser.wait('document.querySelector("[data-ascend-feed-card]")');

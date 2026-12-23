@@ -7,7 +7,7 @@ export const LENSES_MAX = 24;
 
 export const SavedLensFilter = obj({
 	query: str({ max: 200 }),
-	statuses: opt(arr(oneOf("working", "needs", "idle", "settled", "archived"), { max: 5 })),
+	statuses: opt(arr(oneOf("you", "working", "needs", "idle", "settled", "archived"), { max: 6 })),
 	/** Legacy single-status field kept optional so older saved lenses decode cleanly. */
 	status: opt(oneOf("open", "working", "needs", "settled", "archived")),
 	timeWindow: oneOf("all", "1h", "6h", "24h", "7d", "custom"),
