@@ -479,6 +479,40 @@ html:root[data-ascend-shell][data-ascend-shell] {
 	color: var(--ascend-accent);
 }
 
+.moreViewsToggle {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	padding: 5px 8px;
+	border: 0;
+	border-radius: 8px;
+	background: none;
+	color: var(--semantic-color-text-secondary);
+	font-size: 12px;
+	font-weight: 500;
+	text-align: start;
+	cursor: pointer;
+}
+
+.moreViewsToggle:hover {
+	background: var(--ascend-hover);
+	color: var(--semantic-color-text-primary);
+}
+
+.moreViewsCount {
+	color: var(--semantic-color-text-secondary);
+	font-size: 11px;
+	font-variant-numeric: tabular-nums;
+	opacity: 0.8;
+}
+
+.extraViews {
+	display: flex;
+	flex-direction: column;
+	gap: 1px;
+	padding-inline-start: 10px;
+}
+
 .badge {
 	padding: 0 6px;
 	border-radius: 6px;

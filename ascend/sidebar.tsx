@@ -5,6 +5,8 @@ import { mayMake } from "@earendil-works/pi-roam/v1";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
 import {
 	AddIcon,
+	ChevronRightIcon,
+	ExpandMoreIcon,
 	FolderIcon,
 	homePath,
 	LayersIcon,
@@ -15,6 +17,7 @@ import {
 	usePopup,
 	useWorkspace,
 } from "@earendil-works/pi-roam/v1/web";
+import { useState } from "react";
 import { AcpSessionKind } from "../acp/contract.ts";
 import { acpStatusToState } from "./acp-sessions.tsx";
 import styles from "./ascend.module.css";
@@ -116,32 +119,58 @@ function useWaiting({ sessions, acpSessions }: Shell): number {
 	return piWaiting + acpWaiting;
 }
 
-/** Only primary daily views (Home + Feed); secondary & optional views live strictly in the searchable Views switcher. */
+/** Primary daily views (Home, Feed, Swarm) plus a collapsible "More views" dropdown for additional enabled views. */
 function ViewList({ shell }: Props) {
 	const { views, spot, go } = shell;
+	const [moreOpen, setMoreOpen] = useState(false);
 	const waiting = useWaiting(shell);
 	const hasFeed = views.some((v) => v.id === "feed");
 	const badgeView = hasFeed ? "feed" : "home";
-	const shown = views.filter((view) => view.primary === true || view.id === spot.view);
+	const primaryViews = views.filter((view) => view.primary === true);
+	const extraViews = views.filter((view) => view.primary !== true);
+	const activeExtra = extraViews.find((view) => view.id === spot.view);
+	const renderView = ({ id, label, description, icon: Icon, hue }: (typeof views)[number]) => (
+		<button
+			aria-current={id === spot.view ? "page" : undefined}
+			className={styles.view}
+			data-ascend-view={id}
+			key={id}
+			onClick={() => go({ view: id, piece: [] })}
+			title={description}
+			type="button"
+		>
+			<span className={styles.viewIcon} style={{ color: id === spot.view ? undefined : hue }}>
+				<Icon />
+			</span>
+			<span className={styles.grow}>{label}</span>
+			{id === badgeView && waiting > 0 ? <b className={styles.badge}>{waiting}</b> : null}
+		</button>
+	);
 	return (
 		<nav aria-label="Views" className={styles.views}>
-			{shown.map(({ id, label, description, icon: Icon, hue }) => (
-				<button
-					aria-current={id === spot.view ? "page" : undefined}
-					className={styles.view}
-					data-ascend-view={id}
-					key={id}
-					onClick={() => go({ view: id, piece: [] })}
-					title={description}
-					type="button"
-				>
-					<span className={styles.viewIcon} style={{ color: id === spot.view ? undefined : hue }}>
-						<Icon />
-					</span>
-					<span className={styles.grow}>{label}</span>
-					{id === badgeView && waiting > 0 ? <b className={styles.badge}>{waiting}</b> : null}
-				</button>
-			))}
+			{primaryViews.map(renderView)}
+			{extraViews.length > 0 ? (
+				<>
+					<button
+						aria-expanded={moreOpen}
+						className={styles.moreViewsToggle}
+						data-ascend-more-views=""
+						onClick={() => setMoreOpen((open) => !open)}
+						type="button"
+					>
+						<span className={styles.viewIcon}>{moreOpen ? <ExpandMoreIcon /> : <ChevronRightIcon />}</span>
+						<span className={styles.grow}>More views</span>
+						<span className={styles.moreViewsCount}>{extraViews.length}</span>
+					</button>
+					{moreOpen ? (
+						<div className={styles.extraViews} data-ascend-extra-views="">
+							{extraViews.map(renderView)}
+						</div>
+					) : activeExtra !== undefined ? (
+						<div className={styles.extraViews}>{renderView(activeExtra)}</div>
+					) : null}
+				</>
+			) : null}
 		</nav>
 	);
 }
