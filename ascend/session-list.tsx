@@ -263,7 +263,7 @@ export function SessionList({ shell }: Props) {
 				<WithMenu shell={shell}>
 					<div className={styles.rows}>
 						{sections.map(({ key, title, nodes }) => (
-							<SessionSection key={key} nodes={nodes} now={now} shell={shell} title={title} />
+							<SessionSection key={key} nodes={nodes} now={now} sectionKey={key} shell={shell} title={title} />
 						))}
 						{visibleAcp.length > 0 ? <AcpSection items={visibleAcp} shell={shell} /> : null}
 						{filter.statuses.includes("archived") ? (
@@ -875,18 +875,31 @@ export function WithMenu({ shell, children }: Props & { readonly children: React
 
 function SessionSection({
 	title,
+	sectionKey,
 	nodes,
 	shell,
 	now,
-}: Props & { readonly title: string; readonly nodes: readonly Node<Session>[]; readonly now: number }) {
+}: Props & {
+	readonly title: string;
+	readonly sectionKey: string;
+	readonly nodes: readonly Node<Session>[];
+	readonly now: number;
+}) {
 	const [open, setOpen] = useState(true);
+	const category = sectionKey === "pinned" || sectionKey === "working" ? sectionKey : "group";
 	return (
 		<>
 			{title === "" ? null : (
-				<button aria-expanded={open} className={styles.group} onClick={() => setOpen(!open)} type="button">
+				<button
+					aria-expanded={open}
+					className={styles.group}
+					data-category={category}
+					onClick={() => setOpen(!open)}
+					type="button"
+				>
 					<ChevronRightIcon />
 					<span className={styles.grow}>{title}</span>
-					{nodes.length}
+					<span className={styles.groupCount}>{nodes.length}</span>
 				</button>
 			)}
 			{open ? nodes.map((node) => <Tree key={node.session.id} node={node} now={now} shell={shell} />) : null}
@@ -1047,10 +1060,16 @@ function SettledBucket({ rows, shell }: Props & { readonly rows: readonly Sessio
 	if (rows.length === 0) return null;
 	return (
 		<div className={styles.sidebarBucket} data-ascend-settled-bucket="">
-			<button aria-expanded={open} className={styles.group} onClick={() => setOpen(!open)} type="button">
+			<button
+				aria-expanded={open}
+				className={styles.group}
+				data-category="settled"
+				onClick={() => setOpen(!open)}
+				type="button"
+			>
 				<ChevronRightIcon />
 				<span className={styles.grow}>Settled</span>
-				{rows.length}
+				<span className={styles.groupCount}>{rows.length}</span>
 			</button>
 			{open
 				? rows.map((session) => (
@@ -1085,10 +1104,16 @@ function ArchivedBucket({ pi }: { readonly pi: WorkspaceId }) {
 	if (archived.kind !== "ready" || archived.rows.length === 0) return null;
 	return (
 		<div className={styles.sidebarBucket} data-ascend-archived-bucket="">
-			<button aria-expanded={open} className={styles.group} onClick={() => setOpen(!open)} type="button">
+			<button
+				aria-expanded={open}
+				className={styles.group}
+				data-category="archived"
+				onClick={() => setOpen(!open)}
+				type="button"
+			>
 				<ChevronRightIcon />
 				<span className={styles.grow}>Archived</span>
-				{archived.rows.length}
+				<span className={styles.groupCount}>{archived.rows.length}</span>
 			</button>
 			{open ? (
 				<div data-ascend-archived="">
