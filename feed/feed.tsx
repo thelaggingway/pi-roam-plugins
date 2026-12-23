@@ -61,9 +61,22 @@ export function Feed({ piece, onPiece, openSession }: AscendViewProps) {
 		window.addEventListener("keydown", onKeyDown);
 		return () => window.removeEventListener("keydown", onKeyDown);
 	}, []);
+	const activeCount = useMemo(() => annotated.filter((s) => !s.away).length, [annotated]);
+	const settledCount = useMemo(() => annotated.filter((s) => s.away).length, [annotated]);
+	const emptyCopy =
+		feed === "you"
+			? { title: "All clear", description: "Nothing needs you, and nothing is working right now." }
+			: feed === "working"
+				? { title: "Nothing working", description: "No agents are currently running." }
+				: feed === "settled"
+					? {
+							title: "No settled sessions",
+							description: "Settled sessions stay tucked away here until they answer again.",
+						}
+					: { title: "No sessions yet", description: "Start a session from Home and it will appear here." };
 	return (
 		<div className={styles.feed} data-ascend-feed={feed}>
-			<header className={styles.feedHead}>
+			<header className={styles.feedHead} data-empty={cards.length === 0 ? "true" : undefined}>
 				<div className={pieces.modes}>
 					{FEEDS.map(({ key, label }) => (
 						<button
@@ -79,9 +92,9 @@ export function Feed({ piece, onPiece, openSession }: AscendViewProps) {
 						</button>
 					))}
 				</div>
-				<span className={pieces.gap} />
 				{cards.length === 0 ? null : (
 					<>
+						<span className={pieces.gap} />
 						<button
 							aria-label="The one before"
 							className={pieces.icon}
@@ -108,18 +121,47 @@ export function Feed({ piece, onPiece, openSession }: AscendViewProps) {
 					</>
 				)}
 			</header>
-			<ErrorLine text={sessions.error ?? triage.error} />
+			{(sessions.error ?? triage.error) ? (
+				<div className={styles.feedError}>
+					<ErrorLine text={sessions.error ?? triage.error} />
+				</div>
+			) : null}
 			{shown === undefined ? (
 				sessions.loading ? null : (
-					<p className={pieces.quiet}>
-						{feed === "you"
-							? "Nothing needs you, and nothing works. You are done here."
-							: feed === "working"
-								? "No agent is working."
-								: feed === "settled"
-									? "No settled sessions."
-									: "No sessions yet."}
-					</p>
+					<div className={styles.feedEmpty} data-ascend-feed-empty="">
+						<div className={styles.emptyCard}>
+							<span aria-hidden="true" className={styles.emptyIcon}>
+								<TaskAltIcon />
+							</span>
+							<h2 className={styles.emptyTitle}>{emptyCopy.title}</h2>
+							<p className={styles.emptyDesc}>{emptyCopy.description}</p>
+							{feed !== "all" && activeCount > 0 ? (
+								<Button
+									density="compact"
+									hierarchy="secondary"
+									onClick={() => {
+										setFeed("all");
+										onPiece([], "replace");
+									}}
+									type="button"
+								>
+									View all ({activeCount})
+								</Button>
+							) : feed !== "settled" && settledCount > 0 ? (
+								<Button
+									density="compact"
+									hierarchy="secondary"
+									onClick={() => {
+										setFeed("settled");
+										onPiece([], "replace");
+									}}
+									type="button"
+								>
+									View settled ({settledCount})
+								</Button>
+							) : null}
+						</div>
+					</div>
 				)
 			) : (
 				<Card

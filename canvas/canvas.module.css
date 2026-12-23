@@ -175,6 +175,39 @@
 	cursor: pointer;
 }
 
+.canvasEmpty {
+	position: absolute;
+	inset: 0;
+	display: grid;
+	place-items: center;
+	padding: 24px;
+	pointer-events: none;
+}
+
+.canvasEmptyCard {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 4px;
+	padding: 20px 26px;
+	border: 1px dashed var(--ascend-line);
+	border-radius: 14px;
+	background: color-mix(in srgb, var(--semantic-color-background-surface) 88%, transparent);
+	text-align: center;
+}
+
+.canvasEmptyCard strong {
+	color: var(--semantic-color-text-primary);
+	font-size: 14px;
+	font-weight: 600;
+}
+
+.canvasEmptyCard p {
+	margin: 0;
+	color: var(--semantic-color-text-secondary);
+	font-size: 12.5px;
+}
+
 .canvasBar {
 	position: absolute;
 	inset-block-end: 14px;

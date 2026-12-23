@@ -209,7 +209,14 @@ export function Canvas({ openSession }: AscendViewProps) {
 						);
 					})}
 				</div>
-				{sessions.loading || islands.length > 0 ? null : <p className={pieces.quiet}>No sessions yet.</p>}
+				{sessions.loading || islands.length > 0 ? null : (
+					<div className={styles.canvasEmpty}>
+						<div className={styles.canvasEmptyCard}>
+							<strong>No sessions yet</strong>
+							<p>Start a session from Home to see it mapped here.</p>
+						</div>
+					</div>
+				)}
 				<div className={styles.canvasBar} onPointerDown={(event) => event.stopPropagation()}>
 					<SegmentedControl.Root
 						aria-label="Islands"
