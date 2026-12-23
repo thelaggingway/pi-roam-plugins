@@ -295,22 +295,45 @@ export function AcpProviderScreen({
 									Device code: <strong className={styles.mono}>{loginChallenge.userCode}</strong>
 								</Text>
 							) : null}
-							<div className={styles.row}>
-								<input
-									aria-label="Authorization code"
-									autoComplete="off"
-									className={styles.input}
-									data-acp-login-code=""
-									defaultValue=""
-									placeholder="Paste authorization code"
-									ref={authCodeRef}
-									style={{ maxWidth: 360 }}
-									type="password"
-								/>
-								<Button data-acp-complete-login="" onClick={handleSubmitAuthCode} pending={action.pending}>
-									Submit Code
-								</Button>
-							</div>
+							{info.harness === "mistral-vibe" ? (
+								<div className={styles.row}>
+									<Text className={styles.muted}>
+										After confirming the device code in your browser, sign-in completes automatically.
+									</Text>
+									<Button
+										data-acp-complete-login=""
+										onClick={() =>
+											action.run(async (ctx) => {
+												const summary = await configure.completeLogin({ code: "delegated" }, ctx);
+												if (summary.status === "authenticated") {
+													setLoginChallenge(null);
+													await configure.refreshModels({}, ctx);
+												}
+											})
+										}
+										pending={action.pending}
+									>
+										Check Sign-In
+									</Button>
+								</div>
+							) : (
+								<div className={styles.row}>
+									<input
+										aria-label="Authorization code"
+										autoComplete="off"
+										className={styles.input}
+										data-acp-login-code=""
+										defaultValue=""
+										placeholder="Paste authorization code"
+										ref={authCodeRef}
+										style={{ maxWidth: 360 }}
+										type="password"
+									/>
+									<Button data-acp-complete-login="" onClick={handleSubmitAuthCode} pending={action.pending}>
+										Submit Code
+									</Button>
+								</div>
+							)}
 						</div>
 					) : null}
 

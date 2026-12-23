@@ -93,11 +93,21 @@ type ActiveSession = {
 	saveChain: Promise<void>;
 };
 
-type ActiveLogin = {
-	readonly child: ChildProcessWithoutNullStreams;
-	challenge: AcpLoginChallenge;
-	closed: boolean;
-};
+type ActiveLogin =
+	| {
+			readonly kind: "cli";
+			readonly child: ChildProcessWithoutNullStreams;
+			challenge: AcpLoginChallenge;
+			closed: boolean;
+	  }
+	| {
+			readonly kind: "acp-delegated";
+			readonly client: AcpClient;
+			readonly attemptId: string;
+			readonly completion: Promise<AcpAuthSummary>;
+			challenge: AcpLoginChallenge;
+			closed: boolean;
+	  };
 
 /** Strips sensitive `loginUrl` and `userCode` before persisting viewer-readable `AcpAuthSummary`. */
 function toSafeAuthSummary(challenge: AcpLoginChallenge, hasApiKey: boolean): AcpAuthSummary {
@@ -252,18 +262,25 @@ export class AcpSupervisor {
 	}
 
 	/**
-	 * Starts a headless login helper (`agy acp --login` or `vibe-acp --setup`), keeping the live
-	 * auth URL / device code strictly in ephemeral server memory (never written to SQLite).
+	 * Starts a headless login flow:
+	 * - `mistral-vibe`: uses official ACP `browser-auth-delegated` (device/OIDC URL + user code, auto-completing in background).
+	 * - `antigravity`: spawns `agy acp --login` and captures the stdout OAuth link.
+	 * Live auth URLs / device codes stay strictly in ephemeral server memory (never written to SQLite).
 	 */
 	async startLogin(provider: ProviderRuntimeConfig, methodOverride?: string): Promise<AcpLoginChallenge> {
 		await this.stopLogin(provider.thing);
 		const profileDir = ensureIsolatedProfileDir(provider.profileDir);
+		const now = Date.now();
+
+		if (provider.harness === "mistral-vibe") {
+			return await this.#startDelegatedVibeLogin(provider, profileDir, methodOverride);
+		}
+
 		const loginSpec = buildLoginSpec({
 			harness: provider.harness,
 			binaryPath: provider.binaryPath,
 			profileDir,
 		});
-		const now = Date.now();
 		if (!loginSpec) {
 			return {
 				status: "error",
@@ -285,11 +302,12 @@ export class AcpSupervisor {
 		});
 
 		const active: ActiveLogin = {
+			kind: "cli",
 			child,
 			closed: false,
 			challenge: {
 				status: "in_progress",
-				method: methodOverride || (provider.harness === "antigravity" ? "oauth-personal" : "browser-auth"),
+				method: methodOverride || "oauth-personal",
 				detail: "Waiting for authentication link from CLI...",
 				loginUrl: "",
 				userCode: "",
@@ -377,11 +395,168 @@ export class AcpSupervisor {
 		return await waitForUrl;
 	}
 
-	/** Submits a pasted authorization code to a running headless login process. */
+	async #startDelegatedVibeLogin(
+		provider: ProviderRuntimeConfig,
+		profileDir: string,
+		methodOverride?: string,
+	): Promise<AcpLoginChallenge> {
+		const now = Date.now();
+		const spec = buildAcpSpawnSpec({
+			harness: provider.harness,
+			binaryPath: provider.binaryPath,
+			profileDir,
+		});
+		const transport = this.#transportFactory({ ...spec, cwd: profileDir });
+		const client = new AcpClient(transport, {}, { rpcTimeoutMs: this.#rpcTimeoutMs });
+
+		try {
+			await client.initialize({ name: "acp", version: "0.1.0" }, { clientMeta: { "browser-auth-delegated": true } });
+			const res = await client.authenticate({
+				methodId: "browser-auth-delegated",
+				action: "start",
+			});
+			const metaRoot =
+				res._meta !== null && typeof res._meta === "object" && !Array.isArray(res._meta)
+					? (res._meta as Record<string, unknown>)
+					: {};
+			const delegated =
+				metaRoot["browser-auth-delegated"] !== null &&
+				typeof metaRoot["browser-auth-delegated"] === "object" &&
+				!Array.isArray(metaRoot["browser-auth-delegated"])
+					? (metaRoot["browser-auth-delegated"] as Record<string, unknown>)
+					: {};
+			const attemptId = typeof delegated.attemptId === "string" ? delegated.attemptId : "";
+			const loginUrl =
+				(typeof delegated.verificationUriComplete === "string" && delegated.verificationUriComplete) ||
+				(typeof delegated.signInUrl === "string" && delegated.signInUrl) ||
+				(typeof delegated.verificationUri === "string" && delegated.verificationUri) ||
+				"";
+			const userCode = typeof delegated.userCode === "string" ? delegated.userCode : "";
+
+			if (!attemptId || !loginUrl) {
+				await client.close();
+				return {
+					status: "error",
+					method: methodOverride || "browser-auth-delegated",
+					detail:
+						"Mistral Vibe did not return a delegated sign-in link. You can paste a Mistral API key below instead.",
+					loginUrl: "",
+					userCode: "",
+					updatedAt: Date.now(),
+				};
+			}
+
+			const challenge: AcpLoginChallenge = {
+				status: "in_progress",
+				method: methodOverride || "browser-auth-delegated",
+				detail: "Open the Mistral verification link in your browser and confirm the device code.",
+				loginUrl,
+				userCode,
+				updatedAt: Date.now(),
+			};
+
+			const active: Extract<ActiveLogin, { kind: "acp-delegated" }> = {
+				kind: "acp-delegated",
+				client,
+				attemptId,
+				challenge,
+				closed: false,
+				completion: Promise.resolve(toSafeAuthSummary(challenge, provider.info.auth.hasApiKey)),
+			};
+
+			// Kick off background OIDC completion (10-minute window) so browser approval finishes automatically.
+			const completion = (async (): Promise<AcpAuthSummary> => {
+				try {
+					await client.authenticate(
+						{
+							methodId: "browser-auth-delegated",
+							action: "complete",
+							attemptId,
+						},
+						10 * 60 * 1000,
+					);
+					const next: AcpLoginChallenge = {
+						...active.challenge,
+						status: "authenticated",
+						detail: "Signed in to Mistral Vibe successfully. Click Refresh Models to load your catalog.",
+						loginUrl: "",
+						userCode: "",
+						updatedAt: Date.now(),
+					};
+					active.challenge = next;
+					const summary = toSafeAuthSummary(next, provider.info.auth.hasApiKey);
+					await this.#callbacks.saveProviderAuth?.(provider.thing, summary);
+					return summary;
+				} catch (err) {
+					const msg = redactSecrets(err instanceof Error ? err.message : String(err));
+					const next: AcpLoginChallenge = {
+						...active.challenge,
+						status: "error",
+						detail: active.closed ? "Sign-in cancelled." : `Mistral Vibe sign-in failed: ${msg}`,
+						loginUrl: "",
+						userCode: "",
+						updatedAt: Date.now(),
+					};
+					active.challenge = next;
+					const summary = toSafeAuthSummary(next, provider.info.auth.hasApiKey);
+					if (!active.closed) {
+						await this.#callbacks.saveProviderAuth?.(provider.thing, summary);
+					}
+					return summary;
+				} finally {
+					active.closed = true;
+					if (this.#logins.get(provider.thing) === active) {
+						this.#logins.delete(provider.thing);
+					}
+					await client.close().catch(() => {});
+				}
+			})();
+			(active as { completion: Promise<AcpAuthSummary> }).completion = completion;
+			this.#logins.set(provider.thing, active);
+
+			await this.#callbacks.saveProviderAuth?.(
+				provider.thing,
+				toSafeAuthSummary(challenge, provider.info.auth.hasApiKey),
+			);
+			return challenge;
+		} catch (err) {
+			await client.close().catch(() => {});
+			const msg = redactSecrets(err instanceof Error ? err.message : String(err));
+			const failed: AcpLoginChallenge = {
+				status: "error",
+				method: methodOverride || "browser-auth-delegated",
+				detail: `Failed to start Mistral Vibe sign-in: ${msg}`,
+				loginUrl: "",
+				userCode: "",
+				updatedAt: now,
+			};
+			await this.#callbacks.saveProviderAuth?.(
+				provider.thing,
+				toSafeAuthSummary(failed, provider.info.auth.hasApiKey),
+			);
+			return failed;
+		}
+	}
+
+	/** Submits a pasted authorization code to a running headless login process, or checks delegated Vibe OIDC completion. */
 	async completeLogin(providerThing: string, code: string, hasApiKey = false): Promise<AcpAuthSummary> {
 		const active = this.#logins.get(providerThing);
 		if (!active || active.closed) {
 			throw new Error("No active login process for this provider. Click Start Login first.");
+		}
+		if (active.kind === "acp-delegated") {
+			let timer: ReturnType<typeof setTimeout> | undefined;
+			try {
+				const pending = new Promise<AcpAuthSummary>((resolve) => {
+					timer = setTimeout(() => {
+						resolve(toSafeAuthSummary(active.challenge, hasApiKey));
+					}, 3_000);
+					timer.unref();
+				});
+				return await Promise.race([active.completion, pending]);
+			} finally {
+				if (timer !== undefined) clearTimeout(timer);
+			}
 		}
 		const trimmed = code.trim();
 		const done = new Promise<AcpAuthSummary>((resolve) => {
@@ -423,6 +598,12 @@ export class AcpSupervisor {
 		if (!active) return;
 		this.#logins.delete(providerThing);
 		if (active.closed) return;
+
+		if (active.kind === "acp-delegated") {
+			active.closed = true;
+			await active.client.close().catch(() => {});
+			return;
+		}
 
 		const pid = active.child.pid;
 		const signalGroup = (sig: NodeJS.Signals) => {

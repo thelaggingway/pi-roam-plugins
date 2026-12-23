@@ -144,7 +144,10 @@ export class AcpClient {
 	 * Performs ACP v1 `initialize` (`protocolVersion: 1`, matching `agy 1.6.1` and `vibe-acp 3.2.7`).
 	 * Advertises `fs: { readTextFile: false, writeTextFile: false }, terminal: false, elicitation: { form: {} }`.
 	 */
-	async initialize(clientInfo: { readonly name: string; readonly version: string }): Promise<AcpInitializeResult> {
+	async initialize(
+		clientInfo: { readonly name: string; readonly version: string },
+		options?: { readonly clientMeta?: Record<string, unknown> },
+	): Promise<AcpInitializeResult> {
 		const raw = asRecord(
 			await this.#request("initialize", {
 				protocolVersion: 1,
@@ -153,6 +156,7 @@ export class AcpClient {
 					fs: { readTextFile: false, writeTextFile: false },
 					terminal: false,
 					elicitation: { form: {} },
+					...(options?.clientMeta ? { _meta: options.clientMeta } : {}),
 				},
 			}),
 		);
@@ -201,6 +205,11 @@ export class AcpClient {
 			capabilities: this.#capabilities,
 			authMethods,
 		};
+	}
+
+	/** Calls ACP `authenticate` (e.g., Mistral Vibe `browser-auth-delegated` start/complete). */
+	async authenticate(params: Record<string, unknown>, timeoutMs?: number): Promise<Record<string, unknown>> {
+		return asRecord(await this.#request("authenticate", params, timeoutMs));
 	}
 
 	/** Creates a fresh ACP session in `cwd`. */
