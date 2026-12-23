@@ -342,24 +342,30 @@ export function WithMenu({ shell, children }: Props & { readonly children: React
 	>();
 	const session = target?.kind === "pi" ? shell.sessions.rows.find(({ id }) => id === target.id) : undefined;
 	const acpItem = target?.kind === "acp" ? shell.acpSessions.find(({ id }) => id === target.id) : undefined;
+	// Base UI opens touch menus from touchstart, without a native contextmenu event.
+	const selectRow = (el: Element) => {
+		const piRow = el.closest<HTMLElement>("[data-ascend-session]");
+		if (piRow?.dataset.ascendSession) {
+			setTarget({ kind: "pi", id: piRow.dataset.ascendSession as SessionId });
+			return true;
+		}
+		const acpRow = el.closest<HTMLElement>("[data-ascend-acp]");
+		if (acpRow?.dataset.ascendAcp) {
+			setTarget({ kind: "acp", id: acpRow.dataset.ascendAcp as ThingId });
+			return true;
+		}
+		setTarget(undefined);
+		return false;
+	};
 	return (
 		<ContextMenu.Root popup={popup}>
 			<ContextMenu.Trigger
 				className={styles.menuArea}
+				onTouchStartCapture={(event) => {
+					if (!selectRow(event.target as Element)) event.stopPropagation();
+				}}
 				onContextMenuCapture={(event) => {
-					const el = event.target as Element;
-					const piRow = el.closest<HTMLElement>("[data-ascend-session]");
-					if (piRow?.dataset.ascendSession) {
-						setTarget({ kind: "pi", id: piRow.dataset.ascendSession as SessionId });
-						return;
-					}
-					const acpRow = el.closest<HTMLElement>("[data-ascend-acp]");
-					if (acpRow?.dataset.ascendAcp) {
-						setTarget({ kind: "acp", id: acpRow.dataset.ascendAcp as ThingId });
-						return;
-					}
-					setTarget(undefined);
-					event.stopPropagation();
+					if (!selectRow(event.target as Element)) event.stopPropagation();
 				}}
 				render={<div />}
 			>
@@ -367,7 +373,7 @@ export function WithMenu({ shell, children }: Props & { readonly children: React
 			</ContextMenu.Trigger>
 			<ContextMenu.Portal>
 				<ContextMenu.Positioner>
-					<ContextMenu.Popup data-ascend-menu={target?.id}>
+					<ContextMenu.Popup className={styles.threadMenu} data-ascend-menu={target?.id}>
 						{session !== undefined ? (
 							<SessionItems key={session.id} session={session} shell={shell} />
 						) : acpItem !== undefined ? (

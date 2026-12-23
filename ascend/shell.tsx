@@ -208,6 +208,7 @@ export function AscendShell({ route, focus, path }: AppProps<Spot>) {
 	const [zen, setZen] = useState(false);
 	const narrow = useNarrowViewport();
 	const drawer = useSheet();
+	const edge = useRef<{ x: number; y: number; time: number; closing: boolean } | null>(null);
 	const { value: spot, go: move } = route;
 	useTheme(look);
 	const at = spotAt(spot, focus, path);
@@ -335,7 +336,55 @@ export function AscendShell({ route, focus, path }: AppProps<Spot>) {
 	);
 	const main = <Main focus={focus} route={route} shell={shell} />;
 	return (
-		<div className={styles.app} data-ascend-zen={zen ? "" : undefined} data-ascend={at.view} data-design="ridge">
+		<div
+			className={styles.app}
+			onTouchStartCapture={(e) => {
+				edge.current = null;
+				if (!narrow || zen || e.touches.length !== 1) return;
+				const closing = drawer.isOpen("sidebar");
+				const t = e.touches[0];
+				if (
+					!t ||
+					(!closing && t.clientX > 40) ||
+					!(e.target instanceof Element) ||
+					(closing ? !e.target.closest("[data-ascend-drawer]") : !e.currentTarget.contains(e.target)) ||
+					e.target.closest(
+						"input,textarea,select,[contenteditable=true],canvas,[role=dialog]:not([data-ascend-drawer]),[role=menu],.xterm",
+					)
+				)
+					return;
+				edge.current = { x: t.clientX, y: t.clientY, time: e.timeStamp, closing };
+			}}
+			onTouchMoveCapture={(e) => {
+				const start = edge.current,
+					t = e.touches[0];
+				if (
+					start &&
+					(!t ||
+						e.touches.length !== 1 ||
+						Math.abs(t.clientY - start.y) > 40 ||
+						(start.closing ? t.clientX > start.x + 10 : t.clientX < start.x - 10))
+				)
+					edge.current = null;
+			}}
+			onTouchCancelCapture={() => {
+				edge.current = null;
+			}}
+			onTouchEndCapture={(e) => {
+				const start = edge.current,
+					t = e.changedTouches[0];
+				edge.current = null;
+				if (!start || !t || !narrow || zen || e.timeStamp - start.time > 650) return;
+				const dx = (t.clientX - start.x) * (start.closing ? -1 : 1);
+				if (dx < 64 || dx <= 2 * Math.abs(t.clientY - start.y)) return;
+				if (start.closing) {
+					if (drawer.isOpen("sidebar")) drawer.close();
+				} else drawer.open("sidebar");
+			}}
+			data-ascend-zen={zen ? "" : undefined}
+			data-ascend={at.view}
+			data-design="ridge"
+		>
 			{viewCommands}
 			{watch}
 			{acp.watch}
@@ -351,7 +400,7 @@ export function AscendShell({ route, focus, path }: AppProps<Spot>) {
 					<Drawer.Portal>
 						<Drawer.Backdrop />
 						<Drawer.Viewport>
-							<Drawer.Popup aria-label="Ascend" className={styles.drawer}>
+							<Drawer.Popup data-ascend-drawer="" aria-label="Ascend" className={styles.drawer}>
 								<Sidebar shell={shell} />
 							</Drawer.Popup>
 						</Drawer.Viewport>

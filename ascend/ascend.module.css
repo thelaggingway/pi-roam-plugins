@@ -3486,3 +3486,10 @@ html:not([data-ascend-shell]) .appearance {
 .pullPills a:is(:hover, :focus-visible) {
 	text-decoration: underline;
 }
+
+.threadMenu {
+	max-inline-size: min(92vw, 26rem);
+	max-block-size: min(85dvh, var(--available-height, 85dvh));
+	overflow-y: auto;
+	overscroll-behavior: contain;
+}

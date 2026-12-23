@@ -632,3 +632,51 @@ it("desktop sidebar resizes live, persists, clamps, toggles and resets", async (
 		await page.close(context);
 	}
 });
+
+it("mobile sidebar: edge swipe, thread long press, dismiss and swipe back", async () => {
+	const page = await openPage({ plugins: ["."], as: owner, viewport: PHONE }, context);
+	const { browser, server } = page;
+	try {
+		const store = await thingsStore(server.host, context);
+		await store.makeWorkspace(
+			{
+				kind: SessionWorkspace.name,
+				workspace: store.pi,
+				name: "Touch test",
+				input: { model: null },
+				by: { kind: "person", person: page.as.person },
+			},
+			context,
+		);
+		await page.open(`/?app=${AscendApp}`);
+		await browser.wait('document.querySelector("[data-ascend-home]")');
+		const touch = (type: string, x = 0, y = 0) =>
+			browser.call("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y }] });
+		async function swipe(from: number, to: number, y: number) {
+			await touch("touchStart", from, y);
+			for (let i = 1; i <= 8; i++) {
+				await delay(20);
+				await touch("touchMove", from + ((to - from) * i) / 8, y);
+			}
+			await touch("touchEnd");
+		}
+		await swipe(28, 221, 320);
+		await browser.wait(`document.querySelector('${rows}')`);
+		await delay(400);
+		const { y, height } = await browser.box(rows);
+		const mid = y + height / 2;
+		await touch("touchStart", 120, mid);
+		await delay(750);
+		await touch("touchEnd");
+		await browser.wait(`document.querySelector('[data-ascend-menu]')?.innerText.includes('Rename')`);
+		assert.equal(await browser.evaluate('document.querySelector("[data-ascend]").dataset.ascend'), "home");
+		await delay(400);
+		await touch("touchStart", 380, 460);
+		await touch("touchEnd");
+		await browser.wait(`!document.querySelector('[data-ascend-menu]')`);
+		await swipe(240, 45, mid);
+		await browser.wait(`!document.querySelector('${rows}')`);
+	} finally {
+		await page.close(context);
+	}
+});
