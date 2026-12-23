@@ -583,12 +583,15 @@ function NewSession({ shell: { go, pi, look, spot, sessionById, acpProviders, tr
 
 /** The name of what shows, with the way back to Home. */
 function Title({ shell }: { readonly shell: Shell }) {
-	const { spot, views, sessionById, acpSessions, agents, pi } = shell;
+	const { spot, views, sessionById, acpSessions, agents, fleet, pi } = shell;
 	const session = shownSession(spot);
 	const acp = shownAcp(spot, pi);
 	const row = session === undefined ? undefined : sessionById.get(session);
 	const acpRow = acp === undefined ? undefined : acpSessions.find(({ id }) => id === acp.thing);
 	const helper = agents.get(session ?? "")?.helpers.find(({ key }) => key === shownHelper(spot));
+	const sessionMachine = session === undefined ? undefined : agents.get(session)?.machine;
+	const boundBox = sessionMachine === undefined ? undefined : fleet.boxes.find((box) => box.id === sessionMachine);
+	const waking = useAction();
 	const view = views.find(({ id }) => id === spot.view);
 	const Icon = acp !== undefined ? SmartToyIcon : session === undefined ? (view?.icon ?? ForumIcon) : ForumIcon;
 	const name =
@@ -609,6 +612,21 @@ function Title({ shell }: { readonly shell: Shell }) {
 				<>
 					<SessionMenu session={row} shell={shell} />
 					<SessionHere session={row.id} />
+					{boundBox !== undefined && (boundBox.cloudState === "suspended" || boundBox.cloudState === "stopped") ? (
+						<button
+							className={styles.vmPausedPill}
+							data-ascend-vm-paused={boundBox.id}
+							disabled={waking.pending || boundBox.wake === undefined}
+							onClick={() => {
+								if (boundBox.wake) void waking.run((ctx) => boundBox.wake!(ctx));
+							}}
+							title="This thread's InstaBox VM is paused. It resumes automatically when you send a message, or click to resume now."
+							type="button"
+						>
+							<ComputerIcon />
+							<span>{waking.pending ? "Resuming VM…" : "VM paused · Resume"}</span>
+						</button>
+					) : null}
 				</>
 			)}
 			{acpRow === undefined ? null : <AcpSessionMenu item={acpRow} shell={shell} />}

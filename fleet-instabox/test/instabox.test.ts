@@ -282,8 +282,8 @@ describe("fleet.instabox: provisioning, idempotency, and one-session-per-box", (
 // ============================================================================
 // Suite 3: Zero Unintended Wake (Strict Passive Boundary + Restart)
 // ============================================================================
-describe("fleet.instabox: strict passive boundary (zero unintended wakes)", () => {
-	it("never wakes a paused box on passive reads, connect, env, passive turn, or server restart", async (t) => {
+describe("fleet.instabox: passive reads vs auto-wake on user message", () => {
+	it("never wakes a paused box on passive reads, connect, env, or server restart — and auto-resumes when the user sends a message", async (t) => {
 		const api = await startMockInstaboxApi();
 		t.after(() => api.close());
 		const pausedCloud = api.seedMachine({ id: "sbx_paused_1", name: "sleeping-box", state: "suspended" });
@@ -330,9 +330,8 @@ describe("fleet.instabox: strict passive boundary (zero unintended wakes)", () =
 		assert.equal(api.counters.resumeCount, 0);
 		assert.equal(api.counters.sshTokenCalls, 0);
 
-		// 3. Create a session bound to the box while running, then pause it (realistic lifecycle: Pi Roam's
-		// `SessionWorkspace.making` calls `placedLocation` once at session creation). After pause, passive
-		// `InstaboxTargets.target()`, passive chat turns, and `srv.restart()` MUST trigger ZERO wakes!
+		// 3. Create a session bound to the box while running, then pause it. Passive `target()` still
+		// refuses without waking, while typing a new user message automatically resumes the box!
 		const runningCloud = api.seedMachine({
 			id: "sbx_passive_session",
 			name: "passive-session-box",
@@ -353,7 +352,7 @@ describe("fleet.instabox: strict passive boundary (zero unintended wakes)", () =
 		);
 		await h.held(sessionBox as ThingId, (held) => held.granted.has("work"), context);
 
-		// Pause the session's box now — from here on, resumeCount MUST stay 0!
+		// Pause the session's box now — passive target() MUST keep resumeCount === 0.
 		await asPersonOnMachine(srv, who, pi, sessionBox, async (ref, ctx) => {
 			assert.equal(await ref.pause!(ctx), "suspended");
 		});
@@ -369,15 +368,22 @@ describe("fleet.instabox: strict passive boundary (zero unintended wakes)", () =
 		);
 		assert.equal(api.counters.resumeCount, 0);
 
-		// Plain text model turn (no VM-bound tool invoked): harness resolves prompt env passively -> MUST NOT wake!
-		h.respond([fauxAssistantMessage("Just answering passively without touching the VM.")]);
-		const settled = await h.ask("Hi, just checking transcript passively.", context);
+		// Typing/submitting a message in the paused thread auto-wakes the VM via GenerationTask.beforeRequest
+		// and releases the turn lease in afterResponse!
+		h.respond([fauxAssistantMessage("Resumed and ready.")]);
+		const settled = await h.ask("Continue working on this thread.", context);
 		assert.equal(settled.status, "done");
-		assert.equal(api.counters.resumeCount, 0);
-		assert.equal(api.counters.sshTokenCalls, 0);
+		assert.equal(api.counters.resumeCount, 1);
+		const afterTurn = await asPersonOnMachine(srv, who, pi, sessionBox, async (ref) => ({
+			cloudState: ref.cloudState!.value,
+			activeLeaseCount: ref.activeLeaseCount!.value,
+		}));
+		assert.equal(afterTurn.cloudState, "running");
+		assert.equal(afterTurn.activeLeaseCount, 0);
 		await h.close(context);
 
 		// 4. Full Pi Roam server restart preserves durable state with ZERO unintended wakes!
+		const resumesBeforeRestart = api.counters.resumeCount;
 		srv = await srv.restart(context);
 		const afterRestart = await asPersonOnMachine(srv, who, pi, box, async (ref) => ({
 			status: ref.status.value,
@@ -387,7 +393,7 @@ describe("fleet.instabox: strict passive boundary (zero unintended wakes)", () =
 		assert.equal(afterRestart.status, "unavailable");
 		assert.equal(afterRestart.cloudState, "suspended");
 		assert.equal(afterRestart.machineId, pausedCloud.id);
-		assert.equal(api.counters.resumeCount, 0);
+		assert.equal(api.counters.resumeCount, resumesBeforeRestart);
 	});
 });
 

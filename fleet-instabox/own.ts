@@ -32,6 +32,9 @@ export const DEFAULT_TEMPLATE = "universal";
 /** Sentinel `boundSessionId` allowing multiple threads, child threads, and parallel worktrees on one InstaBox VM. */
 export const SHARED_MULTI_SESSION = "*";
 
+/** Internal authorized wake reason used by `GenerationTask.beforeRequest` when the user sends a message on a paused VM. */
+export const TURN_WAKE_TOOL = "turn:generation";
+
 /** Default allowlist of VM-bound agent tools permitted to wake a paused InstaBox VM on demand. */
 export const DEFAULT_VM_BOUND_TOOLS: readonly string[] = [
 	"bash",
@@ -176,6 +179,52 @@ export const WorkLeaseGrant = obj({
 
 /** Lease grant (see `WorkLeaseGrant`). */
 export type WorkLeaseGrant = Static<typeof WorkLeaseGrant>;
+
+/** Summary of one InstaBox VM returned to owner-exclusive parent agents. */
+export const AgentBoxSummary = obj({
+	machine: InstaboxMachineId,
+	cloudMachineId: str(),
+	name: str(),
+	cloudState: CloudState,
+	template: str(),
+	folder: str(),
+	shared: bool(),
+	boundSessionId: str(),
+	activeLeaseCount: int(),
+});
+export type AgentBoxSummary = Static<typeof AgentBoxSummary>;
+
+/** Input for `fleet_instabox__create_box` (owner-exclusive parent thread provisioning a fresh VM). */
+export const AgentCreateBoxInput = obj({
+	name: opt(str({ min: 1, max: 120 })),
+	workspace: opt(WorkspaceId),
+	template: opt(str({ min: 1, max: 200 })),
+	snapshotId: opt(str({ min: 1, max: 200 })),
+	vcpus: opt(int({ min: 1, max: 64 })),
+	memMiB: opt(int({ min: 512, max: 262_144 })),
+	autoSuspendSeconds: opt(int({ min: 0, max: 86_400 })),
+	workspaceDir: opt(str({ min: 1, max: 500 })),
+	shared: opt(bool()),
+	labels: opt(arr(str({ min: 1, max: 200 }), { max: 32 })),
+});
+export type AgentCreateBoxInput = Static<typeof AgentCreateBoxInput>;
+
+/**
+ * Worker-to-server remote allowing an owner's exclusive single-person session to list, provision,
+ * wake, and pause InstaBox VMs (e.g. launching child threads each in their own dedicated cloud box).
+ */
+export const InstaboxAgentFleet = instaboxPlugin.remote("agent-fleet", {
+	version: 1,
+	params: {},
+	hostAddress: () => Server(),
+	admission: obj({}),
+	methods: {
+		listBoxes: method(undefined, arr(AgentBoxSummary)),
+		createBox: method(AgentCreateBoxInput, AgentBoxSummary),
+		wakeBox: method(obj({ machine: InstaboxMachineId }), AgentBoxSummary),
+		pauseBox: method(obj({ machine: InstaboxMachineId }), AgentBoxSummary),
+	},
+});
 
 /**
  * Worker-to-server remote for an agent working on `machine` in `workspace`.

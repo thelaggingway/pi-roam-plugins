@@ -2062,6 +2062,80 @@ html:not([data-ascend-shell]) .appearance {
 }
 
 /* Fleet InstaBox VM footer chip & active filter pill */
+.homeEnvSwitch {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	padding: 3px;
+	border: 1px solid var(--ascend-line);
+	border-radius: 999px;
+	background: var(--semantic-color-background-surface);
+	justify-self: center;
+}
+
+.homeEnvSwitch button {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	padding: 4px 11px;
+	border: 0;
+	border-radius: 999px;
+	background: transparent;
+	color: var(--semantic-color-text-secondary);
+	font: 500 12px var(--semantic-font-family-ui);
+	cursor: pointer;
+}
+
+.homeEnvSwitch button[aria-pressed="true"] {
+	background: var(--ascend-accent-soft);
+	color: var(--ascend-accent);
+	font-weight: 600;
+}
+
+.homeEnvSwitch svg {
+	inline-size: 14px;
+	block-size: 14px;
+}
+
+.instaboxOptionsRow {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+}
+
+.instaboxSelect {
+	padding: 4px 8px;
+	border: 1px solid var(--ascend-line);
+	border-radius: 8px;
+	background: var(--semantic-color-background-canvas);
+	color: var(--semantic-color-text-primary);
+	font: 500 12px var(--semantic-font-family-ui);
+}
+
+.vmPausedPill {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	padding: 3px 9px;
+	border: 1px solid color-mix(in srgb, var(--semantic-color-status-warning, #d97706) 45%, transparent);
+	border-radius: 999px;
+	background: color-mix(in srgb, var(--semantic-color-status-warning, #d97706) 12%, transparent);
+	color: var(--semantic-color-text-primary);
+	font: 500 12px var(--semantic-font-family-ui);
+	cursor: pointer;
+	white-space: nowrap;
+}
+
+.vmPausedPill:hover:not(:disabled) {
+	background: color-mix(in srgb, var(--semantic-color-status-warning, #d97706) 20%, transparent);
+}
+
+.vmPausedPill svg {
+	inline-size: 13px;
+	block-size: 13px;
+}
+
 .fleetChip {
 	display: inline-flex;
 	align-items: center;

@@ -22,8 +22,8 @@ const MODE_OPTIONS = [
 ] as const;
 
 const SESSION_MODE_OPTIONS = [
+	{ value: "dedicated", label: "Dedicated (1 box per thread, auto-locks to its thread)" },
 	{ value: "shared", label: "Shared (multiple / child threads & parallel worktrees)" },
-	{ value: "dedicated", label: "Dedicated (auto-lock to first thread)" },
 ] as const;
 
 const TEMPLATE_OPTIONS = INSTABOX_TEMPLATE_PRESETS.map(({ value, label }) => ({ value, label }));
@@ -48,7 +48,7 @@ export function InstaboxMachineMake({ onState, blocked }: MakeProps<InstaboxMach
 	const [customTemplate, setCustomTemplate] = useState("");
 	const [snapshotId, setSnapshotId] = useState("");
 	const [size, setSize] = useState("");
-	const [sessionMode, setSessionMode] = useState<"shared" | "dedicated">("shared");
+	const [sessionMode, setSessionMode] = useState<"shared" | "dedicated">("dedicated");
 	const [labelsText, setLabelsText] = useState("");
 	const [autoSuspend, setAutoSuspend] = useState(String(DEFAULT_AUTO_SUSPEND_SECONDS));
 	const [workspaceDir, setWorkspaceDir] = useState(DEFAULT_WORKSPACE_DIR);

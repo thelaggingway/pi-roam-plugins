@@ -23,12 +23,15 @@ import {
 	invalid,
 	keyed,
 	method,
+	NO_THING,
 	nul,
 	obj,
 	opt,
+	type PersonId,
 	type PiRoamPrincipal,
 	Problem,
 	type Reference,
+	ShareList,
 	str,
 	union,
 	until,
@@ -42,9 +45,11 @@ import {
 	RemoteExecutionEnv,
 	ServerRuntime,
 	sshConnection,
+	WorkspaceKindOf,
 } from "@earendil-works/pi-roam/v1/server";
 import { reconnectMachine } from "@earendil-works/pi-roam/v1/server/environments";
 import { Secrets, withSecret } from "@earendil-works/pi-roam/v1/server/secrets";
+import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { verifyWorkspaceClean } from "./cleanup.ts";
 import { InstaboxApiError, InstaboxClient, probeCliAuth } from "./client.ts";
 import {
@@ -68,6 +73,7 @@ import {
 	InstaboxTarget,
 	JournalRowView,
 	SHARED_MULTI_SESSION,
+	TURN_WAKE_TOOL,
 	WorkLeaseGrant,
 } from "./own.ts";
 import { instaboxPlugin } from "./plugin.ts";
@@ -177,6 +183,54 @@ export async function requireOwner(caller: Caller, ctx: Ctx<PiRoamPrincipal>): P
 	if (caller.kind === "person") {
 		const access = await ctx.get(OwnerAccess, { callerKey: callerKeyOf(caller) });
 		if (access.owner.value) return;
+	}
+	throw forbidden("fleet.instabox: only the Pi owner may perform this action", {
+		message: messages.message("ownerOnly"),
+	});
+}
+
+/**
+ * Verifies caller is the Pi owner, trusted server code, OR an exclusive single-person session agent
+ * owned solely by the Pi owner (zero shared people/groups). Returns the verified owner's `PersonId`
+ * when called by a person or exclusive owner agent.
+ */
+export async function requireOwnerOrExclusiveOwnerAgent(
+	caller: Caller,
+	ctx: Ctx<PiRoamPrincipal>,
+): Promise<PersonId | undefined> {
+	if (caller.kind === "server") return undefined;
+	if (caller.kind === "person") {
+		const access = await ctx.get(OwnerAccess, { callerKey: callerKeyOf(caller) });
+		if (access.owner.value) return caller.person;
+	} else if (caller.kind === "agent") {
+		const kindRef = await ctx.get(WorkspaceKindOf, { workspace: caller.session });
+		if (kindRef.kind.value !== SessionWorkspace.name) {
+			throw forbidden("fleet.instabox: only the Pi owner's exclusive sessions may perform this action", {
+				message: messages.message("ownerOnly"),
+			});
+		}
+		const shares = await ctx.get(ShareList, { workspace: caller.session, thing: NO_THING });
+		const watch = await shares.list.watch(ctx);
+		try {
+			const others = watch.value.rows.filter(
+				({ party }) => party.kind !== "agent" || party.session !== caller.session,
+			);
+			const sole = others[0];
+			if (
+				others.length === 1 &&
+				sole?.rowHere &&
+				sole.party.kind === "person" &&
+				sole.by.kind === "system" &&
+				(sole.by.as === "maker" || (sole.owner && sole.by.as === "owner"))
+			) {
+				const access = await ctx.get(OwnerAccess, {
+					callerKey: callerKeyOf({ kind: "person", person: sole.party.person }),
+				});
+				if (access.owner.value) return sole.party.person;
+			}
+		} finally {
+			await watch.stop();
+		}
 	}
 	throw forbidden("fleet.instabox: only the Pi owner may perform this action", {
 		message: messages.message("ownerOnly"),
@@ -1161,9 +1215,9 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>): void {
 					const row = await requireRow(machine, ctx);
 					const cfg = store.controller.value;
 
-					// Enforce allowlisted VM-bound tool check server-side too (defense in depth).
+					// Enforce allowlisted VM-bound tool (or turn-start user message wake) server-side too (defense in depth).
 					const allowed = new Set(cfg.vmBoundTools);
-					if (!allowed.has(toolName)) {
+					if (toolName !== TURN_WAKE_TOOL && !allowed.has(toolName)) {
 						throw forbidden(`fleet.instabox: tool "${toolName}" is not allowlisted for VM wake`);
 					}
 
@@ -1229,6 +1283,7 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>): void {
 							ctx,
 						);
 						await setProblem(machine, null, ctx);
+						await reconnectMachine(machine, ctx);
 						await store.appendJournal(
 							{
 								thing: machine,

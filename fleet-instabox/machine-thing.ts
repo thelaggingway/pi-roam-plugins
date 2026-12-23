@@ -4,7 +4,7 @@
 import type { FacetHost, PiRoamPrincipal } from "@earendil-works/pi-roam/v1";
 import { admitOwner, thingServer } from "@earendil-works/pi-roam/v1/server";
 import { machineGone, machineStatus } from "@earendil-works/pi-roam/v1/server/environments";
-import { controllerViewOf, InstaboxAccess, requireOwner } from "./access.ts";
+import { controllerViewOf, InstaboxAccess, requireOwner, requireOwnerOrExclusiveOwnerAgent } from "./access.ts";
 import { InstaboxControllerKind, InstaboxMachineKind } from "./contract.ts";
 import { InstaboxController } from "./own.ts";
 import { asCleanupStatus, asCloudState, InstaboxStore } from "./store.ts";
@@ -113,11 +113,9 @@ export function serveInstaboxThings(host: FacetHost<PiRoamPrincipal>): void {
 			};
 		},
 		making: async ({ thing, input, by }, ctx) => {
-			// Enforce owner-only creation (non-owners cannot provision or attach cloud sandboxes).
-			if (by.kind === "person") {
-				await requireOwner(by, ctx);
-			} else if (by.kind === "agent") {
-				await requireOwner(by, ctx);
+			// Enforce owner-only (or exclusive owner session agent) creation.
+			if (by.kind === "person" || by.kind === "agent") {
+				await requireOwnerOrExclusiveOwnerAgent(by, ctx);
 			}
 			const access = await ctx.get(InstaboxAccess, {});
 			await access.create({ machine: thing, input }, ctx);
