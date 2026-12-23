@@ -8,6 +8,7 @@ import { usePreference } from "@earendil-works/pi-roam/v1/web/preferences";
 import { type ChangeEvent, useEffect, useRef, useState } from "react";
 import styles from "./ascend.module.css";
 import {
+	ChatDensity,
 	DEFAULT_LOOK,
 	exportThemeJson,
 	type Look,
@@ -22,6 +23,12 @@ import {
 import { FORMAT_NAMES, importTheme } from "./theme-import.ts";
 
 export function Appearance() {
+	const [density, setDensity] = usePreference(ChatDensity);
+	const densityAction = useAction();
+	const changeDensity = (next: string | undefined) => {
+		if (next === "compact" || next === "comfortable" || next === "dense")
+			void densityAction.overlap((ctx) => setDensity(next, ctx));
+	};
 	const [look, setLook] = usePreference(LookPreference);
 	const [theme, setTheme] = usePreference(Theme);
 	const save = useAction();
@@ -123,6 +130,20 @@ export function Appearance() {
 				</SegmentedControl.Root>
 			</div>
 
+			<div className={styles.setting}>
+				Chat text &amp; spacing
+				<SegmentedControl.Root
+					aria-label="Chat text and spacing"
+					density="compact"
+					value={[density]}
+					onValueChange={([next]) => changeDensity(next)}
+				>
+					<SegmentedControl.Item value="dense">Dense · 13</SegmentedControl.Item>
+					<SegmentedControl.Item value="compact">Compact · 14</SegmentedControl.Item>
+					<SegmentedControl.Item value="comfortable">Roomy · 16</SegmentedControl.Item>
+				</SegmentedControl.Root>
+			</div>
+			<ErrorLine text={densityAction.error} />
 			<hr />
 
 			<h2>Theme presets</h2>
@@ -302,6 +323,7 @@ export function Appearance() {
 					onClick={() => {
 						setQuery("");
 						setUrlDraft("");
+						changeDensity("compact");
 						update({
 							preset: DEFAULT_LOOK.preset,
 							sidebarWidth: SIDEBAR_DEFAULT,

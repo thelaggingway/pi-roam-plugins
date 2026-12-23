@@ -480,3 +480,97 @@
 .editPresetsLink:hover {
 	text-decoration: underline;
 }
+
+/* Reserve space for the controls; the name absorbs the remaining width. */
+[data-composer-footer]:has(> div > [data-composer-figures]) {
+	flex-wrap: nowrap;
+	align-items: center;
+	gap: 4px;
+}
+[data-composer-footer] > div:has(> [data-providers-picker]) {
+	flex: 1 1 0;
+	align-items: center;
+}
+[data-composer-footer] > div:has(> [data-composer-figures]) {
+	flex: none;
+	flex-wrap: nowrap;
+	align-items: center;
+	gap: 2px;
+}
+[data-composer-footer] > div:has(> [data-composer-figures]):has(> [data-error-line]) {
+	flex-wrap: wrap;
+	flex: 0 1 auto;
+}
+[data-composer-footer] [data-composer-figures] {
+	align-items: center;
+}
+[data-composer-footer] [data-figure] {
+	align-items: center;
+}
+.ghostTrigger,
+.fieldTrigger {
+	min-inline-size: 0;
+	font-size: 13px;
+}
+.triggerProvider {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	max-inline-size: 14rem;
+}
+.triggerName {
+	min-inline-size: 0;
+}
+.triggerThinking {
+	flex: none;
+}
+.shortLevel {
+	display: none;
+}
+.currentChoice {
+	flex: none;
+	max-block-size: 20%;
+	overflow: auto;
+	overflow-wrap: anywhere;
+	padding: 8px 12px;
+	font: 500 13px / 1.4 var(--semantic-font-family-ui);
+	color: var(--semantic-color-text-primary);
+	border-block-end: 1px solid var(--semantic-color-border-secondary);
+}
+.currentChoice strong {
+	color: var(--semantic-color-text-secondary);
+	margin-inline-end: 6px;
+}
+@container (inline-size <= 48rem) {
+	.ghostTrigger .triggerProvider,
+	.ghostTrigger .fullLevel {
+		display: none;
+	}
+	.ghostTrigger .shortLevel {
+		display: inline;
+		text-transform: capitalize;
+	}
+	.ghostTrigger {
+		padding-inline: 3px;
+		gap: 4px;
+		min-block-size: 32px;
+	}
+	[data-composer-footer] [data-stats-chip] {
+		padding-inline: 4px;
+		gap: 3px;
+		font-size: 12px;
+		min-block-size: 30px;
+	}
+	[data-composer-footer] [data-figure] {
+		font-size: 12px;
+	}
+}
+@container (inline-size < 23rem) {
+	[data-composer-footer]:has([data-stats-chip]) [data-figure="context"] {
+		display: none;
+	}
+}
+@container (inline-size < 20rem) {
+	.ghostTrigger .triggerThinking {
+		display: none;
+	}
+}

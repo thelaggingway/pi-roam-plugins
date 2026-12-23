@@ -547,6 +547,8 @@ it("Appearance filters themes, applies imported syntax colors and removes overri
 			browser.evaluate(
 				`[...${root}.querySelectorAll("button")].find(b=>b.textContent.trim()===${JSON.stringify(label)}).click()`,
 			);
+		await click("Dense · 13");
+		await browser.wait(`document.querySelector('[data-chat-density="dense"]')`);
 		await browser.type('[aria-label="Search theme presets"]', "dracula");
 		await browser.wait(`${root}.querySelectorAll("[data-ascend-palette]").length===1`);
 		await click("Import theme");
@@ -562,6 +564,7 @@ it("Appearance filters themes, applies imported syntax colors and removes overri
 			`!${root}.textContent.includes("Clear imported theme") && ${keyword}.startsWith("light-dark(")`,
 		);
 		await click("Reset all");
+		await browser.wait(`document.querySelector('[data-chat-density="compact"]')`);
 		await browser.wait(
 			`${JSON.stringify(MANAGED_APPEARANCE_VARS)}.every(key=>!document.documentElement.style.getPropertyValue(key))`,
 		);

@@ -61,6 +61,7 @@ function findOffered(models: readonly ProviderRows[], value: ModelChoice | null)
 		if (info !== undefined) {
 			return {
 				info,
+				providerName: row.name || row.providerName,
 				providerLabel: shortProviderLabel(row.name || row.providerName || "Provider"),
 			};
 		}
@@ -116,6 +117,9 @@ export function TabbedModelPicker({
 	const displayLabel = chosen !== undefined ? chosen.info.name : value !== null ? value.model : "Choose model";
 	const displayProvider = chosen?.providerLabel;
 	const canReason = showsThinking(chosen, value);
+	const summary = [displayLabel, chosen?.providerName, canReason ? value?.thinking : undefined]
+		.filter(Boolean)
+		.join(" · ");
 
 	if (!hasAnyModel && onChange === undefined) {
 		return variant === "ghost" ? null : <Text data-providers-picker="none">No model providers</Text>;
@@ -159,6 +163,8 @@ export function TabbedModelPicker({
 		) : (
 			<Popover.Trigger
 				aria-label="Choose model and thinking level"
+				aria-description={summary}
+				title={summary}
 				className={variant === "ghost" ? styles.ghostTrigger : styles.fieldTrigger}
 				data-providers-model-trigger=""
 				data-providers-picker="pick"
@@ -167,7 +173,16 @@ export function TabbedModelPicker({
 				{displayProvider !== undefined ? <span className={styles.triggerProvider}>({displayProvider})</span> : null}
 				{canReason && value !== null ? (
 					<span className={styles.triggerThinking} data-providers-thinking="">
-						{value.thinking}
+						<span className={styles.fullLevel}>{value.thinking}</span>
+						<span className={styles.shortLevel}>
+							{value.thinking === "medium"
+								? "Med"
+								: value.thinking === "minimal"
+									? "Min"
+									: value.thinking === "xhigh"
+										? "XHi"
+										: value.thinking}
+						</span>
 					</span>
 				) : null}
 			</Popover.Trigger>
@@ -181,6 +196,7 @@ export function TabbedModelPicker({
 					<Popover.Positioner align="start" side={variant === "ghost" ? "top" : "bottom"} sideOffset={6}>
 						<Popover.Popup aria-label="Model picker" className={styles.popup} data-composer-model-picker="">
 							<PickerPanel
+								summary={value === null ? undefined : summary}
 								acpBridge={acpBridge}
 								addProvidersAt={addTarget}
 								models={models}
@@ -214,6 +230,7 @@ export function TabbedModelPicker({
 }
 
 function PickerPanel({
+	summary,
 	models,
 	value,
 	onChange,
@@ -222,6 +239,7 @@ function PickerPanel({
 	onAddProvider,
 	acpBridge,
 }: {
+	readonly summary: string | undefined;
 	readonly models: readonly ProviderRows[];
 	readonly value: ModelChoice | null;
 	readonly onChange: (choice: ModelChoice) => void;
@@ -377,6 +395,11 @@ function PickerPanel({
 
 	return (
 		<div className={styles.panel}>
+			{summary ? (
+				<div className={styles.currentChoice}>
+					<strong>Current</strong> {summary}
+				</div>
+			) : null}
 			{/* Row 1: Horizontal Provider Tabs */}
 			<div className={styles.tabBar}>
 				<div

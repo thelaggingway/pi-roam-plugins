@@ -61,6 +61,12 @@ export const DEFAULT_LOOK: Look = {
 	wallpaperBlur: 4,
 };
 
+export const ChatDensity = ascendPlugin.preference("chat-density", {
+	version: 1,
+	schema: oneOf("comfortable", "compact", "dense"),
+	default: "compact",
+});
+
 export const LookPreference = ascendPlugin.preference<Look>("look", {
 	version: 1,
 	schema: LookValue,

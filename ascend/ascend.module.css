@@ -3493,3 +3493,68 @@ html:not([data-ascend-shell]) .appearance {
 	overflow-y: auto;
 	overscroll-behavior: contain;
 }
+
+/* One type scale for both sides of the conversation, independent of the side rail. */
+.app {
+	--chat-size: 0.875rem;
+	--chat-leading: 1.5;
+	--chat-gap: 0.6em;
+}
+.app[data-chat-density="dense"] {
+	--chat-size: 0.8125rem;
+	--chat-leading: 1.42;
+	--chat-gap: 0.45em;
+}
+.app[data-chat-density="comfortable"] {
+	--chat-size: 1rem;
+	--chat-leading: 1.55;
+	--chat-gap: 0.85em;
+}
+.app [data-transcript-markdown] [data-text-context="prose"],
+.app [data-transcript-markdown] :is(p, li, td, th),
+.app [data-transcript-user] p,
+.app [data-composer] [data-message] {
+	font-family: var(--semantic-font-family-ui);
+	font-size: var(--chat-size);
+	line-height: var(--chat-leading);
+}
+.app [data-transcript-markdown] p + p {
+	margin-block-start: var(--chat-gap);
+}
+.app [data-transcript-markdown] :is(pre, code) {
+	font-size: min(0.8125rem, var(--chat-size));
+}
+.app .session,
+.drawer .session,
+.threadMenu [role="menuitem"] {
+	font: 500 13px / 1.4 var(--semantic-font-family-ui);
+}
+@media (pointer: coarse) {
+	.app [data-composer] [data-message]:focus {
+		font-size: max(16px, var(--chat-size));
+	}
+}
+
+@media (width <= 30rem) {
+	.top {
+		gap: 4px;
+		padding-inline: 8px;
+	}
+	.top .title {
+		gap: 4px;
+		font-size: 13px;
+	}
+	.top .title svg {
+		display: none;
+	}
+	.setting {
+		flex-wrap: wrap;
+		gap: 6px;
+	}
+	.setting button {
+		padding-inline: 6px;
+	}
+	.vmPausedPill span {
+		display: none;
+	}
+}

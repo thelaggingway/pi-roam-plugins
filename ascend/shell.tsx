@@ -81,6 +81,7 @@ import { AcpStartComposer, Home, Wallpaper } from "./home.tsx";
 import { HostResourcesButton } from "./host-resources.tsx";
 import {
 	appearanceVarsOf,
+	ChatDensity,
 	type Look,
 	LookPreference,
 	MANAGED_APPEARANCE_VARS,
@@ -203,6 +204,7 @@ export function AscendShell({ route, focus, path }: AppProps<Spot>) {
 	const matched = useSessionMatches({ sessions, triage, agents, fleet, filter, acpSessions: acp.items });
 	useSnoozeWake(rawSessions.rows, triage, matched.now, acp.items);
 	const [asked, setAsked] = useState<Asked>();
+	const [density] = usePreference(ChatDensity);
 	const [look, saveLook] = usePreference(LookPreference);
 	const save = useAction();
 	const [zen, setZen] = useState(false);
@@ -381,6 +383,7 @@ export function AscendShell({ route, focus, path }: AppProps<Spot>) {
 					if (drawer.isOpen("sidebar")) drawer.close();
 				} else drawer.open("sidebar");
 			}}
+			data-chat-density={density}
 			data-ascend-zen={zen ? "" : undefined}
 			data-ascend={at.view}
 			data-design="ridge"
@@ -767,7 +770,7 @@ function Title({ shell }: { readonly shell: Shell }) {
 		<>
 			<h1 className={styles.title} data-ascend-title="">
 				{spot.view === "home" ? null : <Icon />}
-				<span>{name}</span>
+				<span title={name}>{name}</span>
 			</h1>
 			{row === undefined ? null : (
 				<>
@@ -777,6 +780,7 @@ function Title({ shell }: { readonly shell: Shell }) {
 						<button
 							className={styles.vmPausedPill}
 							data-ascend-vm-paused={boundBox.id}
+							aria-label={waking.pending ? "Resuming VM" : "VM paused: resume"}
 							disabled={waking.pending || boundBox.wake === undefined}
 							onClick={() => {
 								if (boundBox.wake) void waking.run((ctx) => boundBox.wake!(ctx));
