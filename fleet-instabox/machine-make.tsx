@@ -11,7 +11,7 @@ import {
 	useMakeState,
 	useMessages,
 } from "@earendil-works/pi-roam/v1/web";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { INSTABOX_SIZE_PRESETS, INSTABOX_TEMPLATE_PRESETS, type InstaboxMachineInput } from "./contract.ts";
 import { messages } from "./messages.ts";
 import { DEFAULT_AUTO_SUSPEND_SECONDS, DEFAULT_TEMPLATE, DEFAULT_WORKSPACE_DIR, SHARED_MULTI_SESSION } from "./own.ts";
@@ -60,7 +60,7 @@ export function InstaboxMachineMake({ onState, blocked }: MakeProps<InstaboxMach
 	const trimmedTemplate = templatePreset === "custom" ? customTemplate.trim() : templatePreset;
 	const trimmedSnapshot = snapshotId.trim();
 	const trimmedWorkspace = workspaceDir.trim() || DEFAULT_WORKSPACE_DIR;
-	const parsedLabels = mode === "provision" ? parseLabelTokens(labelsText) : [];
+	const parsedLabels = useMemo(() => (mode === "provision" ? parseLabelTokens(labelsText) : []), [mode, labelsText]);
 	const pickedSize = INSTABOX_SIZE_PRESETS.find((preset) => preset.value === size);
 	const proposedName = trimmedName || (mode === "attach" ? trimmedId : trimmedTemplate || "instabox");
 
