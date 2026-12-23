@@ -5,6 +5,7 @@ import {
 	DEFAULT_LOOK,
 	exportThemeJson,
 	parseThemeJson,
+	STARTER_PALETTES,
 	sanitizeHexColor,
 	sanitizeWallpaperUrl,
 } from "../look.ts";
@@ -26,22 +27,37 @@ describe("custom appearance", () => {
 		assert.equal(sanitizeWallpaperUrl("data:image/svg+xml;base64,PHN2Zz4="), "");
 	});
 
-	it("derives CSS variables only for configured custom colors", () => {
+	it("derives adaptive light-dark() vars for presets and layers custom hex overrides on top", () => {
 		assert.deepEqual(appearanceVarsOf(DEFAULT_LOOK), {});
-		const vars = appearanceVarsOf({
+		assert.equal(STARTER_PALETTES.length, 12);
+		for (const preset of STARTER_PALETTES) {
+			for (const mode of [preset.light, preset.dark]) {
+				for (const color of Object.values(mode)) {
+					assert.notEqual(sanitizeHexColor(color), "", `${preset.id} invalid color ${color}`);
+				}
+			}
+		}
+		const catppuccin = appearanceVarsOf({ ...DEFAULT_LOOK, preset: "catppuccin" });
+		assert.match(catppuccin["--semantic-color-background-canvas"] ?? "", /^light-dark\(/);
+		assert.match(catppuccin["--ascend-primary"] ?? "", /^light-dark\(/);
+		assert.match(catppuccin["--semantic-color-text-primary"] ?? "", /^light-dark\(/);
+
+		const overridden = appearanceVarsOf({
 			...DEFAULT_LOOK,
+			preset: "catppuccin",
 			accentColor: "#1d7a62",
 			backgroundColor: "#0c0f16",
 			foregroundColor: "#e6ebf5",
 		});
-		assert.equal(vars["--ascend-primary"], "#1d7a62");
-		assert.equal(vars["--semantic-color-background-canvas"], "#0c0f16");
-		assert.equal(vars["--semantic-color-text-primary"], "#e6ebf5");
+		assert.equal(overridden["--ascend-primary"], "#1d7a62");
+		assert.equal(overridden["--semantic-color-background-canvas"], "#0c0f16");
+		assert.equal(overridden["--semantic-color-text-primary"], "#e6ebf5");
 	});
 
-	it("round-trips theme JSON safely and strips data-URL wallpapers on export", () => {
+	it("round-trips theme JSON safely including preset and strips data-URL wallpapers on export", () => {
 		const raw = exportThemeJson({
 			...DEFAULT_LOOK,
+			preset: "nord",
 			accentColor: "#1d7a62",
 			wallpaperUrl: "data:image/png;base64,AAAA",
 			wallpaperOpacity: 25,
@@ -50,11 +66,13 @@ describe("custom appearance", () => {
 		});
 		const parsed = parseThemeJson(raw);
 		assert.ok(parsed !== undefined);
+		assert.equal(parsed.preset, "nord");
 		assert.equal(parsed.accentColor, "#1d7a62");
 		assert.equal(parsed.wallpaperUrl, "");
 		assert.equal(parsed.wallpaperOpacity, 25);
 		assert.equal(parsed.wallpaperBlur, 8);
 		assert.equal(parsed.compact, true);
+		assert.equal(parseThemeJson('{"preset":"unknown-id"}')?.preset, undefined);
 		assert.equal(parseThemeJson("{not-json"), undefined);
 	});
 });

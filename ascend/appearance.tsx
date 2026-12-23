@@ -115,13 +115,18 @@ export function Appearance() {
 
 			<hr />
 
-			<h2>Starter palettes</h2>
+			<h2>Theme presets</h2>
+			<p className={styles.quietLine}>
+				Each preset pairs tuned Light and Dark palettes automatically — switch Light, Dark, or System anytime.
+			</p>
 			<div className={styles.palettes}>
 				{STARTER_PALETTES.map((preset) => {
-					const active =
-						(look.accentColor ?? "") === preset.accentColor &&
-						(look.backgroundColor ?? "") === preset.backgroundColor &&
-						(look.foregroundColor ?? "") === preset.foregroundColor;
+					const activePreset = look.preset || "default";
+					const hasCustomColors =
+						(look.accentColor ?? "") !== "" ||
+						(look.backgroundColor ?? "") !== "" ||
+						(look.foregroundColor ?? "") !== "";
+					const active = activePreset === preset.id && !hasCustomColors;
 					return (
 						<button
 							aria-pressed={active}
@@ -130,25 +135,32 @@ export function Appearance() {
 							key={preset.id}
 							onClick={() =>
 								update({
-									accentColor: preset.accentColor,
-									backgroundColor: preset.backgroundColor,
-									foregroundColor: preset.foregroundColor,
+									preset: preset.id,
+									accentColor: "",
+									backgroundColor: "",
+									foregroundColor: "",
 								})
 							}
 							type="button"
 						>
-							<span
-								className={styles.paletteDot}
-								style={{ background: preset.accentColor || "var(--ascend-primary)" }}
-							/>
-							{preset.label}
+							<span aria-hidden="true" className={styles.paletteDual}>
+								<span style={{ background: preset.light.bg }}>
+									<i style={{ background: preset.light.accent }} />
+								</span>
+								<span style={{ background: preset.dark.bg }}>
+									<i style={{ background: preset.dark.accent }} />
+								</span>
+							</span>
+							<span className={styles.paletteLabel}>{preset.label}</span>
 						</button>
 					);
 				})}
 			</div>
 
-			<h2>Custom colors</h2>
-			<p className={styles.quietLine}>Leave any color blank to follow the light/dark default.</p>
+			<h2>Custom color overrides</h2>
+			<p className={styles.quietLine}>
+				Optional overrides on top of the active preset. Leave blank to follow Light/Dark.
+			</p>
 			<div className={styles.colorGrid}>
 				<ColorField
 					fallback="#1651ed"
@@ -260,6 +272,7 @@ export function Appearance() {
 					onClick={() => {
 						setUrlDraft("");
 						update({
+							preset: DEFAULT_LOOK.preset,
 							accentColor: DEFAULT_LOOK.accentColor,
 							backgroundColor: DEFAULT_LOOK.backgroundColor,
 							foregroundColor: DEFAULT_LOOK.foregroundColor,

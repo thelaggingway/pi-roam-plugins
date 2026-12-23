@@ -170,6 +170,7 @@ export class LocalSpawnTransport implements AcpTransport {
 	}
 
 	#handleStdout(chunk: Buffer): void {
+		if (this.#closed || this.#spawnError !== undefined) return;
 		this.#stdoutBuf = this.#stdoutBuf.length === 0 ? chunk : Buffer.concat([this.#stdoutBuf, chunk]);
 
 		let newlineIdx = this.#stdoutBuf.indexOf(0x0a);
