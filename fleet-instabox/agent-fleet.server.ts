@@ -1,15 +1,7 @@
 // Server-side `InstaboxAgentFleet` remote allowing an owner's exclusive single-person session
 // to list, provision, wake, and pause InstaBox VMs (e.g., launching child threads each in their own box).
 
-import {
-	allow,
-	constant,
-	deny,
-	type FacetHost,
-	invalid,
-	PI_WORKSPACE,
-	type PiRoamPrincipal,
-} from "@earendil-works/pi-roam/v1";
+import { allow, constant, deny, type FacetHost, invalid, type PiRoamPrincipal } from "@earendil-works/pi-roam/v1";
 import { callerOfPrincipal, Things } from "@earendil-works/pi-roam/v1/server";
 import { reconnectMachine } from "@earendil-works/pi-roam/v1/server/environments";
 import { InstaboxAccess, requireOwnerOrExclusiveOwnerAgent } from "./access.ts";
@@ -84,10 +76,11 @@ export function serveAgentFleet(host: FacetHost<PiRoamPrincipal>): void {
 					};
 
 					const things = await ctx.get(Things, {});
+					const targetWorkspace = args.workspace ?? (await things.pi({}, ctx));
 					const created = await things.make(
 						{
 							kind: InstaboxMachineKind.name,
-							workspace: args.workspace ?? PI_WORKSPACE,
+							workspace: targetWorkspace,
 							name: displayName,
 							input,
 							by: { kind: "person", person: ownerPerson },
