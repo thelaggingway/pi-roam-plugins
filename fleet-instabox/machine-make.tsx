@@ -14,11 +14,16 @@ import {
 import { useState } from "react";
 import { INSTABOX_SIZE_PRESETS, INSTABOX_TEMPLATE_PRESETS, type InstaboxMachineInput } from "./contract.ts";
 import { messages } from "./messages.ts";
-import { DEFAULT_AUTO_SUSPEND_SECONDS, DEFAULT_TEMPLATE, DEFAULT_WORKSPACE_DIR } from "./own.ts";
+import { DEFAULT_AUTO_SUSPEND_SECONDS, DEFAULT_TEMPLATE, DEFAULT_WORKSPACE_DIR, SHARED_MULTI_SESSION } from "./own.ts";
 
 const MODE_OPTIONS = [
 	{ value: "provision", label: "Provision new sandbox" },
 	{ value: "attach", label: "Attach existing sandbox" },
+] as const;
+
+const SESSION_MODE_OPTIONS = [
+	{ value: "shared", label: "Shared (multiple / child threads & parallel worktrees)" },
+	{ value: "dedicated", label: "Dedicated (auto-lock to first thread)" },
 ] as const;
 
 const TEMPLATE_OPTIONS = INSTABOX_TEMPLATE_PRESETS.map(({ value, label }) => ({ value, label }));
@@ -43,6 +48,7 @@ export function InstaboxMachineMake({ onState, blocked }: MakeProps<InstaboxMach
 	const [customTemplate, setCustomTemplate] = useState("");
 	const [snapshotId, setSnapshotId] = useState("");
 	const [size, setSize] = useState("");
+	const [sessionMode, setSessionMode] = useState<"shared" | "dedicated">("shared");
 	const [labelsText, setLabelsText] = useState("");
 	const [autoSuspend, setAutoSuspend] = useState(String(DEFAULT_AUTO_SUSPEND_SECONDS));
 	const [workspaceDir, setWorkspaceDir] = useState(DEFAULT_WORKSPACE_DIR);
@@ -84,6 +90,7 @@ export function InstaboxMachineMake({ onState, blocked }: MakeProps<InstaboxMach
 			...(mode === "provision" && pickedSize?.vcpus !== undefined ? { vcpus: pickedSize.vcpus } : {}),
 			...(mode === "provision" && pickedSize?.memMiB !== undefined ? { memMiB: pickedSize.memMiB } : {}),
 			...(mode === "provision" && parsedLabels && parsedLabels.length > 0 ? { labels: parsedLabels } : {}),
+			...(sessionMode === "shared" ? { boundSessionId: SHARED_MULTI_SESSION } : {}),
 			autoSuspendSeconds: parsedSuspend,
 			workspaceDir: trimmedWorkspace,
 		};
@@ -95,6 +102,7 @@ export function InstaboxMachineMake({ onState, blocked }: MakeProps<InstaboxMach
 		trimmedTemplate,
 		trimmedSnapshot,
 		pickedSize,
+		sessionMode,
 		parsedLabels,
 		parsedSuspend,
 		validSuspend,
@@ -169,6 +177,13 @@ export function InstaboxMachineMake({ onState, blocked }: MakeProps<InstaboxMach
 						/>
 					</>
 				)}
+				<PickRow
+					data={{ "data-instabox-field": "sessionMode" }}
+					label="Thread access"
+					onPick={blocked ? undefined : (value) => setSessionMode(value === "dedicated" ? "dedicated" : "shared")}
+					options={SESSION_MODE_OPTIONS}
+					value={sessionMode}
+				/>
 				<InputRow
 					data={{ "data-instabox-field": "autoSuspend" }}
 					label={t("autoSuspendLabel")}

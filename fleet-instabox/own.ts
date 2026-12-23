@@ -29,6 +29,9 @@ export const DEFAULT_WORKSPACE_DIR = "/data/workspace";
 /** Default InstaBox sandbox template (lean headless dev box; desktop `agent-browser` is opt-in). */
 export const DEFAULT_TEMPLATE = "universal";
 
+/** Sentinel `boundSessionId` allowing multiple threads, child threads, and parallel worktrees on one InstaBox VM. */
+export const SHARED_MULTI_SESSION = "*";
+
 /** Default allowlist of VM-bound agent tools permitted to wake a paused InstaBox VM on demand. */
 export const DEFAULT_VM_BOUND_TOOLS: readonly string[] = [
 	"bash",

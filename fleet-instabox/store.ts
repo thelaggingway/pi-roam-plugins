@@ -36,6 +36,7 @@ import {
 	DEFAULT_VM_BOUND_TOOLS,
 	DEFAULT_WORKSPACE_DIR,
 	JournalRowView,
+	SHARED_MULTI_SESSION,
 } from "./own.ts";
 import { instaboxPlugin } from "./plugin.ts";
 
@@ -381,8 +382,8 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 							);
 						}
 					}
-					// Enforce one-session-per-box uniqueness if a session is already bound.
-					if (row.boundSessionId !== "") {
+					// Enforce one-session-per-box uniqueness if a specific session is bound (`*` = shared multi-thread box).
+					if (row.boundSessionId !== "" && row.boundSessionId !== SHARED_MULTI_SESSION) {
 						const bySession = await tx.page(
 							machinesTable,
 							query(MachinesTable).where((r) => eq(r.boundSessionId, row.boundSessionId)),
@@ -420,7 +421,11 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 						});
 					}
 					const nextSession = patch.boundSessionId ?? current.boundSessionId;
-					if (nextSession !== "" && nextSession !== current.boundSessionId) {
+					if (
+						nextSession !== "" &&
+						nextSession !== SHARED_MULTI_SESSION &&
+						nextSession !== current.boundSessionId
+					) {
 						const bySession = await tx.page(
 							machinesTable,
 							query(MachinesTable).where((r) => eq(r.boundSessionId, nextSession)),

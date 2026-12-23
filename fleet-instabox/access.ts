@@ -41,6 +41,7 @@ import {
 	piEnvDaemons,
 	RemoteExecutionEnv,
 	ServerRuntime,
+	sshConnection,
 } from "@earendil-works/pi-roam/v1/server";
 import { reconnectMachine } from "@earendil-works/pi-roam/v1/server/environments";
 import { Secrets, withSecret } from "@earendil-works/pi-roam/v1/server/secrets";
@@ -66,6 +67,7 @@ import {
 	DEFAULT_WORKSPACE_DIR,
 	InstaboxTarget,
 	JournalRowView,
+	SHARED_MULTI_SESSION,
 	WorkLeaseGrant,
 } from "./own.ts";
 import { instaboxPlugin } from "./plugin.ts";
@@ -900,7 +902,7 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>): void {
 					} else {
 						try {
 							const target = await buildTargetForRunning(row, store.controller.value, ctx);
-							conn = openInstaboxConnection(target, Connection);
+							conn = openInstaboxConnection(target, Connection, undefined, { sshConnection, piEnvDaemons });
 							await conn.info(ctx.abortSignal);
 							env = new RemoteExecutionEnv({
 								connection: conn,
@@ -1127,7 +1129,12 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>): void {
 			preparePassive: async ({ machine, sessionId }, ctx) => {
 				// STRICTLY PASSIVE: check durable state first; NEVER wake a sleeping/paused/quarantined box!
 				const row = await requireRow(machine, ctx);
-				if (sessionId !== undefined && row.boundSessionId !== "" && row.boundSessionId !== sessionId) {
+				if (
+					sessionId !== undefined &&
+					row.boundSessionId !== "" &&
+					row.boundSessionId !== SHARED_MULTI_SESSION &&
+					row.boundSessionId !== sessionId
+				) {
 					throw forbidden(`fleet.instabox: machine ${machine} is bound to session ${row.boundSessionId}`, {
 						message: messages.message("crossSessionDenied"),
 					});
@@ -1160,8 +1167,12 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>): void {
 						throw forbidden(`fleet.instabox: tool "${toolName}" is not allowlisted for VM wake`);
 					}
 
-					// Enforce one-session-per-box ownership binding!
-					if (row.boundSessionId !== "" && row.boundSessionId !== sessionId) {
+					// Enforce one-session-per-box ownership binding (unless box is explicitly in shared `*` multi-thread mode).
+					if (
+						row.boundSessionId !== "" &&
+						row.boundSessionId !== SHARED_MULTI_SESSION &&
+						row.boundSessionId !== sessionId
+					) {
 						throw forbidden(`fleet.instabox: machine ${machine} is bound to session ${row.boundSessionId}`, {
 							message: messages.message("crossSessionDenied"),
 						});

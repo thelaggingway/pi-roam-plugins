@@ -17,7 +17,7 @@ import { MachineSettingsExtras } from "@earendil-works/pi-roam/v1/web/environmen
 import { useState } from "react";
 import type { CleanupCheckResult, DeleteResult, InstaboxMachineKind } from "./contract.ts";
 import { messages } from "./messages.ts";
-import { InstaboxController } from "./own.ts";
+import { InstaboxController, SHARED_MULTI_SESSION } from "./own.ts";
 
 const CONTROLLER_READ = ["config"] as const;
 
@@ -73,6 +73,7 @@ export function InstaboxMachineSettings({
 	const reopening = useAction(manage);
 	const verifying = useAction(manage);
 	const deleting = useAction(manage);
+	const switchingShare = useAction(manage);
 
 	const [lastCleanup, setLastCleanup] = useState<CleanupCheckResult | undefined>(undefined);
 	const [lastDelete, setLastDelete] = useState<DeleteResult | undefined>(undefined);
@@ -84,7 +85,8 @@ export function InstaboxMachineSettings({
 		settling.pending ||
 		reopening.pending ||
 		verifying.pending ||
-		deleting.pending;
+		deleting.pending ||
+		switchingShare.pending;
 
 	const firstError =
 		waking.error ??
@@ -93,7 +95,8 @@ export function InstaboxMachineSettings({
 		settling.error ??
 		reopening.error ??
 		verifying.error ??
-		deleting.error;
+		deleting.error ??
+		switchingShare.error;
 
 	if (manage === undefined || cloudState === undefined) {
 		return <MachineSettingsExtras machine={thing} readOnly={readOnly} workspace={workspace} />;
@@ -124,7 +127,14 @@ export function InstaboxMachineSettings({
 				<ValueRow label={t("machineIdLabel")} value={machineId || t("none")} />
 				<ValueRow label={t("templateLabel")} value={template || t("none")} />
 				<ValueRow label={t("workspaceDirLabel")} value={workspaceDir || t("none")} />
-				<ValueRow label={t("boundSessionLabel")} value={boundSessionId || t("none")} />
+				<ValueRow
+					label={t("boundSessionLabel")}
+					value={
+						boundSessionId === SHARED_MULTI_SESSION
+							? "Shared (multiple / child threads)"
+							: boundSessionId || t("none")
+					}
+				/>
 				<ValueRow label={t("activeLeasesLabel")} value={String(activeLeaseCount ?? 0)} />
 				<ValueRow
 					data={{ "data-instabox-cleanup-status": cleanupStatus ?? "idle" }}
@@ -160,6 +170,23 @@ export function InstaboxMachineSettings({
 							type="button"
 						>
 							{t("pauseAction")}
+						</Button>
+						<Button
+							data-instabox-action="toggle-shared"
+							disabled={anyPending}
+							hierarchy="secondary"
+							onClick={() =>
+								void switchingShare.run((ctx) =>
+									manage.bindSession(
+										{ sessionId: boundSessionId === SHARED_MULTI_SESSION ? "" : SHARED_MULTI_SESSION },
+										ctx,
+									),
+								)
+							}
+							pending={switchingShare.pending}
+							type="button"
+						>
+							{boundSessionId === SHARED_MULTI_SESSION ? "Switch to dedicated" : "Allow multiple threads"}
 						</Button>
 						<Button
 							data-instabox-action="refresh"

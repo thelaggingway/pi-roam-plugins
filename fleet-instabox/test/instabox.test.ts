@@ -1226,4 +1226,74 @@ describe("fleet.instabox: OpenAPI compliance, stale cleanup fencing, CLI Bearer 
 		assert.equal(meta?.team, "core");
 		assert.notEqual(meta?.piRoamMachineId, "spoofed");
 	});
+
+	it("allows multiple/child threads to share one InstaBox machine when boundSessionId is '*' (shared mode)", async (t) => {
+		const api = await startMockInstaboxApi({ initialProvisionState: "suspended" });
+		t.after(() => api.close());
+
+		const rootTmp = await mkdtemp(join(tmpdir(), "instabox-shared-"));
+		t.after(() => rm(rootTmp, { recursive: true, force: true }));
+		const workDir = join(rootTmp, "workspace");
+		await mkdir(workDir, { recursive: true });
+
+		const srv = await testServer({ plugins: [PLUGIN_ROOT] }, context);
+		t.after(() => srv.close(context));
+
+		await configureController(srv, {
+			apiBaseUrl: api.baseUrl,
+			launcherCommand: [process.execPath, MOCK_LAUNCHER],
+			launcherWorkspaceRoot: rootTmp,
+		});
+		const pi = await piWorkspace(srv);
+		const who = await owner(srv, context);
+
+		const box1 = await createMachine(srv, pi, "shared-box-1", {
+			mode: "provision",
+			machineName: "shared-box-1",
+			boundSessionId: "*",
+			workspaceDir: workDir,
+		});
+		// Multiple shared boxes may coexist without hitting duplicateSessionBinding!
+		await createMachine(srv, pi, "shared-box-2", {
+			mode: "provision",
+			machineName: "shared-box-2",
+			boundSessionId: "*",
+			workspaceDir: workDir,
+		});
+
+		// Two distinct sessions (e.g. parent + child thread) acquire concurrent work leases on shared-box-1!
+		const [grantA, grantB] = await srv.host.root(async (ctx) => {
+			const access = await ctx.get(InstaboxAccess, {});
+			return Promise.all([
+				access.acquireWorkLease(
+					{ machine: box1, sessionId: "session-parent", taskId: "task-a", toolName: "bash" },
+					ctx,
+				),
+				access.acquireWorkLease(
+					{ machine: box1, sessionId: "session-child", taskId: "task-b", toolName: "bash" },
+					ctx,
+				),
+			]);
+		}, context);
+
+		assert.equal(grantA.cloudState, "running");
+		assert.equal(grantB.cloudState, "running");
+		assert.equal(api.counters.resumeCount, 1, "shared box must wake once for concurrent parent/child threads");
+
+		// Both sessions pass passive target lookups and boundSessionId stays '*'.
+		await srv.host.root(async (ctx) => {
+			const access = await ctx.get(InstaboxAccess, {});
+			await access.preparePassive({ machine: box1, sessionId: "session-parent" }, ctx);
+			await access.preparePassive({ machine: box1, sessionId: "session-child" }, ctx);
+			await access.releaseWorkLease({ machine: box1, taskId: "task-a" }, ctx);
+			await access.releaseWorkLease({ machine: box1, taskId: "task-b" }, ctx);
+		}, context);
+
+		const after = await asPersonOnMachine(srv, who, pi, box1, async (ref) => ({
+			boundSessionId: ref.boundSessionId!.value,
+			activeLeaseCount: ref.activeLeaseCount!.value,
+		}));
+		assert.equal(after.boundSessionId, "*");
+		assert.equal(after.activeLeaseCount, 0);
+	});
 });
