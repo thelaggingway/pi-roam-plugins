@@ -164,21 +164,45 @@ export function Feed({ piece, onPiece, openSession }: AscendViewProps) {
 					</div>
 				)
 			) : (
-				<Card
-					away={shown.away}
-					key={shown.id}
-					onDone={() => show(at + 1 < cards.length ? at + 1 : at - 1)}
-					onOpen={openSession}
-					onToggleSettle={() => {
-						triage.set(
-							shown.away
-								? { session: shown.id, settled: false, snoozedUntil: 0 }
-								: { session: shown.id, settled: true },
-						);
-						show(at + 1 < cards.length ? at + 1 : at - 1);
-					}}
-					session={shown}
-				/>
+				<div className={styles.feedStage}>
+					<button
+						aria-label="Previous session"
+						className={styles.sideArrow}
+						data-ascend-feed-prev=""
+						disabled={at === 0}
+						onClick={() => show(at - 1)}
+						title="Previous session (Alt+←)"
+						type="button"
+					>
+						<ChevronLeftIcon />
+					</button>
+					<Card
+						away={shown.away}
+						key={shown.id}
+						onDone={() => show(at + 1 < cards.length ? at + 1 : at - 1)}
+						onOpen={openSession}
+						onToggleSettle={() => {
+							triage.set(
+								shown.away
+									? { session: shown.id, settled: false, snoozedUntil: 0 }
+									: { session: shown.id, settled: true },
+							);
+							show(at + 1 < cards.length ? at + 1 : at - 1);
+						}}
+						session={shown}
+					/>
+					<button
+						aria-label="Next session"
+						className={styles.sideArrow}
+						data-ascend-feed-next=""
+						disabled={at === cards.length - 1}
+						onClick={() => show(at + 1)}
+						title="Next session (Alt+→)"
+						type="button"
+					>
+						<ChevronRightIcon />
+					</button>
+				</div>
 			)}
 		</div>
 	);

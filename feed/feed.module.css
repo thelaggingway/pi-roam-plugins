@@ -20,12 +20,62 @@
 }
 
 .feedHead,
-.feedCard,
 .feedEmpty,
 .feedError {
 	box-sizing: border-box;
 	inline-size: min(880px, 100%);
 	margin-inline: auto;
+}
+
+.feedStage {
+	display: grid;
+	flex: 1;
+	grid-template-columns: 48px minmax(0, 880px) 48px;
+	align-items: stretch;
+	justify-content: center;
+	gap: 16px;
+	inline-size: 100%;
+	min-block-size: 0;
+}
+
+.sideArrow {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	align-self: center;
+	inline-size: 44px;
+	block-size: 44px;
+	margin-inline: auto;
+	padding: 0;
+	border: 1px solid var(--ascend-line);
+	border-radius: 999px;
+	background: var(--semantic-color-background-surface);
+	color: var(--semantic-color-text-primary);
+	box-shadow: 0 4px 16px rgb(15 30 60 / 10%);
+	cursor: pointer;
+	transition:
+		border-color 140ms ease,
+		background-color 140ms ease,
+		transform 140ms ease,
+		opacity 140ms ease;
+}
+
+.sideArrow svg {
+	inline-size: 22px;
+	block-size: 22px;
+}
+
+.sideArrow:hover:not(:disabled) {
+	border-color: var(--ascend-primary);
+	background: var(--ascend-soft);
+	color: var(--ascend-accent);
+	transform: scale(1.04);
+}
+
+.sideArrow:disabled {
+	opacity: 0.25;
+	box-shadow: none;
+	cursor: default;
 }
 
 .feedEmpty {
@@ -126,6 +176,8 @@
 	display: flex;
 	flex: 1;
 	flex-direction: column;
+	box-sizing: border-box;
+	inline-size: 100%;
 	min-block-size: 0;
 	overflow: hidden;
 	border: 1px solid var(--ascend-line);
@@ -156,6 +208,17 @@
 
 .feedCard > header button {
 	padding-inline: 10px;
+}
+
+@media (width < 64rem) {
+	.feedStage {
+		grid-template-columns: minmax(0, 880px);
+		gap: 0;
+	}
+
+	.sideArrow {
+		display: none;
+	}
 }
 
 @media (width < 48rem) {
