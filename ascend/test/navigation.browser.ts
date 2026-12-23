@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
-import { BACKGROUND_CONTEXT as context, type PluginName, type SessionId } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT as context, type PluginName, type SessionId, until } from "@earendil-works/pi-roam/v1";
 import { ControlPlugins } from "@earendil-works/pi-roam/v1/control";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import {
@@ -10,12 +10,17 @@ import {
 	DESKTOP,
 	openPage,
 	owner,
+	PHONE,
 	TEST_MODEL_PROVIDER,
 	testModelProvider,
 	thingsStore,
 } from "@earendil-works/pi-roam/v1/testing";
+import { SessionStats, StatsRecorder } from "../../stats/contract.ts";
+import { speed } from "../../stats/format.ts";
+import { recordedRow } from "../../stats/test/response.ts";
 import { AscendApp, MyTriage } from "../contract.ts";
 
+const home = "[data-ascend-home-button]";
 const rows = "aside [data-ascend-session]";
 const row = (id: SessionId) => `aside [data-ascend-session="${id}"]`;
 const size = 53; // Pi Roam 1.10 pages selections by 50.
@@ -147,6 +152,20 @@ it("press warms one worker and A → B → A retains the paged rail and drafts w
 			"false",
 		);
 		const collapsed = 'document.querySelector("aside").hidden';
+		await browser.size({ ...DESKTOP, width: 1024 });
+		await browser.wait(collapsed);
+		await shortcut(browser, "b");
+		await browser.wait(`!${collapsed}`);
+		await browser.click('button[aria-label="Views and sessions"]');
+		await browser.wait(collapsed);
+		await browser.size({ ...DESKTOP, width: 1025 });
+		await browser.wait(`innerWidth===1025 && !${collapsed}`);
+		await browser.size({ ...DESKTOP, width: 1024 });
+		await browser.wait(collapsed);
+		await browser.click(home);
+		await browser.wait(`document.querySelector('[data-ascend-home-button][aria-current=page]') && ${collapsed}`);
+		await browser.size(DESKTOP);
+		await browser.wait(`!${collapsed} && probe.rail.isConnected && ${count}===${size - 1}`);
 		await shortcut(browser, "f");
 		await browser.wait(`document.querySelector("[data-ascend-feed]") && ${collapsed}`);
 		await shortcut(browser, "b");
@@ -161,6 +180,7 @@ it("press warms one worker and A → B → A retains the paged rail and drafts w
 		await browser.wait(collapsed);
 		await shortcut(browser, "c");
 		await browser.wait(`document.querySelectorAll("[data-ascend-card]").length===${size} && ${collapsed}`);
+		assert.ok(await browser.evaluate('document.querySelector("[data-ascend-home-button]").checkVisibility()'));
 		await browser.click(viewFilters);
 		await browser.type('[aria-label="Session filters"] [aria-label="Search sessions"]', "Session 42");
 		await browser.wait('document.querySelectorAll("[data-ascend-card]").length===1');
@@ -205,7 +225,7 @@ it("press warms one worker and A → B → A retains the paged rail and drafts w
 		await browser.wait(
 			`${count}===1 && document.querySelector("[data-ascend-feed-card]")?.dataset.ascendFeedCard==="${selected}"`,
 		);
-		await shortcut(browser, "h");
+		await browser.click(home);
 		await browser.wait(`document.querySelector("[data-ascend-home]") && !${collapsed}`);
 		assert.equal(
 			await browser.evaluate(`document.querySelector('aside [aria-label="Search sessions"]').value`),
@@ -224,7 +244,7 @@ it("press warms one worker and A → B → A retains the paged rail and drafts w
 
 it("creates a private BTW, syncs context, clears the link and restores Feed selection", async () => {
 	const page = await openPage(
-		{ plugins: [".", TEST_MODEL_PROVIDER], as: owner, viewport: DESKTOP, idleMs: 60000 },
+		{ plugins: [".", TEST_MODEL_PROVIDER], as: owner, viewport: { ...DESKTOP, width: 1440 }, idleMs: 60000 },
 		context,
 	);
 	const { server, browser } = page;
@@ -232,7 +252,7 @@ it("creates a private BTW, syncs context, clears the link and restores Feed sele
 		const store = await thingsStore(server.host, context);
 		await testModelProvider(server, { workspace: store.pi, by: page.as, script: ["BTW answered"] }, context);
 		const by = { kind: "person", person: page.as.person } as const;
-		for (const name of ["A", "B"]) {
+		for (const name of ["Long project name for the mobile layout check with more words than fit on one line", "B"]) {
 			await store.makeWorkspace(
 				{ kind: SessionWorkspace.name, workspace: store.pi, name, input: { model: null }, by },
 				context,
@@ -253,6 +273,51 @@ it("creates a private BTW, syncs context, clears the link and restores Feed sele
 			2,
 			"BTW must stay out of the sidebar",
 		);
+		await browser.wait(
+			'document.querySelector("[data-ascend-btw] [data-message]") && document.querySelector("[data-ascend-btw] [data-transcript-answer-foot]")',
+		);
+		const composer = "[data-ascend-btw] [data-message]";
+		const box = await browser.box(composer);
+		assert.ok(box.height > 0 && box.y > 0 && box.y + box.height <= 900, JSON.stringify(box));
+		await browser.click(composer);
+		const details = await browser.evaluate<{ session: SessionId; at: number }>(`(() => {
+			const pane = document.querySelector("[data-ascend-btw]");
+			const time = pane.querySelector("[data-transcript-answer-foot] time");
+			return { session: pane.dataset.ascendBtw, at: Date.parse(time.dateTime) };
+		})()`);
+		const response = await server.host.root(async (root) => {
+			const stats = await root.get(SessionStats, { session: details.session });
+			const list = await until(stats.responses, (value) => value.rows.length > 0, root);
+			return list.rows[0]!;
+		}, context);
+		assert.equal(response.at, details.at);
+		// Simulate a measured first round of this same turn. Faux's final response can take zero ms.
+		const recorder = await server.client({ kind: "worker", session: details.session }, context);
+		await recorder.root(async (ctx) => {
+			await (await ctx.get(StatsRecorder, { session: details.session })).record(
+				recordedRow(details.session, details.at - 1, "measured", { turn: response.turn, ttftMs: 800, output: 168 }),
+				ctx,
+			);
+		}, context);
+		const rate = speed(
+			((168 + (response.durationMs > 0 ? response.output : 0)) * 1000) / (2000 + response.durationMs),
+		);
+		await browser.wait(
+			`document.querySelector("[data-ascend-btw] [data-stats-answer]")?.textContent.includes("0.8s TTFT · ${rate}")`,
+		);
+		assert.ok(
+			await browser.evaluate(
+				'!!document.querySelector("[data-ascend-btw] [data-transcript-answer-foot] time") && !!document.querySelector("[data-ascend-btw] [data-transcript-quote]")',
+			),
+		);
+		await browser.click("[data-ascend-btw] [data-stats-chip]");
+		await browser.wait(`document.querySelector("[data-stats-context-popover]")?.innerText.includes("${rate}")`);
+		assert.ok(
+			await browser.evaluate(
+				'document.querySelector("[data-stats-context-popover]").innerText.includes("Session avg TTFT")',
+			),
+		);
+		await browser.click("[data-ascend-btw] [data-stats-chip]");
 		await browser.click('[data-ascend-btw] [title^="Pull latest"]');
 		await browser.wait(`document.querySelector('[data-ascend-btw]')?.innerText.includes("Synced latest")`);
 		await browser.evaluate(
@@ -279,6 +344,24 @@ it("creates a private BTW, syncs context, clears the link and restores Feed sele
 			await browser.evaluate('document.querySelector("[data-ascend-feed-card]").dataset.ascendFeedCard'),
 			selected,
 		);
+		await browser.size(PHONE);
+		await browser.wait('innerWidth===390 && document.querySelector("[data-ascend-feed-card]")');
+		const title = await browser.box("[data-feed-title]");
+		assert.ok(title.width > 200, JSON.stringify(title));
+		assert.ok(
+			await browser.evaluate(`(() => {
+			const page = document.querySelector("[data-feed-paging]");
+			const boxes = [...page.children].map(el => el.getBoundingClientRect());
+			const middle = b => b.y + b.height / 2;
+			return boxes.length === 3 && boxes.every(b =>
+				b.left >= 0 && b.right <= innerWidth && Math.abs(middle(b) - middle(boxes[0])) < 1
+			);
+		})()`),
+			"Feed count and both arrows should be on one visible line",
+		);
+		await browser.click(home);
+		await browser.wait('document.querySelector("[data-ascend-home]")');
+		await browser.size(DESKTOP);
 		await shortcut(browser, "u");
 		const reportReady = `document.querySelector("[data-stats-sessions]") || document.querySelector("[data-stats-history]")?.innerText.includes("No responses in this range")`;
 		await browser.wait(reportReady);
@@ -286,6 +369,8 @@ it("creates a private BTW, syncs context, clears the link and restores Feed sele
 			`[...document.querySelectorAll('[data-stats-history] button')].find(b=>b.textContent.includes('7 days')).click()`,
 		);
 		await browser.wait(reportReady);
+		await browser.click(home);
+		await browser.wait('document.querySelector("[data-ascend-home]")');
 		await browser.leave();
 		assert.deepEqual(browser.errors, []);
 		assert.deepEqual(server.errors, []);

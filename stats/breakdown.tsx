@@ -24,14 +24,7 @@ import { type Turn, totalsOf, turnsOf } from "./turns.ts";
 import { useContextUsage } from "./use-context.ts";
 import type { ViewUsageSummary } from "./view-usage.ts";
 
-const READ_CHIP = ["responses", "live"] as const;
 const READ_BREAKDOWN = ["responses", "toolSpans", "live"] as const;
-/** A session's figures as its chip needs them (avoids subscribing to unused `toolSpans`). */
-export function useSessionStats(session: SessionId) {
-	const params = useMemo(() => ({ session }), [session]);
-	return useHeld(SessionStats, params, READ_CHIP);
-}
-
 function useSessionBreakdown(session: SessionId) {
 	const params = useMemo(() => ({ session }), [session]);
 	return useHeld(SessionStats, params, READ_BREAKDOWN);

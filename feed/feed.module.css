@@ -132,6 +132,13 @@
 	line-height: 1.45;
 }
 
+.paging {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	margin-inline-start: auto;
+}
+
 .count {
 	flex: none;
 	color: var(--semantic-color-text-secondary);
@@ -240,9 +247,12 @@
 	}
 
 	.feedCard > header .names {
-		flex: 1 1 200px;
+		flex: 1 1 calc(100% - 116px);
 	}
 
+	.paging {
+		margin-inline: auto;
+	}
 	.feedCard > header .gap {
 		display: none;
 	}

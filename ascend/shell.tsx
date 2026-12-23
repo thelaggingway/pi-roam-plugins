@@ -40,6 +40,7 @@ import {
 	useMemo,
 	useRef,
 	useState,
+	useSyncExternalStore,
 } from "react";
 import { NewAcpSessionCommand } from "../acp/commands.web.ts";
 import { AcpSessionView } from "../acp/contract.ts";
@@ -49,6 +50,7 @@ import { AcpPickerBridgeContext } from "../shared/acp-bridge.ts";
 import { prepareSession } from "../shared/sessions/ahead.ts";
 import { type Session, type Sessions, usePi, useSessions } from "../shared/sessions/sessions.ts";
 import { Talk } from "../shared/sessions/talk.tsx";
+import { MeasuredSession } from "../stats/contract.web.ts";
 import {
 	type AcpSessionItem,
 	acpHarnessLabel,
@@ -136,6 +138,19 @@ export type Shell = {
 	readonly ask: (asked: Asked) => void;
 };
 
+// Keep the desktop rail mounted at split-screen widths. Only crossings of this breakpoint matter.
+let mediaQuery: MediaQueryList | undefined;
+function halfScreen() {
+	mediaQuery ??= matchMedia("(max-width: 1024px)");
+	return mediaQuery;
+}
+function watchWidth(change: () => void) {
+	const media = halfScreen();
+	media.addEventListener("change", change);
+	return () => media.removeEventListener("change", change);
+}
+const isHalfScreen = () => halfScreen().matches;
+
 export function AscendShell({ route, focus, path }: AppProps<Spot>) {
 	useChrome(false);
 	const added = useRegistry(AscendViews);
@@ -188,14 +203,16 @@ export function AscendShell({ route, focus, path }: AppProps<Spot>) {
 	const custom =
 		(at.view !== "home" && views.some((view) => view.id === at.view)) ||
 		(at.view === "settings" && fleet.controllerId !== undefined && at.piece[0] === fleet.controllerId);
+	const compact = useSyncExternalStore(watchWidth, isHalfScreen);
+	const railKey = `${at.view}:${compact}:${narrow}:${custom}`;
 	const [override, setOverride] = useState<{ view: string; open: boolean }>();
-	if (override && override.view !== at.view) setOverride(undefined);
-	const sidebarOpen = override?.view === at.view ? override.open : !custom;
+	if (override && override.view !== railKey) setOverride(undefined);
+	const sidebarOpen = override?.view === railKey ? override.open : !custom && !compact;
 	const toggleSidebar = () => {
 		if (narrow) {
 			if (drawer.isOpen("sidebar")) drawer.close();
 			else drawer.open("sidebar");
-		} else setOverride({ view: at.view, open: !sidebarOpen });
+		} else setOverride({ view: railKey, open: !sidebarOpen });
 	};
 	const preHold = usePreHold();
 	const prepare = useCallback(
@@ -279,7 +296,7 @@ export function AscendShell({ route, focus, path }: AppProps<Spot>) {
 	useCommand(FocusSearchCommand, () => {
 		if (zen) setZen(false);
 		if (narrow) drawer.open("sidebar");
-		else setOverride({ view: at.view, open: true });
+		else setOverride({ view: railKey, open: true });
 		requestAnimationFrame(() => {
 			const input = document.querySelector<HTMLInputElement>('aside [aria-label="Search sessions"]');
 			input?.focus();
@@ -340,6 +357,17 @@ export function AscendShell({ route, focus, path }: AppProps<Spot>) {
 						>
 							<MenuIcon />
 						</button>
+						<button
+							aria-label="Home"
+							aria-current={at.view === "home" ? "page" : undefined}
+							className={styles.icon}
+							data-ascend-home-button=""
+							title="Home (Alt+H)"
+							onClick={() => go(HOME)}
+							type="button"
+						>
+							<HomeIcon />
+						</button>
 						<Title shell={shell} />
 						<span className={styles.gap} />
 						<ViewsMenu shell={shell} side="bottom">
@@ -371,7 +399,11 @@ function ViewCommand({ command, onRun }: { readonly command: Command; readonly o
 
 // The placed frame already keys itself by session. Leave its focus, transcript and draft lifecycle to Pi.
 const SessionFrameView = memo(function SessionFrameView({ session }: { readonly session: SessionId }) {
-	return <SessionFrame session={session} />;
+	return (
+		<MeasuredSession session={session}>
+			<SessionFrame session={session} />
+		</MeasuredSession>
+	);
 });
 
 /** What shows, by its view. */
@@ -537,7 +569,7 @@ function Title({ shell }: { readonly shell: Shell }) {
 	return (
 		<>
 			<h1 className={styles.title} data-ascend-title="">
-				<Icon />
+				{spot.view === "home" ? null : <Icon />}
 				<span>{name}</span>
 			</h1>
 			{row === undefined ? null : (

@@ -25,7 +25,8 @@ import { useModalRouteHref } from "@earendil-works/pi-roam/v1/web/kit";
 import { useSessionAgent } from "@earendil-works/pi-roam/v1/web/sessions";
 import type { ComposerButtonProps } from "@earendil-works/pi-roam/v1/web/transcript";
 import { memo, useLayoutEffect, useMemo, useState } from "react";
-import { Breakdown, lastSpeed, liveSpeed, useSessionStats } from "./breakdown.tsx";
+import { useRecordedRows } from "./answer.ts";
+import { Breakdown } from "./breakdown.tsx";
 import {
 	type CompactionLevel,
 	compactionPresetsFor,
@@ -33,9 +34,10 @@ import {
 	parseCompactAtInput,
 	reserveFromCompactAt,
 } from "./compaction.ts";
-import { UNKNOWN } from "./contract.ts";
+import type { ResponseRow } from "./contract.ts";
 import { StatsChip, type StatsChipProps } from "./contract.web.ts";
-import { duration, money, orDash, percent, speed, tokens } from "./format.ts";
+import { meanTtft, tokensPerSecond } from "./figures.ts";
+import { duration, money, percent, speed, tokens } from "./format.ts";
 import { KINDS } from "./kinds.ts";
 import styles from "./stats.module.css";
 import { totalsOf } from "./turns.ts";
@@ -47,22 +49,23 @@ export function ComposerChip({ where }: ComposerButtonProps) {
 }
 
 // Run steps are reported by the agent, independently of transcript deltas. Only a change
-// into or out of compaction should update the chip.
-const CompactionMonitor = memo(function CompactionMonitor({
+// between idle, answering and compacting should update the chip.
+type Activity = "idle" | "live" | "compacting";
+const ActivityMonitor = memo(function ActivityMonitor({
 	session,
 	conversation,
 	onChange,
 }: {
 	readonly session: SessionId;
 	readonly conversation: ConversationKey;
-	readonly onChange: (active: boolean) => void;
+	readonly onChange: (activity: Activity) => void;
 }) {
 	const agent = useSessionAgent(session, ["conversations"] as const);
 	const run =
 		agent.kind === "ready"
 			? agent.held.data.conversations.rows.find((row) => row.conversation === conversation)?.run
 			: undefined;
-	const active = run?.kind === "busy" && run.work?.step.kind === "compacting";
+	const active = run?.kind !== "busy" ? "idle" : run.work?.step.kind === "compacting" ? "compacting" : "live";
 	useLayoutEffect(() => onChange(active), [onChange, active]);
 	return null;
 });
@@ -70,8 +73,7 @@ const CompactionMonitor = memo(function CompactionMonitor({
 export const Chip = memo(function Chip({ session, conversation }: StatsChipProps) {
 	const popup = usePopup();
 	const sheet = useSheet();
-	const hold = useSessionStats(session);
-	const data = hold.kind === "ready" ? hold.held.data : undefined;
+	const responses = useRecordedRows(session);
 	const {
 		rows,
 		convKey,
@@ -82,16 +84,15 @@ export const Chip = memo(function Chip({ session, conversation }: StatsChipProps
 		compactMethod,
 		setCompaction,
 		waitingForUsage,
-	} = useContextUsage(session, conversation, data?.responses.rows);
+	} = useContextUsage(session, conversation, responses);
 	const recordedTotals = useMemo(() => (rows === undefined ? undefined : totalsOf(rows)), [rows]);
-	const [isCompacting, setCompacting] = useState(false);
-	const live = data?.live ?? null;
+	const [activity, setActivity] = useState<Activity>("idle");
+	const isCompacting = activity === "compacting";
+
 	if (rows === undefined || recordedTotals === undefined || waitingForUsage) return null;
 
 	const hasRecorded = rows.length > 0;
 	const last = rows.at(-1);
-
-	const answering = live !== null && (conversation === undefined || live.conversation === conversation);
 
 	const totals = hasRecorded
 		? recordedTotals
@@ -108,24 +109,17 @@ export const Chip = memo(function Chip({ session, conversation }: StatsChipProps
 
 	const used = hasRecorded ? (last?.contextTokens ?? 0) : viewUsage.used;
 	const budget = effectiveCompactionBudget(used, windowSize, effectiveSetting);
-	const settled = last === undefined ? undefined : lastSpeed(last);
-	const now = (answering ? liveSpeed(live) : undefined) ?? settled;
-	const first = answering && live.ttftMs !== UNKNOWN ? live.ttftMs : (last?.ttftMs ?? UNKNOWN);
-
 	return (
 		<>
-			<CompactionMonitor session={session} conversation={convKey} onChange={setCompacting} />
+			<ActivityMonitor session={session} conversation={convKey} onChange={setActivity} />
 			<Popover.Root popup={popup}>
 				<Popover.Trigger
-					aria-label={`Context ${budget.compactAt > 0 ? percent(budget.usedShare) : "–"}, ${orDash(now, speed)}, ${money(totals.cost)}. Open context and compaction`}
+					aria-label={`Context ${budget.compactAt > 0 ? percent(budget.usedShare) : "–"}, ${money(totals.cost)}. Open context and compaction`}
 					className={styles.chip}
-					data-stats-chip={answering ? "live" : "idle"}
+					data-stats-chip={activity}
 				>
 					<RadialRing compacting={isCompacting} level={budget.level} share={budget.usedShare} />
-					{answering ? <span aria-hidden className={styles.live} /> : null}
-					<span>{budget.compactAt > 0 ? percent(budget.usedShare) : orDash(now, speed)}</span>
-					{budget.compactAt > 0 && now !== undefined ? <span className={styles.wide}>{speed(now)}</span> : null}
-					{first === UNKNOWN ? null : <span className={styles.wide}>TTFT {duration(first)}</span>}
+					<span>{budget.compactAt > 0 ? percent(budget.usedShare) : "–"}</span>
 				</Popover.Trigger>
 				<Popover.Portal>
 					<Popover.Positioner align="end" side="top" sideOffset={8}>
@@ -149,6 +143,7 @@ export const Chip = memo(function Chip({ session, conversation }: StatsChipProps
 								session={session}
 								setCompaction={setCompaction}
 								totals={totals}
+								responses={responses}
 							/>
 						</Popover.Popup>
 					</Popover.Positioner>
@@ -221,6 +216,7 @@ export function RadialRing({
 function ContextPopoverBody({
 	budget,
 	totals,
+	responses,
 	compactionSetting,
 	hasThreadOverride,
 	convKey,
@@ -234,6 +230,7 @@ function ContextPopoverBody({
 	readonly convKey: ConversationKey;
 	readonly budget: ReturnType<typeof effectiveCompactionBudget>;
 	readonly totals: ReturnType<typeof totalsOf>;
+	readonly responses: readonly ResponseRow[] | undefined;
 	readonly compactionSetting: CompactionSettings | null | undefined;
 	readonly hasThreadOverride: boolean;
 	readonly isCompacting: boolean;
@@ -255,6 +252,9 @@ function ContextPopoverBody({
 	const [notice, setNotice] = useState<string>();
 	const action = useAction();
 
+	const sessionTotals = useMemo(() => totalsOf(responses ?? []), [responses]);
+	const ttft = meanTtft(sessionTotals);
+	const rate = tokensPerSecond(sessionTotals);
 	const totalBilled = totals.input + totals.output + totals.cacheRead + totals.cacheWrite;
 	const presets = useMemo(() => compactionPresetsFor(budget.contextWindow), [budget.contextWindow]);
 
@@ -350,6 +350,18 @@ function ContextPopoverBody({
 					<dt>Session spend</dt>
 					<dd>{money(totals.cost)}</dd>
 				</div>
+				{ttft === undefined ? null : (
+					<div>
+						<dt>Session avg TTFT</dt>
+						<dd>{duration(ttft)}</dd>
+					</div>
+				)}
+				{rate === undefined ? null : (
+					<div>
+						<dt>Session avg speed</dt>
+						<dd>{speed(rate)}</dd>
+					</div>
+				)}
 			</dl>
 
 			<div className={styles.compactBox} data-stats-compact-box="">

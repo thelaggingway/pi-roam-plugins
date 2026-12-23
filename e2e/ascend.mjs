@@ -90,7 +90,7 @@ await page.keyboard.type("Reply with exactly: Ascend works");
 await page.keyboard.press("Enter");
 await page.locator("[data-stats-chip]").waitFor({ timeout: 60_000 });
 assert.equal(await shell.getAttribute("data-ascend"), "session");
-await page.waitForFunction(() => /\d tok\/s/.test(document.querySelector("[data-stats-chip=idle]")?.textContent ?? ""), null, { timeout: 60_000 });
+await page.waitForFunction(() => /\d tok\/s/.test(document.querySelector("[data-stats-answer]")?.textContent ?? ""), null, { timeout: 60_000 });
 assert.ok((await page.getByText("Ascend works", { exact: true }).count()) >= 1);
 await page.waitForTimeout(800);
 await page.screenshot({ path: `${SHOTS}ascend-session.png` });

@@ -16,6 +16,7 @@ import {
 	useMarkRead,
 } from "@earendil-works/pi-roam/v1/web/transcript";
 import { memo, useCallback, useEffect, useRef } from "react";
+import { MeasuredSession } from "../../stats/contract.web.ts";
 import styles from "./pieces.module.css";
 
 const NO_READ = [] as const;
@@ -42,22 +43,24 @@ export const Talk = memo(function Talk({
 	const quote = useCallback((quoted: Quote) => composer.current?.quote(quoted), []);
 	const pickModel = useCallback(() => composer.current?.pickModel(), []);
 	return (
-		<AttachDrop to={composer}>
-			<div className={styles.talk} data-session-talk={conversation}>
-				<Transcript
-					conversation={conversation}
-					onPickModel={may ? pickModel : undefined}
-					onQuote={may ? quote : undefined}
-					onShown={onShown}
-					session={session}
-				/>
-				{may ? (
-					<TranscriptDock>
-						<SessionComposer conversation={conversation} key={conversation} ref={composer} session={session} />
-					</TranscriptDock>
-				) : null}
-			</div>
-		</AttachDrop>
+		<MeasuredSession session={session} conversation={conversation}>
+			<AttachDrop to={composer}>
+				<div className={styles.talk} data-session-talk={conversation}>
+					<Transcript
+						conversation={conversation}
+						onPickModel={may ? pickModel : undefined}
+						onQuote={may ? quote : undefined}
+						onShown={onShown}
+						session={session}
+					/>
+					{may ? (
+						<TranscriptDock>
+							<SessionComposer conversation={conversation} key={conversation} ref={composer} session={session} />
+						</TranscriptDock>
+					) : null}
+				</div>
+			</AttachDrop>
+		</MeasuredSession>
 	);
 });
 

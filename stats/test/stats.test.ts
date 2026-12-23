@@ -15,43 +15,29 @@ import {
 import { HostResources, type ResponseRow, StatsHistory, StatsRecorder, UNKNOWN } from "../contract.ts";
 import { bucketStart, cacheHitRate, covered, meanTtft, niceTop, tokensPerSecond } from "../figures.ts";
 import { duration, money, percent, tokens } from "../format.ts";
-import { totalsOf, turnsOf } from "../turns.ts";
+import { answerTimings, totalsOf, turnsOf } from "../turns.ts";
+import { recordedRow } from "./response.ts";
 
 const session = ids.workspace("s1") as unknown as ResponseRow["session"];
 const other = ids.workspace("s2") as unknown as ResponseRow["session"];
 const at = Date.parse("2026-12-22T10:30:00Z");
-const row = (id: string, more: Partial<ResponseRow> = {}): ResponseRow => ({
-	id,
-	session,
-	conversation: "1",
-	turn: "t1",
-	at: epochOf(at),
-	provider: "p",
-	providerName: "bifrost",
-	model: "m",
-	thinking: "low",
-	input: 100,
-	output: 200,
-	reasoning: 50,
-	cacheRead: 300,
-	cacheWrite: 0,
-	costInput: 0.1,
-	costOutput: 0.2,
-	costCacheRead: 0,
-	costCacheWrite: 0,
-	costTotal: 0.3,
-	costBilled: false,
-	durationMs: 2000,
-	ttftMs: 500,
-	contextTokens: 600,
-	contextWindow: 1000,
-	stopReason: "stop",
-	toolMs: 0,
-	toolCalls: 0,
-	...more,
-});
-
+const row = (id: string, more: Partial<ResponseRow> = {}) => recordedRow(session, at, id, more);
 describe("the figures", () => {
+	it("matches exact answer times, using first request TTFT and measured throughput across tool rounds", () => {
+		const rows = [
+			row("start", { ttftMs: 800, toolCalls: 1 }),
+			row("end", { at: epochOf(at + 1), output: 136, ttftMs: 50 }),
+			row("other", { turn: "other", at: epochOf(at + 2), durationMs: 0, ttftMs: UNKNOWN }),
+		];
+		const map = answerTimings(rows);
+		assert.equal(map.get(at + 1), "0.8s TTFT · 84 tok/s");
+		assert.equal(map.has(at + 2), false);
+		assert.equal(map.has(at + 3), false);
+		const duplicate = [...rows, row("helper", { conversation: "2", at: epochOf(at + 1), ttftMs: UNKNOWN })];
+		assert.equal(answerTimings(duplicate).has(at + 1), false);
+		assert.equal(answerTimings(duplicate, "2").get(at + 1), "100 tok/s");
+		assert.equal(answerTimings([row("partial", { durationMs: 0, ttftMs: 42 })]).get(at), "42ms TTFT");
+	});
 	it("measures speed over response time, and leaves out what nobody measured", () => {
 		const totals = totalsOf([row("a"), row("b", { durationMs: 0, ttftMs: UNKNOWN })]);
 		assert.equal(tokensPerSecond(totals), 100);

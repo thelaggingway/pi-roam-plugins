@@ -114,8 +114,7 @@ export const Feed = threadView(function Feed({ piece, onPiece, openSession, thre
 					))}
 				</div>
 				{cards.length === 0 ? null : (
-					<>
-						<span className={pieces.gap} />
+					<div className={styles.paging} data-feed-paging="">
 						<button
 							aria-label="The one before"
 							className={pieces.icon}
@@ -145,7 +144,7 @@ export const Feed = threadView(function Feed({ piece, onPiece, openSession, thre
 						>
 							<ChevronRightIcon />
 						</button>
-					</>
+					</div>
 				)}
 			</header>
 			{threads.other}
@@ -257,7 +256,7 @@ function Card({
 				<span className={pieces.mark}>
 					<SessionMark reason={reason} status={markOf(session.row)} />
 				</span>
-				<span className={pieces.names}>
+				<span className={`${pieces.names} ${styles.names}`} data-feed-title="">
 					<span>{session.name}</span>
 					<small>
 						{session.projectName}, <TimeAgo at={session.at} />
@@ -271,7 +270,7 @@ function Card({
 				>
 					{cue.label}
 				</span>
-				<span className={pieces.gap} />
+				<span className={`${pieces.gap} ${styles.gap}`} />
 				{canSettle ? (
 					<Button
 						data-ascend-feed-settle=""
