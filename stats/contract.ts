@@ -157,5 +157,26 @@ export const StatsHistory = statsPlugin.remote("history", {
 	methods: { report: method(ReportRequest, Report) },
 });
 
+/** On-demand Pi host system resource snapshot (CPU %, memory, root disk) for the owner only. */
+export const HostSnapshot = obj({
+	cpuPercent: num({ min: 0, max: 100 }),
+	cpuCores: int({ min: 1 }),
+	load1: num({ min: 0 }),
+	memUsedBytes: int({ min: 0 }),
+	memTotalBytes: int({ min: 0 }),
+	diskUsedBytes: int({ min: 0 }),
+	diskTotalBytes: int({ min: 0 }),
+});
+export type HostSnapshot = Static<typeof HostSnapshot>;
+
+/** Owner-only on-demand sampler for Pi host CPU / Memory / Disk. Zero background polling when closed. */
+export const HostResources = statsPlugin.remote("host", {
+	version: 1,
+	params: {},
+	hostAddress: () => Server(),
+	admission: obj({}),
+	methods: { sample: method(obj({}), HostSnapshot) },
+});
+
 /** The full-page history. */
 export const StatsApp = statsPlugin.app("history");

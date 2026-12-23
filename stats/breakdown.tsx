@@ -2,11 +2,19 @@
 // row per turn. Drawn by the chip's drawer and by the side view.
 
 import type { SessionId } from "@earendil-works/pi-roam/v1";
-import { ErrorLine, NotAvailable, useHeld } from "@earendil-works/pi-roam/v1/web";
-import { useMemo } from "react";
-import { type LiveResponse, type ResponseRow, SessionStats, type Totals, UNKNOWN } from "./contract.ts";
+import { ErrorLine, NotAvailable, useAction, useHeld } from "@earendil-works/pi-roam/v1/web";
+import { useEffect, useEffectEvent, useMemo, useState } from "react";
+import {
+	HostResources,
+	type HostSnapshot,
+	type LiveResponse,
+	type ResponseRow,
+	SessionStats,
+	type Totals,
+	UNKNOWN,
+} from "./contract.ts";
 import { cacheHitRate, meanTtft, tokensPerSecond } from "./figures.ts";
-import { duration, money, orDash, percent, speed, tokens } from "./format.ts";
+import { duration, formatBytes, money, orDash, percent, speed, tokens } from "./format.ts";
 import { KINDS } from "./kinds.ts";
 import styles from "./stats.module.css";
 import { totalsOf, turnsOf } from "./turns.ts";
@@ -65,11 +73,13 @@ function Shown({
 				<p className={styles.empty}>
 					{live === null ? "No responses yet. Send a message and its figures show here." : "Answering…"}
 				</p>
+				<HostMonitor />
 			</div>
 		);
 	return (
 		<div className={`${styles.root} ${styles.breakdown}`} data-selectable="" data-stats-breakdown="">
 			<Context last={last} />
+			<HostMonitor />
 			<Tokens totals={totals} />
 			<Speed last={last} live={live} rows={rows} totals={totals} />
 			<Turns rows={rows} />
@@ -79,6 +89,63 @@ function Shown({
 				</p>
 			)}
 		</div>
+	);
+}
+
+const HOST_READ = [] as const;
+const HOST_POLL_MS = 3_000;
+
+/** On-demand Pi host CPU / Memory / Disk monitor (owner-only; polls only while Context breakdown is open). */
+function HostMonitor() {
+	const params = useMemo(() => ({}), []);
+	const hold = useHeld(HostResources, params, HOST_READ);
+	const sampleAction = useAction();
+	const [snap, setSnap] = useState<HostSnapshot>();
+	const canSample = hold.kind === "ready" ? hold.held.plain.sample : undefined;
+
+	const poll = useEffectEvent(async (call: NonNullable<typeof canSample>) => {
+		if (typeof document !== "undefined" && document.hidden) return;
+		const res = await sampleAction.overlap((ctx) => call({}, ctx));
+		if (res.kind === "done") setSnap(res.value);
+	});
+
+	useEffect(() => {
+		if (canSample === undefined) return;
+		void poll(canSample);
+		const timer = setInterval(() => void poll(canSample), HOST_POLL_MS);
+		return () => clearInterval(timer);
+	}, [canSample]);
+
+	if (hold.kind !== "ready" || snap === undefined) return null;
+	const cpuShare = Math.min(1, Math.max(0, snap.cpuPercent / 100));
+	const memShare = snap.memTotalBytes > 0 ? Math.min(1, snap.memUsedBytes / snap.memTotalBytes) : 0;
+	const diskShare = snap.diskTotalBytes > 0 ? Math.min(1, snap.diskUsedBytes / snap.diskTotalBytes) : 0;
+	return (
+		<section className={styles.hostSection} data-stats-host="">
+			<div className={styles.hostRow}>
+				<span className={styles.hostLabel}>CPU</span>
+				<Meter share={cpuShare} />
+				<span className={styles.hostValue} title={`${snap.cpuCores} cores · load ${snap.load1}`}>
+					{Math.round(snap.cpuPercent)}%
+				</span>
+			</div>
+			<div className={styles.hostRow}>
+				<span className={styles.hostLabel}>Memory</span>
+				<Meter share={memShare} />
+				<span className={styles.hostValue}>
+					{formatBytes(snap.memUsedBytes)} / {formatBytes(snap.memTotalBytes)}
+				</span>
+			</div>
+			{snap.diskTotalBytes > 0 ? (
+				<div className={styles.hostRow}>
+					<span className={styles.hostLabel}>Disk</span>
+					<Meter share={diskShare} />
+					<span className={styles.hostValue}>
+						{formatBytes(snap.diskUsedBytes)} / {formatBytes(snap.diskTotalBytes)}
+					</span>
+				</div>
+			) : null}
+		</section>
 	);
 }
 

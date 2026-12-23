@@ -12,7 +12,8 @@ import {
 	type PiRoamPrincipal,
 } from "@earendil-works/pi-roam/v1";
 import { admitOwner, callerKey, SessionAccess } from "@earendil-works/pi-roam/v1/server";
-import { SessionStats, StatsHistory, StatsRecorder } from "./contract.ts";
+import { HostResources, SessionStats, StatsHistory, StatsRecorder } from "./contract.ts";
+import { createHostSampler } from "./host.server.ts";
 import { LiveBoard, StatsStore, serveStore } from "./store.ts";
 
 const ADMITTED: Admission<Record<string, never>> = allow({});
@@ -63,6 +64,14 @@ export default defineFacet((host) => {
 			const store = self.get(StatsStore, {});
 			return { revision: store.revision, report: (request, ctx) => store.report(request, ctx) };
 		},
+		{ admit: admitOwner },
+	);
+	const sampleHost = createHostSampler();
+	host.serve(
+		HostResources,
+		() => ({
+			sample: async () => sampleHost(),
+		}),
 		{ admit: admitOwner },
 	);
 });

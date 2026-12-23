@@ -39,6 +39,21 @@ export function speed(tokensPerSecond: number): string {
 	return `${tokensPerSecond < 10 ? tokensPerSecond.toFixed(1) : Math.round(tokensPerSecond)} tok/s`;
 }
 
+/** Compact byte size with 3 significant figures: 512 MB, 9.12 GB, 30.8 GB, 127 GB. */
+export function formatBytes(bytes: number): string {
+	if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
+	const units = ["B", "KB", "MB", "GB", "TB"];
+	let value = bytes;
+	let unit = 0;
+	while (value >= 1024 && unit < units.length - 1) {
+		value /= 1024;
+		unit++;
+	}
+	if (unit === 0) return `${Math.round(value)} B`;
+	const formatted = value >= 100 ? String(Math.round(value)) : value >= 10 ? value.toFixed(1) : value.toFixed(2);
+	return `${formatted} ${units[unit]}`;
+}
+
 /** `value` as `format` says, a dash for none. */
 export function orDash(value: number | undefined, format: (value: number) => string): string {
 	return value === undefined ? "–" : format(value);
