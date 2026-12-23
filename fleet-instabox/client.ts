@@ -238,6 +238,7 @@ export class InstaboxClient {
 	/** Provision a new InstaBox sandbox with OpenAPI fields (`templateId`, `vcpus`, `memMiB`, `autoSuspendAfterSeconds`) and `Idempotency-Key`. */
 	async createMachine(
 		input: {
+			readonly githubSecret?: boolean;
 			readonly name?: string;
 			readonly templateId?: string;
 			readonly snapshotId?: string;
@@ -251,6 +252,7 @@ export class InstaboxClient {
 	): Promise<InstaboxApiMachine> {
 		const res = await this.#request<Record<string, unknown>>("POST", "/v1/machines", {
 			body: {
+				secrets: input.githubSecret ? ["GH_TOKEN"] : [],
 				...(input.name ? { name: input.name } : {}),
 				...(input.templateId ? { templateId: input.templateId } : {}),
 				...(input.snapshotId ? { snapshotId: input.snapshotId } : {}),

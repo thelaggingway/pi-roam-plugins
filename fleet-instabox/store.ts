@@ -98,6 +98,7 @@ export const StoredController = obj({
 	defaultTemplate: str(),
 	defaultSnapshotId: str(),
 	defaultAutoSuspendSeconds: int(),
+	githubSecret: opt(bool()),
 	deletionArmed: bool(),
 	deleteGracePeriodMs: int(),
 	sshGatewayHost: str(),
@@ -564,6 +565,7 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 					if (patch.defaultSnapshotId !== undefined) draft.defaultSnapshotId = patch.defaultSnapshotId;
 					if (patch.defaultAutoSuspendSeconds !== undefined)
 						draft.defaultAutoSuspendSeconds = patch.defaultAutoSuspendSeconds;
+					if (patch.githubSecret !== undefined) draft.githubSecret = patch.githubSecret;
 					if (patch.deletionArmed !== undefined) draft.deletionArmed = patch.deletionArmed;
 					if (patch.deleteGracePeriodMs !== undefined) draft.deleteGracePeriodMs = patch.deleteGracePeriodMs;
 					if (patch.sshGatewayHost !== undefined) draft.sshGatewayHost = patch.sshGatewayHost;

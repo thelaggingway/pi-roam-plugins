@@ -223,6 +223,8 @@ describe("fleet.instabox: provisioning, idempotency, and one-session-per-box", (
 			/already claimed|duplicate/i,
 		);
 
+		assert.deepEqual(api.counters.lastProvisionBody?.secrets, []);
+		await configureController(srv, { githubSecret: true });
 		// 3. Provision box B and test one-session-per-box uniqueness.
 		const boxB = await createMachine(srv, pi, "box-b", {
 			mode: "provision",
@@ -231,6 +233,7 @@ describe("fleet.instabox: provisioning, idempotency, and one-session-per-box", (
 			workspaceDir: workDir,
 		});
 
+		assert.deepEqual(api.counters.lastProvisionBody?.secrets, ["GH_TOKEN"]);
 		const session1 = "sess-one-111" as SessionId;
 		await asPersonOnMachine(srv, who, pi, boxA, async (ref, ctx) => {
 			const bound = await ref.bindSession!({ sessionId: session1 }, ctx);

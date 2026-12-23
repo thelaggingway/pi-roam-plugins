@@ -238,6 +238,7 @@ function BaseImageDefaults({ held }: { readonly held: ReadyController }) {
 	const [saved, setSaved] = useState(false);
 	const saving = useAction(held);
 	const arming = useAction(held);
+	const secret = useAction(held);
 
 	useEffect(() => {
 		setTemplate(cfg.defaultTemplate || "universal");
@@ -322,7 +323,24 @@ function BaseImageDefaults({ held }: { readonly held: ReadyController }) {
 				New VMs from Home and parent-thread <code>fleet_instabox__create_box</code> inherit the base snapshot ID if
 				set, otherwise the default template. Deleting a VM keeps all Pi Roam thread transcripts intact on your host.
 			</p>
-			<ErrorLine text={saving.error ?? arming.error} />
+			<div className={styles.defaultsHead}>
+				<h3>Secrets for new VMs</h3>
+				<Button
+					density="compact"
+					hierarchy="secondary"
+					pending={secret.pending}
+					type="button"
+					onClick={() => void secret.run((ctx) => held.plain.configure({ githubSecret: !cfg.githubSecret }, ctx))}
+				>
+					{cfg.githubSecret ? "Disable GH_TOKEN" : "Enable GH_TOKEN"}
+				</Button>
+			</div>
+			<p className={styles.headerSub}>
+				GitHub access: <strong>{cfg.githubSecret ? "On" : "Off"}</strong>. Applies immediately to future Fleet VMs,
+				including agent-created VMs. Existing VMs are unchanged. Only enable for trusted workloads: code in the VM
+				can use the GitHub permissions of your InstaBox proxy secret.
+			</p>
+			<ErrorLine text={secret.error ?? saving.error ?? arming.error} />
 		</div>
 	);
 }

@@ -248,6 +248,7 @@ export function controllerViewOf(stored: StoredController): ControllerConfigView
 		defaultTemplate: stored.defaultTemplate,
 		defaultSnapshotId: stored.defaultSnapshotId,
 		defaultAutoSuspendSeconds: stored.defaultAutoSuspendSeconds,
+		githubSecret: stored.githubSecret ?? false,
 		deletionArmed: stored.deletionArmed,
 		deleteGracePeriodMs: stored.deleteGracePeriodMs,
 		sshGatewayHost: stored.sshGatewayHost,
@@ -667,6 +668,7 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>): void {
 					const remote = await withClient(ctx, (client) =>
 						client.createMachine(
 							{
+								githubSecret: cfg.githubSecret === true,
 								...(input.machineName ? { name: input.machineName } : {}),
 								...(templateId ? { templateId } : {}),
 								...(snapshotId ? { snapshotId } : {}),
