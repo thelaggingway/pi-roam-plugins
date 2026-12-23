@@ -7,6 +7,8 @@ import {
 	sessionOf,
 	Workspace,
 } from "@earendil-works/pi-roam/v1";
+import { ThisDevice } from "@earendil-works/pi-roam/v1/environments";
+import { OneThing } from "@earendil-works/pi-roam/v1/server";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { owner, person, refused, testServer, thingsStore } from "@earendil-works/pi-roam/v1/testing";
 import { withChordHost } from "@earendil-works/pi-roam/v1/worker";
@@ -14,10 +16,10 @@ import { AgentTriage, type Listed } from "../agent-triage.ts";
 import { MyTriage } from "../contract.ts";
 import { triageTools } from "../worker.ts";
 
-it("offers exactly seven main-conversation code-mode triage tools", () => {
+it("offers exactly eight main-conversation code-mode triage tools", () => {
 	assert.deepEqual(
 		triageTools.map((t) => t.name).sort(),
-		["group", "labels", "list", "nest", "pin", "settle", "snooze"].map((name) => `ascend__triage__${name}`),
+		["group", "groups", "labels", "list", "nest", "pin", "settle", "snooze"].map((name) => `ascend__triage__${name}`),
 	);
 	assert.ok(triageTools.every((t) => t.scope === "main" && t.direct !== true));
 });
@@ -31,12 +33,17 @@ async function list(ctx: Context, args: Record<string, unknown> = {}) {
 	return ((await call(ctx, "list", args)) as { sessions: Listed[] }).sessions;
 }
 
-it("executes the seven tools as the calling worker and checks current access to both sides of every relation", async () => {
+it("executes the eight tools as the calling worker and checks current access to both sides of every relation", async () => {
 	const server = await testServer({ plugins: ["."] }, context);
 	try {
 		const alice = await owner(server, context);
 		const client = await server.client(alice, context);
 		const store = await thingsStore(server.host, context);
+		const machine = await server.host.root(
+			async (root) => (await root.get(OneThing, { kind: ThisDevice.name })).thing.value,
+			context,
+		);
+		assert.ok(machine);
 		const make = async (name: string) =>
 			sessionOf(
 				await store.makeWorkspace(
@@ -44,7 +51,12 @@ it("executes the seven tools as the calling worker and checks current access to 
 						kind: SessionWorkspace.name,
 						workspace: store.pi,
 						name,
-						input: { model: null },
+						input: {
+							model: null,
+							...(["Caller", "Implement", "Invisible"].includes(name)
+								? { location: { kind: "folder", location: { machine, folder: process.cwd() } } }
+								: {}),
+						},
 						by: { kind: "person", person: alice.person },
 					},
 					context,
@@ -84,6 +96,39 @@ it("executes the seven tools as the calling worker and checks current access to 
 		for (const id of [parent, child, side]) await grant(id, "editor");
 		await grant(viewer, "viewer");
 		const initial = await list(ctx);
+		assert.deepEqual(await list(ctx, { machine }), initial);
+		assert.deepEqual(await list(ctx, { machine: "tHiS Device" }), initial);
+		const implement = initial.find((row) => row.session === child)!;
+		assert.deepEqual(
+			[implement.machine, implement.machineName, implement.folder],
+			[machine, "This device", process.cwd()],
+		);
+		await client.root(async (root) => {
+			const ws = await root.get(Workspace, { workspace: child });
+			await ws.setRole!({ party, thing: machine, role: "none" }, root);
+		}, context);
+		const [redacted] = await list(ctx, { search: "Implement" });
+		assert.deepEqual([redacted?.machine, redacted?.machineName, redacted?.folder], [null, null, null]);
+		assert.deepEqual(await list(ctx, { machine, search: "Implement" }), []);
+		await client.root(async (root) => {
+			const ws = await root.get(Workspace, { workspace: child });
+			await ws.unsetRole!({ party, thing: machine }, root);
+		}, context);
+		assert.deepEqual(await list(ctx, { parent: secret }), []);
+		assert.deepEqual(await call(ctx, "groups", { action: "list" }), {
+			groups: [{ id: group, name: "Roadmap", color: "blue" }],
+		});
+		await refused(call(ctx, "groups", { action: "delete", name: "Roadmap" }), "invalid");
+		await refused(call(ctx, "groups", { action: "create", name: "  " }), "invalid");
+		await refused(call(ctx, "groups", { action: "create" }), "invalid");
+		const created = (await call(ctx, "groups", { action: "create", name: " New ", color: "red" })) as {
+			groups: { id: string }[];
+		};
+		const id = created.groups[0]!.id;
+		assert.ok(id && id !== group);
+		assert.deepEqual(created, { groups: [{ id, name: "New", color: "red" }] });
+		assert.equal(((await call(ctx, "groups", { action: "list" })) as typeof created).groups.length, 2);
+
 		assert.deepEqual(initial.map((row) => row.session).sort(), [from, child, parent, viewer].sort());
 		assert.equal(initial.find((row) => row.session === child)?.parent, null);
 		assert.ok(!JSON.stringify(initial).includes(secret));
@@ -104,6 +149,15 @@ it("executes the seven tools as the calling worker and checks current access to 
 		await call(ctx, "labels", { session: child, add: ["#Urgent", "urgent"], remove: ["DROP"] });
 		const [found] = await list(ctx, { status: "settled", group, label: "URGENT", search: "IMPLEM" });
 		assert.ok(found);
+		assert.deepEqual(
+			await list(ctx, { group: "rOadmap", parent, sinceMs: found.touchedAt, untilMs: found.touchedAt }),
+			[found],
+		);
+		assert.deepEqual(await list(ctx, { parent: child }), []);
+		assert.deepEqual(await list(ctx, { parent, sinceMs: found.touchedAt + 1 }), []);
+		assert.deepEqual(await list(ctx, { parent, untilMs: found.touchedAt - 1 }), []);
+		assert.deepEqual(await list(ctx, { machine: "unknown" }), []);
+
 		assert.equal(found.snoozed, true);
 		assert.deepEqual(found.labels.sort(), ["Existing", "Urgent"]);
 		assert.deepEqual(
@@ -137,6 +191,8 @@ it("executes the seven tools as the calling worker and checks current access to 
 			await ws.setRole!({ party: { kind: "person", person: bob.person }, role: "viewer" }, root);
 		}, context);
 		await refused(list(ctx), "forbidden");
+		await refused(call(ctx, "groups", { action: "list" }), "forbidden");
+		await refused(call(ctx, "groups", { action: "create", name: "Leak" }), "forbidden");
 		await refused(
 			list(withChordHost(await server.client({ kind: "worker", session: sessionOf(store.pi) }, context), context)),
 			"forbidden",

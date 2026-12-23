@@ -16,14 +16,18 @@ import {
 	union,
 	WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
-import { LABELS_CHANGE } from "./contract.ts";
+import { GROUP_CHANGE, LABELS_CHANGE, SessionGroup } from "./contract.ts";
 import { ascendPlugin } from "./plugin.ts";
 
 const status = oneOf("working", "needs", "idle", "settled");
 export const ListArgs = obj({
 	status: opt(status),
 	label: opt(str({ max: 32 })),
-	group: opt(str({ max: 40 })),
+	group: opt(str({ max: 60 })),
+	machine: opt(str({ min: 1, max: 200 })),
+	sinceMs: opt(int({ min: 0 })),
+	untilMs: opt(int({ min: 0 })),
+	parent: opt(SessionId),
 	project: opt(WorkspaceId),
 	search: opt(str({ max: 200 })),
 });
@@ -31,6 +35,10 @@ export type ListArgs = Static<typeof ListArgs>;
 export const Listed = obj({
 	session: SessionId,
 	name: str(),
+	touchedAt: int(),
+	machine: union([str(), nul()]),
+	machineName: union([str(), nul()]),
+	folder: union([str(), nul()]),
 	project: union([WorkspaceId, nul()]),
 	status,
 	pinned: bool(),
@@ -45,6 +53,13 @@ export const Listed = obj({
 });
 export type Listed = Static<typeof Listed>;
 export const ListResult = obj({ sessions: arr(Listed) });
+export const GroupsArgs = obj({
+	action: oneOf("list", "create"),
+	name: opt(GROUP_CHANGE.name),
+	color: opt(GROUP_CHANGE.color),
+});
+export type GroupsArgs = Static<typeof GroupsArgs>;
+export const GroupsResult = obj({ groups: arr(SessionGroup) });
 export const Settle = { session: SessionId, settled: bool() };
 export const Snooze = { session: SessionId, until: union([int({ min: 0 }), nul()]) };
 export const Pin = { session: SessionId, pinned: bool() };
@@ -66,5 +81,5 @@ export const AgentTriage = ascendPlugin.remote("agent-triage", {
 	hostAddress: () => Server(),
 	admission: obj({ from: SessionId }),
 	state: {},
-	methods: { list: method(ListArgs, ListResult), change: method(Change) },
+	methods: { list: method(ListArgs, ListResult), groups: method(GroupsArgs, GroupsResult), change: method(Change) },
 });

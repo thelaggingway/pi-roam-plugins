@@ -2,12 +2,15 @@
 // grants before exposing any name, relation or triage metadata to the worker.
 import {
 	allow,
+	type CallerKey,
 	type Ctx,
 	callerKeyOf,
 	constant,
 	deny,
 	type FacetHost,
 	forbidden,
+	invalid,
+	isChordError,
 	NO_THING,
 	type PersonId,
 	PI_WORKSPACE,
@@ -19,9 +22,10 @@ import {
 	sessionOf,
 	type WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
-import { ServerRuntime, Things, WorkspaceKindOf } from "@earendil-works/pi-roam/v1/server";
-import { type SessionSummary, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
-import { AgentTriage, type Change, type ListArgs, type Listed } from "./agent-triage.ts";
+import { Machine } from "@earendil-works/pi-roam/v1/environments";
+import { ServerRuntime, SessionAccess, Things, WorkspaceKindOf } from "@earendil-works/pi-roam/v1/server";
+import { AgentKind, type SessionSummary, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
+import { AgentTriage, type Change, type GroupsArgs, type ListArgs, type Listed } from "./agent-triage.ts";
 import { EverySession } from "./contract.ts";
 import { ascendPlugin } from "./plugin.ts";
 import { sessionStatusOf } from "./tree.ts";
@@ -65,7 +69,37 @@ async function access(from: SessionId, root: Root) {
 		return true;
 	}
 	if (!(await permits(from, "present"))) throw unavailable();
-	return { person, permits };
+	// Workspace visibility alone grants neither agent details nor machine access.
+	async function readableAgent(session: SessionId, callerKey: CallerKey) {
+		const ref = await root.get(SessionAccess, { session, callerKey });
+		try {
+			const answer = ref.answer.value;
+			return answer?.ticks.includes("read") ? answer.agentThing : undefined;
+		} finally {
+			ref.release();
+		}
+	}
+	async function locationOf(session: SessionId) {
+		try {
+			const thing = await readableAgent(session, agent);
+			if (!thing || thing !== (await readableAgent(session, human))) return null;
+			const held = await root.get(AgentKind.contract, { workspace: session, thing });
+			const location = held.location.value;
+			held.release();
+			if (!location) return null;
+			const { machine, folder } = location;
+			const target = { workspace: session, thing: machine };
+			const work = await things.answerOf({ ...target, callerKey: agent }, root);
+			if (work?.implements !== Machine.name || !work.ticks.includes("work")) return null;
+			const read = await things.answerOf({ ...target, callerKey: human }, root);
+			if (read?.implements !== Machine.name || !read.ticks.includes("read")) return null;
+			return { machine, folder, machineName: read.name };
+		} catch (error) {
+			if (isChordError(error, "forbidden") || isChordError(error, "unavailable")) return null;
+			throw error;
+		}
+	}
+	return { person, permits, locationOf };
 }
 
 async function visible(from: SessionId, permits: Awaited<ReturnType<typeof access>>["permits"], root: Root) {
@@ -90,7 +124,7 @@ async function visible(from: SessionId, permits: Awaited<ReturnType<typeof acces
 }
 
 async function list(from: SessionId, args: ListArgs, root: Root) {
-	const { person, permits } = await access(from, root);
+	const { person, permits, locationOf } = await access(from, root);
 	const rows = await visible(from, permits, root);
 	const data = await (await root.get(TriageStore, {})).snapshot({ person }, root);
 	for (const { btw } of data.btwLinks) rows.delete(btw);
@@ -112,6 +146,8 @@ async function list(from: SessionId, args: ListArgs, root: Root) {
 	const projects = new Map<WorkspaceId, boolean>();
 	const sessions: Listed[] = [];
 	const now = Date.now();
+	const filterGroup = args.group?.toLowerCase();
+	const filterMachine = args.machine?.toLowerCase();
 	for (const [session, row] of rows) {
 		const { name, parent: project, attention } = row;
 		const kept = triage.get(session);
@@ -125,9 +161,17 @@ async function list(from: SessionId, args: ListArgs, root: Root) {
 		const status = sessionStatusOf({ id: session, name, project, projectName: "", state, answeredAt }, kept, now);
 		const group = kept?.group ?? "";
 		const tags = labels.get(session) ?? [];
+		const groupName = groups.get(group) ?? "";
+		const parent = kept?.parent as SessionId | undefined;
+		const touchedAt = state === "working" ? now : row.touchedAt;
 		if (
 			(args.status && status !== args.status) ||
-			(args.group !== undefined && args.group !== group) ||
+			(filterGroup !== undefined &&
+				filterGroup !== group.toLowerCase() &&
+				filterGroup !== groupName.toLowerCase()) ||
+			(args.parent && (!rows.has(args.parent) || parent !== args.parent)) ||
+			(args.sinceMs !== undefined && touchedAt < args.sinceMs) ||
+			(args.untilMs !== undefined && touchedAt > args.untilMs) ||
 			(args.label && !tags.some((tag) => tag.toLowerCase() === args.label?.toLowerCase())) ||
 			(args.search && !name.toLowerCase().includes(args.search.toLowerCase()))
 		)
@@ -135,20 +179,30 @@ async function list(from: SessionId, args: ListArgs, root: Root) {
 		if (!projects.has(project)) projects.set(project, await permits(project, "present"));
 		const shown = projects.get(project) ? project : null;
 		if (args.project && shown !== args.project) continue;
-		const parent = kept?.parent as SessionId | undefined;
+		const location = await locationOf(session);
+		if (
+			filterMachine &&
+			filterMachine !== location?.machine.toLowerCase() &&
+			filterMachine !== location?.machineName.toLowerCase()
+		)
+			continue;
 		const settledAt = kept?.settledAt ?? 0;
 		const snoozedUntil = kept?.snoozedUntil ?? 0;
 		sessions.push({
 			session,
 			name,
 			project: shown,
+			touchedAt,
+			machine: location?.machine ?? null,
+			machineName: location?.machineName ?? null,
+			folder: location?.folder ?? null,
 			status,
 			pinned: kept?.pinned ?? false,
 			settled: settledAt > 0 && answeredAt <= settledAt,
 			snoozed: snoozedUntil > now,
 			snoozedUntil,
 			group,
-			groupName: groups.get(group) ?? "",
+			groupName,
 			labels: tags,
 			parent: parent && rows.has(parent) ? parent : null,
 			children: children.get(session) ?? [],
@@ -157,6 +211,21 @@ async function list(from: SessionId, args: ListArgs, root: Root) {
 	// The source may have become shared during a long list.
 	if ((await solePerson(from, root)) !== person) throw unavailable();
 	return { sessions };
+}
+
+async function groups(from: SessionId, args: GroupsArgs, root: Root) {
+	const { person, permits } = await access(from, root);
+	const store = await root.get(TriageStore, {});
+	if (args.action === "list") {
+		const { groups } = await store.snapshot({ person, groupsOnly: true }, root);
+		return { groups };
+	}
+	if (!(await permits(from, "rename"))) throw unavailable();
+	const name = args.name?.trim();
+	if (!name) throw invalid("args", "ascend: a group needs a name");
+	const color = args.color ?? "gray";
+	const { id } = await store.saveGroup({ person, name, color }, root);
+	return { groups: [{ id, name, color }] };
 }
 
 async function change(from: SessionId, args: Change, root: Root) {
@@ -196,6 +265,7 @@ export function serveAgentTriage(host: FacetHost<PiRoamPrincipal>) {
 			const runtime = self.registry(ServerRuntime);
 			return {
 				list: (args, ctx) => runtime.value.host.root((root) => list(from, args, root), ctx),
+				groups: (args, ctx) => runtime.value.host.root((root) => groups(from, args, root), ctx),
 				change: (args, ctx) => runtime.value.host.root((root) => change(from, args, root), ctx),
 			};
 		},

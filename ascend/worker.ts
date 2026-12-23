@@ -6,6 +6,8 @@ import {
 	AgentTriage,
 	type Change,
 	Group,
+	GroupsArgs,
+	GroupsResult,
 	Labels,
 	ListArgs,
 	ListResult,
@@ -19,7 +21,7 @@ import { ascendPlugin } from "./plugin.ts";
 const namespace = {
 	name: "ascend__triage",
 	description:
-		"Organize accessible Pi sessions for the sole person in this session. Changes need Editor on each target. No archive or deletion.",
+		"Organize accessible Pi sessions for the sole person in this session. Changes need Editor on each target. No archive or deletion. Spawn with pi__sessions__session__make, organize with ascend__triage__nest/group/labels, then coordinate with pi__agent_to_agent__messages__send.",
 };
 const write = { scope: "main", structuredOutputSchema: obj({ session: SessionId }) } as const;
 
@@ -33,12 +35,22 @@ export const triageTools = [
 		name: "ascend__triage__list",
 		scope: "main",
 		description:
-			"List visible sessions and their triage. Filter by status, label, group ID, project ID or name search. Times are Unix milliseconds.",
+			"List visible sessions and their triage. Filter by status, label, group or machine ID/name, project ID, direct parent or name search. sinceMs/untilMs include both endpoints (Unix ms, active sessions count as now).",
 		parameters: ListArgs,
 		structuredOutputSchema: ListResult,
 		replay: "safe",
 		execute: async (args, _api, context) =>
 			answered(await chord(async (ctx) => (await ctx.get(AgentTriage, {})).list(args, ctx), context)),
+	}),
+	defineTool({
+		name: "ascend__triage__groups",
+		scope: "main",
+		description:
+			"List your groups, or create a new group with a name and optional color and return it. Use its ID to group sessions.",
+		parameters: GroupsArgs,
+		structuredOutputSchema: GroupsResult,
+		execute: async (args, _api, context) =>
+			answered(await chord(async (ctx) => (await ctx.get(AgentTriage, {})).groups(args, ctx), context)),
 	}),
 	defineTool({
 		...write,

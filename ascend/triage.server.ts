@@ -14,6 +14,7 @@ import {
 	invalid,
 	method,
 	obj,
+	opt,
 	or,
 	PersonId,
 	type PiRoamPrincipal,
@@ -83,10 +84,10 @@ export const TriageStore = ascendPlugin.local("triage-store", {
 		set: method(obj({ person: PersonId, ...TRIAGE_CHANGE })),
 		hasSideChat: method(obj({ person: PersonId, sessions: arr(SessionId, { max: 2 }) }), bool()),
 		snapshot: method(
-			obj({ person: PersonId }),
+			obj({ person: PersonId, groupsOnly: opt(bool()) }),
 			obj({
 				rows: arr(Triage),
-				groups: arr(obj({ id: str(), name: str() })),
+				groups: arr(SessionGroup),
 				labels: arr(SessionLabel),
 				btwLinks: arr(BtwLink),
 			}),
@@ -211,22 +212,23 @@ export function serveTriage(host: FacetHost<PiRoamPrincipal>): void {
 							return true;
 					return false;
 				}, ctx),
-			snapshot: ({ person }, ctx) =>
+			snapshot: ({ person, groupsOnly }, ctx) =>
 				self.tx(async (tx) => {
 					const kept: Triage[] = [],
-						groupsOf: { id: string; name: string }[] = [],
+						groupsOf: SessionGroup[] = [],
 						labels: SessionLabel[] = [],
 						btwLinks: BtwLink[] = [];
+					for await (const { id, name, color } of tx.rows(
+						groups,
+						query(Groups).where((r) => eq(r.person, person)),
+					))
+						groupsOf.push({ id, name, color: COLORS.find((one) => one === color) ?? "gray" });
+					if (groupsOnly) return { rows: kept, groups: groupsOf, labels, btwLinks };
 					for await (const { person: _person, ...row } of tx.rows(
 						rows,
 						query(Rows).where((r) => eq(r.person, person)),
 					))
 						kept.push(row);
-					for await (const { id, name } of tx.rows(
-						groups,
-						query(Groups).where((r) => eq(r.person, person)),
-					))
-						groupsOf.push({ id, name });
 					for await (const { session, label } of tx.rows(
 						labelsTable,
 						query(SessionLabels).where((r) => eq(r.person, person)),
