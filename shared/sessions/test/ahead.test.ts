@@ -24,6 +24,21 @@ describe("session navigation", () => {
 			[SessionModels.name, { workspace: id, agents: "own" }, ["listed", "complete"]],
 		]);
 	});
+	it("warms the current main on A → B → A even if A switched trees while away", () => {
+		const other = uuidv7() as SessionId;
+		for (const [session, main] of [
+			[id, "first"],
+			[other, "second"],
+			[id, "fork"],
+		] as const) {
+			const actual: unknown[] = [];
+			prepareSession((type, params) => actual.push([type.name, params]), session, { summary: { main } });
+			assert.deepEqual(actual.slice(1, 3), [
+				[AgentConversation.name, { session, conversation: main }],
+				[ConversationChoice.name, { session, conversation: main }],
+			]);
+		}
+	});
 	it("uses root before a first summary and an explicit helper over main", () => {
 		const row = { summary: null };
 		assert.deepEqual(held(row)[1], [AgentConversation.name, { session: id, conversation: ROOT_MAIN }, []]);
