@@ -1,20 +1,87 @@
-// Clean, single-purpose Home: greeting + live working/waiting line + unified composer (supporting both
-// native Pi sessions via `StartComposer` and Architecture-C ACP launches via the Model Picker's ACP tabs).
-// Feed is the single triage queue; Home never duplicates the session list.
+// Ascend Home: clean composer (native Pi + Architecture-C ACP launch tabs), compact T3-style Activity strip
+// (Ready for review / Working / All recent with 6h | 24h | 3d | All window), Spaces (Groups or Projects) cards,
+// and an optional stale-idle "Review and settle" nudge banner.
 
 import { Button } from "@earendil-works/elanor-react";
-import { PI_WORKSPACE, type WorkspaceId } from "@earendil-works/pi-roam/v1";
-import { ErrorLine, SmartToyIcon, useAction, useWorkspace } from "@earendil-works/pi-roam/v1/web";
+import { type EpochMs, PI_WORKSPACE, type SessionId, type ThingId, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import {
+	AutoAwesomeIcon,
+	CheckIcon,
+	ConfirmSheet,
+	ErrorLine,
+	LayersIcon,
+	SmartToyIcon,
+	useAction,
+	useWorkspace,
+} from "@earendil-works/pi-roam/v1/web";
 import { StartComposer } from "@earendil-works/pi-roam/v1/web/coding";
+import { markOf, reasonOf, SessionMark, TimeAgo } from "@earendil-works/pi-roam/v1/web/sessions";
 import { useMemo, useState } from "react";
 import { AcpSessionKind } from "../acp/contract.ts";
 import { type AcpLaunchPick, type AcpPickerBridge, AcpPickerBridgeContext } from "../shared/acp-bridge.ts";
-import { acpHarnessLabel, acpStatusToState } from "./acp-sessions.tsx";
+import type { Session } from "../shared/sessions/sessions.ts";
+import { type AcpSessionItem, acpHarnessLabel, acpStatusToState } from "./acp-sessions.tsx";
 import styles from "./ascend.module.css";
+import type { SessionGroup } from "./contract.ts";
 import { type Look, sanitizeWallpaperUrl } from "./look.ts";
 import { acpSpot, sessionSpot } from "./route.ts";
 import type { Shell } from "./shell.tsx";
-import { isAway } from "./tree.ts";
+import { filterBulkEligibleSessions, isAway, NO_FILTER } from "./tree.ts";
+
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
+const COLLAPSED_ROWS = 6;
+
+type HomeTab = "review" | "working" | "recent";
+type HomeWindow = "6h" | "24h" | "3d" | "all";
+
+const HOME_WINDOWS: readonly { readonly value: HomeWindow; readonly label: string; readonly ms: number | null }[] = [
+	{ value: "6h", label: "6h", ms: 6 * HOUR },
+	{ value: "24h", label: "24h", ms: DAY },
+	{ value: "3d", label: "3d", ms: 3 * DAY },
+	{ value: "all", label: "All", ms: null },
+];
+
+const GROUP_COLOR_HEX: Record<SessionGroup["color"], string> = {
+	gray: "#64748b",
+	red: "#dc2626",
+	orange: "#d97706",
+	green: "#059669",
+	blue: "#2563eb",
+	violet: "#7c3aed",
+};
+
+type ActivityRow =
+	| {
+			readonly kind: "pi";
+			readonly key: string;
+			readonly title: string;
+			readonly meta: string;
+			readonly at: number;
+			readonly state: Session["state"];
+			readonly unread: boolean;
+			readonly session: Session;
+	  }
+	| {
+			readonly kind: "acp";
+			readonly key: string;
+			readonly title: string;
+			readonly meta: string;
+			readonly at: number;
+			readonly state: "waiting" | "failed" | "working" | "quiet";
+			readonly unread: false;
+			readonly item: AcpSessionItem;
+	  };
+
+type SpaceTile = {
+	readonly kind: "group" | "project";
+	readonly id: string;
+	readonly name: string;
+	readonly color: string;
+	readonly needsCount: number;
+	readonly workingCount: number;
+	readonly totalCount: number;
+};
 
 export function Wallpaper({ look }: { readonly look: Look }) {
 	const url = sanitizeWallpaperUrl(look.wallpaperUrl);
@@ -35,19 +102,165 @@ export function Wallpaper({ look }: { readonly look: Look }) {
 }
 
 export function Home({ shell }: { readonly shell: Shell }) {
-	const { sessions, acpSessions, acpProviders, look, go, pi, triage, views } = shell;
-	const rows = sessions.rows.filter((session) => !isAway(session, triage.of.get(session.id), Date.now()));
+	const { sessions, acpSessions, acpProviders, agents, look, go, pi, triage, views, setFilter, ask } = shell;
+	const [now] = useState(() => Date.now());
+	const [homeWindow, setHomeWindow] = useState<HomeWindow>("6h");
+	const [tab, setTab] = useState<HomeTab | undefined>();
+	const [showAllRows, setShowAllRows] = useState(false);
+	const [showAllSpaces, setShowAllSpaces] = useState(false);
+	const [confirmSweep, setConfirmSweep] = useState(false);
+	const [acpPick, setAcpPick] = useState<AcpLaunchPick>();
+
+	const activePi = useMemo(
+		() => sessions.rows.filter((session) => !isAway(session, triage.of.get(session.id), now)),
+		[sessions.rows, triage.of, now],
+	);
+
 	const waiting =
-		rows.filter(({ state }) => state === "waiting" || state === "failed").length +
+		activePi.filter(({ state }) => state === "waiting" || state === "failed").length +
 		acpSessions.filter(({ status }) => {
 			const s = acpStatusToState(status);
 			return s === "waiting" || s === "failed";
 		}).length;
 	const working =
-		rows.filter(({ state }) => state === "working").length +
+		activePi.filter(({ state }) => state === "working").length +
 		acpSessions.filter(({ status }) => status === "running").length;
 	const hasFeed = views.some((v) => v.id === "feed");
-	const [acpPick, setAcpPick] = useState<AcpLaunchPick>();
+
+	const windowMs = HOME_WINDOWS.find((w) => w.value === homeWindow)?.ms ?? null;
+
+	const allActivity = useMemo<ActivityRow[]>(() => {
+		const list: ActivityRow[] = [];
+		for (const session of activePi) {
+			const kept = triage.of.get(session.id);
+			const machine = agents.get(session.id)?.machine;
+			const metaParts = [session.projectName];
+			if (machine !== undefined && machine !== "") metaParts.push(machine);
+			list.push({
+				kind: "pi",
+				key: `pi:${session.id}`,
+				title: session.name,
+				meta: metaParts.join(" · "),
+				at: session.at,
+				state: session.state,
+				unread: kept?.unread === true,
+				session,
+			});
+		}
+		for (const item of acpSessions) {
+			const state = acpStatusToState(item.status);
+			list.push({
+				kind: "acp",
+				key: `acp:${item.id}`,
+				title: item.name,
+				meta: `${acpHarnessLabel(item.harness)} · ${item.model || "ACP"}`,
+				at: item.updatedAt,
+				state,
+				unread: false,
+				item,
+			});
+		}
+		list.sort((a, b) => b.at - a.at);
+		return list;
+	}, [activePi, acpSessions, triage.of, agents]);
+
+	const recentRows = useMemo(
+		() => allActivity.filter((row) => windowMs === null || row.state === "working" || now - row.at <= windowMs),
+		[allActivity, windowMs, now],
+	);
+	const workingRows = useMemo(() => recentRows.filter((row) => row.state === "working"), [recentRows]);
+	const reviewRows = useMemo(
+		() =>
+			recentRows.filter(
+				(row) => row.state === "waiting" || row.state === "failed" || row.state === "ready" || row.unread,
+			),
+		[recentRows],
+	);
+
+	const activeTab: HomeTab = tab ?? (workingRows.length > 0 ? "working" : reviewRows.length > 0 ? "review" : "recent");
+	const shownRows = activeTab === "working" ? workingRows : activeTab === "review" ? reviewRows : recentRows;
+	const visibleRows = showAllRows ? shownRows : shownRows.slice(0, COLLAPSED_ROWS);
+
+	// Spaces: show user's Groups when any exist; otherwise summarize active Projects.
+	const spaceStats = useMemo<SpaceTile[]>(() => {
+		if (triage.groups.length > 0) {
+			const stats = triage.groups.map((group): SpaceTile => {
+				let needsCount = 0;
+				let workingCount = 0;
+				let totalCount = 0;
+				for (const session of activePi) {
+					if (triage.of.get(session.id)?.group !== group.id) continue;
+					totalCount++;
+					if (session.state === "working") workingCount++;
+					if (session.state === "waiting" || session.state === "failed") needsCount++;
+				}
+				return {
+					kind: "group",
+					id: group.id,
+					name: group.name,
+					color: GROUP_COLOR_HEX[group.color],
+					needsCount,
+					workingCount,
+					totalCount,
+				};
+			});
+			stats.sort(
+				(a, b) =>
+					b.workingCount - a.workingCount ||
+					b.needsCount - a.needsCount ||
+					b.totalCount - a.totalCount ||
+					a.name.localeCompare(b.name),
+			);
+			return stats;
+		}
+		const byProject = new Map<string, { name: string; needs: number; working: number; total: number }>();
+		for (const session of activePi) {
+			const entry = byProject.get(session.project) ?? {
+				name: session.projectName,
+				needs: 0,
+				working: 0,
+				total: 0,
+			};
+			entry.total++;
+			if (session.state === "working") entry.working++;
+			if (session.state === "waiting" || session.state === "failed") entry.needs++;
+			byProject.set(session.project, entry);
+		}
+		const palette = Object.values(GROUP_COLOR_HEX);
+		return [...byProject.entries()]
+			.map(
+				([id, s], idx): SpaceTile => ({
+					kind: "project",
+					id,
+					name: s.name,
+					color: palette[idx % palette.length] ?? "#2563eb",
+					needsCount: s.needs,
+					workingCount: s.working,
+					totalCount: s.total,
+				}),
+			)
+			.sort(
+				(a, b) =>
+					b.workingCount - a.workingCount ||
+					b.needsCount - a.needsCount ||
+					b.totalCount - a.totalCount ||
+					a.name.localeCompare(b.name),
+			);
+	}, [triage.groups, triage.of, activePi]);
+
+	const activeSpaces = useMemo(
+		() => spaceStats.filter((s) => s.workingCount > 0 || s.needsCount > 0 || s.totalCount > 0),
+		[spaceStats],
+	);
+	const visibleSpaces = showAllSpaces ? spaceStats : (activeSpaces.length > 0 ? activeSpaces : spaceStats).slice(0, 6);
+
+	// Stale idle sessions older than the chosen window (eligible for safe bulk settle).
+	const staleIdle = useMemo(() => {
+		if (windowMs === null) return filterBulkEligibleSessions([], "settle", triage.of, now, sessions.rows);
+		const cutoff = now - windowMs;
+		const older = activePi.filter((s) => s.state !== "working" && s.state !== "waiting" && s.at <= cutoff);
+		return filterBulkEligibleSessions(older, "settle", triage.of, now, sessions.rows);
+	}, [windowMs, now, activePi, triage.of, sessions.rows]);
 
 	const bridge = useMemo<AcpPickerBridge>(
 		() => ({
@@ -58,6 +271,26 @@ export function Home({ shell }: { readonly shell: Shell }) {
 		}),
 		[acpProviders, acpPick],
 	);
+
+	const emptyText: Record<HomeTab, string> = {
+		review: "Nothing waiting for review in this window.",
+		working: "No sessions are working right now.",
+		recent: homeWindow === "all" ? "No active sessions yet." : `No activity in the last ${homeWindow}.`,
+	};
+
+	const openRow = (row: ActivityRow) => {
+		if (row.kind === "pi") go(sessionSpot(row.session.id));
+		else go(acpSpot(row.item.id, row.item.workspace));
+	};
+
+	const openSpace = (tile: SpaceTile) => {
+		if (tile.kind === "group") setFilter({ ...NO_FILTER, groups: [tile.id] });
+		else setFilter({ ...NO_FILTER, projects: [tile.id] });
+	};
+
+	const quickSettle = (sessionId: SessionId) => {
+		triage.set({ session: sessionId, settled: true });
+	};
 
 	return (
 		<div className={styles.home} data-ascend-home="">
@@ -103,8 +336,209 @@ export function Home({ shell }: { readonly shell: Shell }) {
 						</div>
 					</AcpPickerBridgeContext.Provider>
 				</div>
+
+				{allActivity.length > 0 ? (
+					<section aria-label="Recent sessions" className={styles.homeActivity} data-ascend-home-activity="">
+						<div className={styles.homeTabBar}>
+							<div className={styles.homeTabs} role="tablist">
+								{(
+									[
+										["review", "Ready for review", reviewRows.length],
+										["working", "Working", workingRows.length],
+										["recent", "All recent", recentRows.length],
+									] as const
+								).map(([value, label, count]) => (
+									<button
+										aria-selected={activeTab === value}
+										className={styles.homeTab}
+										key={value}
+										onClick={() => {
+											setTab(value);
+											setShowAllRows(false);
+										}}
+										role="tab"
+										type="button"
+									>
+										<span>{label}</span>
+										<b>{count}</b>
+									</button>
+								))}
+							</div>
+							<div className={styles.homeWindowBar}>
+								{HOME_WINDOWS.map((w) => (
+									<button
+										aria-pressed={homeWindow === w.value}
+										key={w.value}
+										onClick={() => setHomeWindow(w.value)}
+										type="button"
+									>
+										{w.label}
+									</button>
+								))}
+							</div>
+						</div>
+
+						{visibleRows.length === 0 ? (
+							<p className={styles.homeEmpty}>{emptyText[activeTab]}</p>
+						) : (
+							<div className={styles.homeRows}>
+								{visibleRows.map((row) => {
+									const statusTone =
+										row.state === "working"
+											? "working"
+											: row.state === "waiting" || row.state === "failed"
+												? "needs"
+												: row.state === "ready" || row.unread
+													? "ready"
+													: "idle";
+									const statusText =
+										row.state === "working"
+											? "Working"
+											: row.state === "failed"
+												? "Failed"
+												: row.state === "waiting"
+													? "Needs you"
+													: row.state === "ready" || row.unread
+														? "Ready"
+														: "Idle";
+									return (
+										<div className={styles.homeRow} key={row.key}>
+											<button className={styles.homeRowMain} onClick={() => openRow(row)} type="button">
+												<span className={styles.homeRowIcon}>
+													{row.kind === "pi" ? (
+														<SessionMark
+															reason={reasonOf(row.session.row)}
+															status={markOf(row.session.row)}
+														/>
+													) : (
+														<SmartToyIcon />
+													)}
+												</span>
+												<span className={styles.homeRowTitle}>{row.title}</span>
+												<span className={styles.homeRowMeta}>{row.meta}</span>
+												<span className={styles.homeRowState} data-tone={statusTone}>
+													{statusText}
+												</span>
+												<span className={styles.homeRowTime}>
+													<TimeAgo at={row.at as EpochMs} />
+												</span>
+											</button>
+											{row.kind === "pi" && row.state !== "working" && row.state !== "waiting" ? (
+												<button
+													aria-label={`Settle ${row.title}`}
+													className={styles.homeRowAction}
+													onClick={() => quickSettle(row.session.id)}
+													title="Settle: done, tuck out of the way"
+													type="button"
+												>
+													<CheckIcon />
+												</button>
+											) : null}
+										</div>
+									);
+								})}
+							</div>
+						)}
+
+						{shownRows.length > COLLAPSED_ROWS ? (
+							<button className={styles.homeMoreLink} onClick={() => setShowAllRows((v) => !v)} type="button">
+								{showAllRows ? "Show fewer" : `Show ${shownRows.length - COLLAPSED_ROWS} more`}
+							</button>
+						) : null}
+					</section>
+				) : null}
+
+				{spaceStats.length > 0 ? (
+					<section aria-label="Spaces" className={styles.homeSpaces} data-ascend-home-spaces="">
+						<div className={styles.homeSpacesHead}>
+							<h3>{triage.groups.length > 0 ? "Spaces" : "Projects"}</h3>
+							<div className={styles.homeSpacesActions}>
+								{spaceStats.length > visibleSpaces.length || showAllSpaces ? (
+									<button onClick={() => setShowAllSpaces((v) => !v)} type="button">
+										{showAllSpaces ? "Active only" : `All ${spaceStats.length}`}
+									</button>
+								) : null}
+								<button onClick={() => ask({ kind: "group" })} type="button">
+									<LayersIcon />
+									New group
+								</button>
+							</div>
+						</div>
+						<div className={styles.spaceGrid}>
+							{visibleSpaces.map((tile) => (
+								<button
+									className={styles.spaceCard}
+									key={`${tile.kind}:${tile.id}`}
+									onClick={() => openSpace(tile)}
+									type="button"
+								>
+									<SpaceRidge color={tile.color} />
+									<span className={styles.spaceCardTitle}>
+										<i style={{ background: tile.color }} />
+										<span>{tile.name}</span>
+									</span>
+									<span className={styles.spaceCardMeta}>
+										{tile.needsCount > 0 ? (
+											<b className={styles.spaceCardWait}>{tile.needsCount} need you · </b>
+										) : null}
+										{tile.workingCount > 0
+											? `${tile.workingCount} working`
+											: `${tile.totalCount} ${tile.totalCount === 1 ? "session" : "sessions"}`}
+									</span>
+								</button>
+							))}
+						</div>
+					</section>
+				) : null}
+
+				{staleIdle.eligible.length > 0 && homeWindow !== "all" ? (
+					<div className={styles.homeNudge} data-ascend-home-nudge="">
+						<span className={styles.homeNudgeText}>
+							<AutoAwesomeIcon />
+							<span>
+								<strong>{staleIdle.eligible.length}</strong> idle{" "}
+								{staleIdle.eligible.length === 1 ? "session" : "sessions"} older than {homeWindow}. Pinned and
+								working sessions are left alone.
+							</span>
+						</span>
+						<Button density="compact" hierarchy="secondary" onClick={() => setConfirmSweep(true)} type="button">
+							Review and settle
+						</Button>
+					</div>
+				) : null}
+
+				{confirmSweep ? (
+					<ConfirmSheet
+						act={`Settle ${staleIdle.eligible.length}`}
+						data={{ "data-ascend-home-sweep": "" }}
+						onClose={() => setConfirmSweep(false)}
+						onConfirm={async () => {
+							const fresh = filterBulkEligibleSessions(
+								staleIdle.eligible,
+								"settle",
+								triage.of,
+								Date.now(),
+								sessions.rows,
+							);
+							for (const s of fresh.eligible) {
+								triage.set({ session: s.id, settled: true });
+							}
+						}}
+						text={`Mark ${staleIdle.eligible.length} idle sessions older than ${homeWindow} as settled (they return automatically if they answer again). Pinned and working sessions are untouched.`}
+						title={`Settle ${staleIdle.eligible.length} idle sessions?`}
+					/>
+				) : null}
 			</div>
 		</div>
+	);
+}
+
+function SpaceRidge({ color }: { readonly color: string }) {
+	return (
+		<svg aria-hidden="true" className={styles.spaceRidge} preserveAspectRatio="none" viewBox="0 0 240 44">
+			<path d="M0 32 L34 16 L66 26 L108 10 L148 24 L192 14 L240 28 L240 44 L0 44 Z" fill={color} opacity="0.12" />
+			<path d="M0 36 L44 22 L86 30 L132 18 L178 28 L216 20 L240 32 L240 44 L0 44 Z" fill={color} opacity="0.18" />
+		</svg>
 	);
 }
 
@@ -125,7 +559,7 @@ export function AcpStartComposer({
 	readonly pick: AcpLaunchPick;
 	readonly onPickChange: (next: AcpLaunchPick) => void;
 	readonly onBack: () => void;
-	readonly onStarted: (thing: import("@earendil-works/pi-roam/v1").ThingId, workspace: WorkspaceId) => void;
+	readonly onStarted: (thing: ThingId, workspace: WorkspaceId) => void;
 }) {
 	const root = useWorkspace(pi, NO_READ);
 	const make = root.kind === "ready" ? root.held.can.make : undefined;
