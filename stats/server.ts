@@ -31,7 +31,11 @@ const compactionAccess: Admit<typeof CompactionDefaults, PiRoamPrincipal> = (_pa
 };
 
 const ownWorker: Admit<typeof StatsRecorder, PiRoamPrincipal> = ({ session }, principal) =>
-	constant(principal.kind === "worker" && principal.session === session ? ADMITTED : NO_ACCESS);
+	constant(
+		principal.kind === "server" || (principal.kind === "worker" && principal.session === session)
+			? ADMITTED
+			: NO_ACCESS,
+	);
 
 const reader: Admit<typeof SessionStats, PiRoamPrincipal> = ({ session }, principal, self) => {
 	if (principal.kind === "server") return constant(ADMITTED);

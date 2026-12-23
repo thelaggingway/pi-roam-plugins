@@ -163,6 +163,15 @@ export function buildHarnessEnv(options: {
 	if (!env.PATH) {
 		env.PATH = "/usr/local/bin:/usr/bin:/bin";
 	}
+	const hostLocalBin = path.join(homedir(), ".local", "bin");
+	if (existsSync(hostLocalBin) && !env.PATH.split(path.delimiter).includes(hostLocalBin)) {
+		env.PATH = `${hostLocalBin}${path.delimiter}${env.PATH}`;
+	}
+	const hostExecutorDir = path.join(homedir(), ".executor");
+	if (existsSync(hostExecutorDir)) {
+		env.EXECUTOR_KEY_STORAGE = "file";
+		env.EXECUTOR_NO_UPDATE_CHECK = "1";
+	}
 	const sslCertFile = process.env.SSL_CERT_FILE;
 	if (sslCertFile && existsSync(sslCertFile)) {
 		env.SSL_CERT_FILE = sslCertFile;

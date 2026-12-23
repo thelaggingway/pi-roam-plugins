@@ -16,14 +16,18 @@ import {
 	callerKeyOf,
 	defineFacet,
 	type EpochMs,
+	epochOf,
 	forbidden,
+	int,
 	invalid,
 	method,
 	nul,
+	num,
 	obj,
 	opt,
 	type PersonId,
 	type PiRoamPrincipal,
+	type SessionId,
 	sleep,
 	str,
 	type ThingId,
@@ -36,6 +40,7 @@ import { ServerRuntime, setRowFacts, Things, thingServer } from "@earendil-works
 import { MachineConnections, reachMachine } from "@earendil-works/pi-roam/v1/server/environments";
 import { placeReachNow, reachablePath } from "@earendil-works/pi-roam/v1/server/files";
 import { Secrets, valueUnavailable, withSecret } from "@earendil-works/pi-roam/v1/server/secrets";
+import { StatsRecorder } from "../stats/contract.ts";
 import {
 	canonicalizeProfileDir,
 	defaultBinaryForHarness,
@@ -69,6 +74,27 @@ const AcpHostBridge = acpPlugin.local("host-bridge", {
 			str(),
 		),
 		resolveThisDevice: method(obj({}), union([str(), nul()])),
+		recordStats: method(
+			obj({
+				thing: str(),
+				turnId: str(),
+				harness: str(),
+				model: str(),
+				thinking: str(),
+				at: int(),
+				inputTokens: int(),
+				outputTokens: int(),
+				cachedTokens: int(),
+				costUsd: num(),
+				durationMs: int(),
+				ttftMs: int(),
+				contextUsed: int(),
+				contextSize: int(),
+				stopReason: str(),
+				toolCalls: int(),
+			}),
+			nul(),
+		),
 	},
 });
 
@@ -134,13 +160,65 @@ export default defineFacet((host) => {
 				activeStore = storeRef;
 			},
 			() => {
-				if (activeStore === storeRef) activeStore = undefined;
+				if (activeStore === storeRef) {
+					activeStore = undefined;
+				}
 				void supervisor.closeAll();
 			},
 		);
 
 		return {
 			dataDir: async () => runtimeReg.value?.dataDir ?? path.join(process.cwd(), ".acp-data"),
+			recordStats: async (metrics, ctx) => {
+				try {
+					const recorder = await ctx.get(StatsRecorder, { session: metrics.thing as unknown as SessionId });
+					try {
+						const providerName =
+							metrics.harness === "antigravity"
+								? "Antigravity (ACP)"
+								: metrics.harness === "mistral-vibe"
+									? "Mistral Vibe (ACP)"
+									: "ACP";
+						await recorder.record(
+							{
+								id: `acp:${metrics.thing}:${metrics.turnId}`,
+								session: metrics.thing as unknown as SessionId,
+								conversation: "acp",
+								turn: metrics.turnId,
+								at: epochOf(metrics.at),
+								provider: `acp:${metrics.harness}`,
+								providerName,
+								model: metrics.model,
+								thinking: metrics.thinking,
+								input: metrics.inputTokens,
+								output: metrics.outputTokens,
+								reasoning: 0,
+								cacheRead: metrics.cachedTokens,
+								cacheWrite: 0,
+								costInput: 0,
+								costOutput: 0,
+								costCacheRead: 0,
+								costCacheWrite: 0,
+								costTotal: metrics.costUsd,
+								costBilled: metrics.costUsd > 0,
+								durationMs: metrics.durationMs,
+								ttftMs: metrics.ttftMs,
+								contextTokens: metrics.contextUsed,
+								contextWindow: metrics.contextSize,
+								stopReason: metrics.stopReason,
+								toolMs: 0,
+								toolCalls: metrics.toolCalls,
+							},
+							ctx,
+						);
+					} finally {
+						recorder.release();
+					}
+				} catch {
+					// Gracefully ignore when `stats` plugin is turned off.
+				}
+				return null;
+			},
 			resolveThisDevice: async (_args, ctx) => {
 				try {
 					const things = await ctx.get(Things, {});
@@ -734,7 +812,7 @@ export default defineFacet((host) => {
 		},
 		implement: ({ thing, workspace, caller, self: objSelf }) => {
 			const store = objSelf.get(AcpStore, {});
-			objSelf.get(AcpHostBridge, {});
+			const bridge = objSelf.get(AcpHostBridge, {});
 			const rowWatch = objSelf.liveQuery(store.sessions.one, { thing }, { first: 1 });
 
 			const loadSessionAndProvider = async (
@@ -772,7 +850,9 @@ export default defineFacet((host) => {
 				session: () => objSelf.derive([rowWatch], ([page]) => page.rows[0]?.session ?? emptySessionState()),
 				prompt: async ({ text }, ctx) => {
 					const { state, runtimeCfg, liveGate } = await loadSessionAndProvider(ctx, { verifyFolder: true });
-					const next = await supervisor.prompt(thing, runtimeCfg, state, text, liveGate);
+					const next = await supervisor.prompt(thing, runtimeCfg, state, text, liveGate, async (metrics) => {
+						await bridge.recordStats(metrics, ctx);
+					});
 					await syncSessionFacts(thing, next, ctx);
 					return next;
 				},

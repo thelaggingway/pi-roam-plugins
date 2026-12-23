@@ -59,10 +59,30 @@ export type AssertAuthorizedCallback = (
 	agentInfo: { readonly name: string; readonly version: string },
 ) => Promise<void>;
 
+export type AcpCompletedTurnMetrics = {
+	readonly thing: string;
+	readonly turnId: string;
+	readonly harness: AcpHarness;
+	readonly model: string;
+	readonly thinking: string;
+	readonly at: number;
+	readonly inputTokens: number;
+	readonly outputTokens: number;
+	readonly cachedTokens: number;
+	readonly costUsd: number;
+	readonly durationMs: number;
+	readonly ttftMs: number;
+	readonly contextUsed: number;
+	readonly contextSize: number;
+	readonly stopReason: string;
+	readonly toolCalls: number;
+};
+
 export type SupervisorCallbacks = {
 	readonly saveSession: (thing: string, state: AcpSessionState) => Promise<void>;
 	readonly saveProviderAuth?: (thing: string, auth: AcpAuthSummary) => Promise<void>;
 	readonly saveProviderDetected?: DetectedAgentCallback;
+	readonly recordTurnStats?: (metrics: AcpCompletedTurnMetrics) => Promise<void>;
 };
 
 export type TransportFactory = (spec: {
@@ -85,7 +105,10 @@ type ActiveSession = {
 	activeTurnId: string | null;
 	turnStartedAt: number;
 	turnFirstTokenAt: number | null;
+	turnStartInputTokens: number;
 	turnStartOutputTokens: number;
+	turnStartCachedTokens: number;
+	turnStartCostUsd: number;
 	turnReportedTps: number;
 	running: boolean;
 	readonly pendingPermissions: Map<string, PendingResolver<AcpPermissionAnswer>>;
@@ -691,6 +714,7 @@ export class AcpSupervisor {
 		currentState: AcpSessionState,
 		text: string,
 		assertAuthorized?: AssertAuthorizedCallback,
+		onTurnStats?: (metrics: AcpCompletedTurnMetrics) => Promise<void>,
 	): Promise<AcpSessionState> {
 		let active = this.#sessions.get(sessionThing);
 		if (!active || active.client.closed) {
@@ -729,7 +753,10 @@ export class AcpSupervisor {
 
 		active.activeTurnId = assistantId;
 		active.turnFirstTokenAt = null;
+		active.turnStartInputTokens = active.state.usage.inputTokens;
 		active.turnStartOutputTokens = active.state.usage.outputTokens;
+		active.turnStartCachedTokens = active.state.usage.cachedTokens;
+		active.turnStartCostUsd = active.state.usage.costUsd;
 		active.turnReportedTps = 0;
 		active.state = {
 			...active.state,
@@ -797,6 +824,34 @@ export class AcpSupervisor {
 				updatedAt: finishedAt,
 			};
 			await this.#flushNow(active);
+			const deltaIn = rawUsage.inputTokens - active.turnStartInputTokens;
+			const turnInputTokens =
+				deltaIn > 0 ? deltaIn : (res.usage?.inputTokens ?? 0) > 0 ? (res.usage?.inputTokens ?? 0) : 0;
+			const deltaCached = rawUsage.cachedTokens - active.turnStartCachedTokens;
+			const turnCachedTokens =
+				deltaCached > 0 ? deltaCached : (res.usage?.cachedTokens ?? 0) > 0 ? (res.usage?.cachedTokens ?? 0) : 0;
+			const deltaCost = rawUsage.costUsd - active.turnStartCostUsd;
+			const turnCostUsd = deltaCost > 0 ? deltaCost : (res.usage?.costUsd ?? 0) > 0 ? (res.usage?.costUsd ?? 0) : 0;
+			const finishedTurn = active.state.transcript.find((t) => t.id === assistantId);
+			const turnMetrics: AcpCompletedTurnMetrics = {
+				thing: sessionThing,
+				turnId: assistantId,
+				harness: provider.harness,
+				model: active.state.model || provider.info.detectedAgentName || provider.harness,
+				thinking: active.state.thoughtLevel || "",
+				at: finishedAt,
+				inputTokens: Math.max(0, Math.round(turnInputTokens)),
+				outputTokens: Math.max(0, Math.round(turnOutputTokens)),
+				cachedTokens: Math.max(0, Math.round(turnCachedTokens)),
+				costUsd: Math.max(0, turnCostUsd),
+				durationMs: Math.max(0, Math.round(elapsedMs)),
+				ttftMs: measuredTtftMs !== undefined ? Math.max(0, Math.round(measuredTtftMs)) : 0,
+				contextUsed: Math.max(0, Math.round(rawUsage.contextUsed || 0)),
+				contextSize: Math.max(0, Math.round(rawUsage.contextSize || 0)),
+				stopReason: res.stopReason || "end_turn",
+				toolCalls: finishedTurn?.tools.length ?? 0,
+			};
+			await (onTurnStats ?? this.#callbacks.recordTurnStats)?.(turnMetrics);
 			return active.state;
 		} catch (err) {
 			const failedAt = Date.now();
@@ -1103,7 +1158,10 @@ export class AcpSupervisor {
 			activeTurnId: null,
 			turnStartedAt: 0,
 			turnFirstTokenAt: null,
+			turnStartInputTokens: 0,
 			turnStartOutputTokens: 0,
+			turnStartCachedTokens: 0,
+			turnStartCostUsd: 0,
 			turnReportedTps: 0,
 			running: false,
 			pendingPermissions: new Map(),

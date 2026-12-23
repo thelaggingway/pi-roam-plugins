@@ -1,0 +1,8 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "executor",
+	"version": "0.1.0",
+	"title": "Executor",
+	"description": "WyrdWerk Executor CLI & skills bridge for local Pi, InstaBox VM, and ACP sessions.",
+	"icon": "terminal"
+}

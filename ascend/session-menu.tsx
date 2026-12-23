@@ -254,6 +254,9 @@ export function SessionItems({ shell, session }: { readonly shell: Shell; readon
 			<Item icon={CallSplitIcon} onPress={() => ask({ kind: "handoff", session: id })}>
 				Continue with…
 			</Item>
+			<Item icon={OpenInNewIcon} onPress={() => ask({ kind: "export", session: id })}>
+				Export…
+			</Item>
 			<Item icon={SettingsIcon} onPress={() => go({ view: "settings", piece: ["workspace", id] })}>
 				Session settings…
 			</Item>
@@ -489,6 +492,9 @@ export function AcpSessionItems({ shell, item }: { readonly shell: Shell; readon
 					Rename…
 				</Item>
 			) : null}
+			<Item icon={OpenInNewIcon} onPress={() => ask({ kind: "acp-export", acp: item.id })}>
+				Export…
+			</Item>
 			<Item icon={SettingsIcon} onPress={() => go({ view: "settings", piece: ["thing", item.workspace, item.id] })}>
 				Session settings…
 			</Item>

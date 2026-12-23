@@ -41,6 +41,7 @@ import { acpPlugin } from "../plugin.ts";
 import acpServer from "../server.ts";
 import { AcpStore } from "../store.ts";
 
+const REPO_ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const PLUGIN_ROOT = fileURLToPath(new URL("../", import.meta.url));
 const MOCK_AGY = path.join(PLUGIN_ROOT, "test", "mock-acp-agent.mjs");
 const MOCK_VIBE = path.join(PLUGIN_ROOT, "test", "mock-vibe-agent.mjs");
@@ -51,7 +52,7 @@ let pi: WorkspaceId;
 
 beforeEach(async () => {
 	scratchDir = mkdtempSync(path.join(tmpdir(), "acp-srv-"));
-	srv = await testServer({ plugins: [PLUGIN_ROOT] }, context);
+	srv = await testServer({ plugins: [REPO_ROOT] }, context);
 	pi = await srv.host.root(async (ctx) => {
 		const things = await ctx.get(Things, {});
 		try {

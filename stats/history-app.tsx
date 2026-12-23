@@ -241,7 +241,8 @@ function Sessions({
 	const links = useLinks();
 	const preHold = usePreHold();
 	const workspaces = useMemo(() => rows.map((row) => row.session as SessionId), [rows]);
-	const names = useTargetNames(useMemo(() => ({ workspaces, things: [] }), [workspaces]));
+	const things = useMemo(() => rows.map((row) => row.session as unknown as ThingId), [rows]);
+	const names = useTargetNames(useMemo(() => ({ workspaces, things }), [workspaces, things]));
 	return (
 		<section className={styles.card} data-stats-sessions="">
 			<div className={styles.cardHead}>
@@ -264,13 +265,13 @@ function Sessions({
 					</thead>
 					<tbody>
 						{rows.map((row) => {
-							const known = names.workspaces.get(row.session);
+							const knownWs = names.workspaces.get(row.session);
+							const knownThing =
+								knownWs === undefined ? names.things.get(row.session as unknown as ThingId) : undefined;
 							return (
 								<tr key={row.session}>
 									<td>
-										{known === undefined ? (
-											<span className={styles.note}>{names.loading ? "…" : "Removed session"}</span>
-										) : (
+										{knownWs !== undefined ? (
 											<a
 												className={styles.name}
 												onClick={(event) => {
@@ -310,8 +311,12 @@ function Sessions({
 													{ kind: "default" },
 												)}
 											>
-												{known.name}
+												{knownWs.name}
 											</a>
+										) : knownThing !== undefined ? (
+											<span>{knownThing.name} (ACP)</span>
+										) : (
+											<span className={styles.note}>{names.loading ? "…" : "Removed session"}</span>
 										)}
 									</td>
 									<td data-text="">{WHEN.format(row.lastAt)}</td>

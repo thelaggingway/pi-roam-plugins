@@ -10,6 +10,7 @@ import { ModelPicker } from "@earendil-works/pi-roam/v1/web/providers";
 import { composerPart } from "@earendil-works/pi-roam/v1/web/transcript";
 import { PresetButton } from "./button.tsx";
 import { OpenModelPickerCommand } from "./commands.web.ts";
+import { ComposerHistoryBridge } from "./history.tsx";
 import { messages } from "./messages.ts";
 import { TabbedModelPicker } from "./model-picker.tsx";
 import { composerPlugin } from "./plugin.ts";
@@ -25,5 +26,6 @@ export default defineFacet((_host, self) => {
 		component: PresetSection,
 	});
 	composerPart(self, { slot: "footer", part: composerPlugin.id("presets"), component: PresetButton });
+	composerPart(self, { slot: "footer", part: composerPlugin.id("history"), component: ComposerHistoryBridge });
 	self.contribute(Translations, messages.translations);
 });

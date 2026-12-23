@@ -18,6 +18,7 @@ import {
 } from "@earendil-works/pi-roam/v1/testing";
 import { AcpProviderKind, AcpSessionKind } from "../contract.ts";
 
+const REPO_ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const PLUGIN_ROOT = fileURLToPath(new URL("../", import.meta.url));
 const MOCK_AGY = path.join(PLUGIN_ROOT, "test", "mock-acp-agent.mjs");
 
@@ -26,7 +27,7 @@ let harness: TestHarness;
 let pi: WorkspaceId;
 
 beforeEach(async () => {
-	srv = await testServer({ plugins: [PLUGIN_ROOT, TEST_MODEL_PROVIDER] }, context);
+	srv = await testServer({ plugins: [REPO_ROOT, TEST_MODEL_PROVIDER] }, context);
 	pi = await srv.host.root(async (ctx) => {
 		const things = await ctx.get(Things, {});
 		try {
@@ -35,7 +36,7 @@ beforeEach(async () => {
 			things.release();
 		}
 	}, context);
-	harness = await testHarness(srv, { plugins: [PLUGIN_ROOT] }, context);
+	harness = await testHarness(srv, { plugins: [REPO_ROOT] }, context);
 });
 
 afterEach(async () => {

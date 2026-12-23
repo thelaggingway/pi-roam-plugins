@@ -3,6 +3,7 @@
 import { Button, Input } from "@earendil-works/elanor-react";
 import type { SessionId, ThingId } from "@earendil-works/pi-roam/v1";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
+import { AgentConversation, ROOT_MAIN } from "@earendil-works/pi-roam/v1/sessions";
 import {
 	AddThing,
 	ConfirmSheet,
@@ -11,15 +12,25 @@ import {
 	MoveDialog,
 	SheetFrame,
 	useAction,
+	useHeld,
 	useWorkspace,
 } from "@earendil-works/pi-roam/v1/web";
 import { SessionLocation, usePlaceActs } from "@earendil-works/pi-roam/v1/web/sessions";
-import { useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { AcpSessionKind } from "../acp/contract.ts";
 import type { Session } from "../shared/sessions/sessions.ts";
 import type { AcpSessionItem } from "./acp-sessions.tsx";
 import styles from "./ascend.module.css";
 import { COLORS, type SessionGroup } from "./contract.ts";
+import {
+	type ExportMessage,
+	extractAcpExportMessages,
+	extractPiExportMessages,
+	formatTranscriptHtml,
+	formatTranscriptMarkdown,
+	safeFilename,
+	triggerDownload,
+} from "./export.ts";
 import { HandoffSheet } from "./handoff.tsx";
 import { acpSpot, HOME, shownAcp, shownSession } from "./route.ts";
 import type { Shell } from "./shell.tsx";
@@ -27,11 +38,11 @@ import type { Shell } from "./shell.tsx";
 /** `group`: `id` one to change, else a new one, for `session` if one was meant. `project`/`acp`: create upfront at Pi. */
 export type Asked =
 	| {
-			readonly kind: "rename" | "move" | "move-project" | "share" | "delete" | "labels" | "handoff";
+			readonly kind: "rename" | "move" | "move-project" | "share" | "delete" | "labels" | "handoff" | "export";
 			readonly session: SessionId;
 	  }
 	| {
-			readonly kind: "acp-rename" | "acp-move-project" | "acp-share" | "acp-delete" | "acp-labels";
+			readonly kind: "acp-rename" | "acp-move-project" | "acp-share" | "acp-delete" | "acp-labels" | "acp-export";
 			readonly acp: ThingId;
 	  }
 	| { readonly kind: "group"; readonly id?: string; readonly session?: SessionId }
@@ -100,6 +111,8 @@ export function Dialogs({
 				return (
 					<LabelsSheet id={item.id as unknown as SessionId} name={item.name} onClose={onClose} shell={shell} />
 				);
+			case "acp-export":
+				return <AcpExportSheet item={item} onClose={onClose} />;
 		}
 	}
 	const session = shell.sessions.rows.find(({ id }) => id === asked.session);
@@ -129,7 +142,123 @@ export function Dialogs({
 			return <LabelsSheet id={session.id} name={session.name} onClose={onClose} shell={shell} />;
 		case "handoff":
 			return <HandoffSheet onClose={onClose} session={session} shell={shell} />;
+		case "export":
+			return <PiExportSheet onClose={onClose} session={session} />;
 	}
+}
+
+const EXPORT_NO_READ = [] as const;
+const EXPORT_ACP_READ = ["session"] as const;
+
+function PiExportSheet({ session, onClose }: { readonly session: Session; readonly onClose: () => void }) {
+	const conv = useHeld(AgentConversation, { session: session.id, conversation: ROOT_MAIN }, EXPORT_NO_READ);
+	const readEntries = conv.kind === "ready" ? conv.held.can.read?.entries : undefined;
+	const action = useAction();
+	const [messages, setMessages] = useState<readonly ExportMessage[] | null>(null);
+	const [copied, setCopied] = useState(false);
+
+	const loadEntries = useEffectEvent(async () => {
+		if (readEntries === undefined) return;
+		const res = await action.run((ctx) => readEntries({ order: "ascending", limit: 500 }, ctx));
+		if (res.kind === "done") {
+			setMessages(extractPiExportMessages(res.value.items));
+		}
+	});
+
+	useEffect(() => {
+		if (readEntries === undefined) return;
+		void loadEntries();
+	}, [readEntries]);
+
+	return (
+		<ExportBody
+			copied={copied}
+			error={action.error}
+			loading={messages === null}
+			messages={messages ?? []}
+			name={session.name}
+			onClose={onClose}
+			onCopied={() => setCopied(true)}
+		/>
+	);
+}
+
+function AcpExportSheet({ item, onClose }: { readonly item: AcpSessionItem; readonly onClose: () => void }) {
+	const hold = useHeld(AcpSessionKind.contract, { workspace: item.workspace, thing: item.id }, EXPORT_ACP_READ);
+	const [copied, setCopied] = useState(false);
+	const loading = hold.kind === "loading";
+	const messages = hold.kind === "ready" ? extractAcpExportMessages(hold.held.data.session.transcript) : [];
+	return (
+		<ExportBody
+			copied={copied}
+			error={hold.kind === "failed" ? hold.error : undefined}
+			loading={loading}
+			messages={messages}
+			name={item.name}
+			onClose={onClose}
+			onCopied={() => setCopied(true)}
+		/>
+	);
+}
+
+function ExportBody({
+	name,
+	messages,
+	loading,
+	error,
+	copied,
+	onCopied,
+	onClose,
+}: {
+	readonly name: string;
+	readonly messages: readonly ExportMessage[];
+	readonly loading: boolean;
+	readonly error?: string;
+	readonly copied: boolean;
+	readonly onCopied: () => void;
+	readonly onClose: () => void;
+}) {
+	const downloadMd = () => {
+		triggerDownload(
+			safeFilename(name, "md"),
+			formatTranscriptMarkdown(name, messages),
+			"text/markdown;charset=utf-8",
+		);
+	};
+	const downloadHtml = () => {
+		triggerDownload(safeFilename(name, "html"), formatTranscriptHtml(name, messages), "text/html;charset=utf-8");
+	};
+	const copyMd = () => {
+		void navigator.clipboard?.writeText(formatTranscriptMarkdown(name, messages)).then(() => onCopied());
+	};
+	return (
+		<SheetFrame onClose={onClose} title={`Export · ${name}`}>
+			<div className={styles.sheet} data-ascend-export="">
+				<p className={styles.sheetWords}>
+					{loading
+						? "Reading transcript…"
+						: `${messages.length} ${messages.length === 1 ? "message" : "messages"} ready to export as Markdown or standalone HTML.`}
+				</p>
+				<div className={styles.sheetFoot}>
+					<Button disabled={loading || messages.length === 0} onClick={downloadMd} type="button">
+						Download .md
+					</Button>
+					<Button
+						disabled={loading || messages.length === 0}
+						hierarchy="secondary"
+						onClick={downloadHtml}
+						type="button"
+					>
+						Download .html
+					</Button>
+					<Button disabled={loading || messages.length === 0} hierarchy="secondary" onClick={copyMd} type="button">
+						{copied ? "Copied!" : "Copy Markdown"}
+					</Button>
+				</div>
+				<ErrorLine text={error} />
+			</div>
+		</SheetFrame>
+	);
 }
 
 function MoveProjectSheet({ session, onClose }: { readonly session: Session; readonly onClose: () => void }) {
