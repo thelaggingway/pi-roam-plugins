@@ -1,7 +1,18 @@
 // Ascend on the page: the app around every view, and the registry other plugins add their views to.
 
-import { defineFacet, Translations } from "@earendil-works/pi-roam/v1";
-import { appView, command, ForumIcon, PublicIcon, ViewColumn2Icon } from "@earendil-works/pi-roam/v1/web";
+import { Button } from "@earendil-works/elanor-react";
+import { defineFacet, Translations, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import {
+	appView,
+	command,
+	ForumIcon,
+	homePath,
+	navigate,
+	PublicIcon,
+	useLinks,
+	ViewColumn2Icon,
+} from "@earendil-works/pi-roam/v1/web";
+import { CodingRailSections } from "@earendil-works/pi-roam/v1/web/coding";
 import { preferenceSection } from "@earendil-works/pi-roam/v1/web/preferences";
 import { SessionParts, sidePart } from "@earendil-works/pi-roam/v1/web/transcript";
 import { Appearance } from "./appearance.tsx";
@@ -65,5 +76,38 @@ export default defineFacet((host, self) => {
 		}),
 	]);
 	for (const cmd of ASCEND_COMMANDS) command(self, cmd);
+	self.contribute(CodingRailSections, [
+		{
+			part: "ascend.switch",
+			slot: "header",
+			order: 5,
+			component: AscendRailButton,
+		},
+	]);
 	self.contribute(Translations, messages.translations);
 });
+
+const UUID = /^[0-9a-f-]{36}$/;
+
+/** 1-click return to Ascend from stock Pi Roam's sidebar rail, preserving any open session. */
+function AscendRailButton() {
+	const links = useLinks();
+	return (
+		<Button
+			data-coding-ascend-switch=""
+			iconStart={<ViewColumn2Icon />}
+			onClick={() => {
+				const segments = window.location.pathname.split("/").filter(Boolean);
+				const last = segments[0] === "w" ? segments.at(-1) : undefined;
+				if (last !== undefined && UUID.test(last)) {
+					links.open({ kind: "workspace", workspace: last as WorkspaceId }, { kind: "app", app: AscendApp });
+					return;
+				}
+				navigate(homePath([], AscendApp));
+			}}
+			hierarchy="tertiary"
+		>
+			Ascend
+		</Button>
+	);
+}
