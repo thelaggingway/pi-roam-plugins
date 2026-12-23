@@ -28,6 +28,7 @@ import { SessionStats, StatsRecorder } from "../../stats/contract.ts";
 import { speed } from "../../stats/format.ts";
 import { recordedRow } from "../../stats/test/response.ts";
 import { AscendApp, MyTriage } from "../contract.ts";
+import { MANAGED_APPEARANCE_VARS } from "../look.ts";
 import { PullList, PullRecorder } from "../pulls-contract.ts";
 
 const home = "[data-ascend-home-button]";
@@ -531,6 +532,40 @@ echo '{"state":"MERGED","title":"Shipped","isDraft":false}'
 	} finally {
 		process.env.PATH = path;
 		await rm(bin, { recursive: true, force: true });
+		await page.close(context);
+	}
+});
+
+it("Appearance filters themes, applies imported syntax colors and removes overrides on reset", async () => {
+	const page = await openPage({ plugins: ["."], as: owner, viewport: DESKTOP, idleMs: 60_000 }, context);
+	const { browser } = page;
+	try {
+		await page.open(`/?app=${AscendApp}&modal=pi.chrome.me/appearance`);
+		const root = 'document.querySelector("[data-ascend-appearance]")';
+		await browser.wait(root);
+		const click = async (label: string) =>
+			browser.evaluate(
+				`[...${root}.querySelectorAll("button")].find(b=>b.textContent.trim()===${JSON.stringify(label)}).click()`,
+			);
+		await browser.type('[aria-label="Search theme presets"]', "dracula");
+		await browser.wait(`${root}.querySelectorAll("[data-ascend-palette]").length===1`);
+		await click("Import theme");
+		await browser.type(
+			"[data-ascend-appearance] textarea",
+			'background = "#111111"\nforeground = "#ffffff"\ncolor5 = "#bd93f9"',
+		);
+		await click("Apply imported theme");
+		const keyword = 'document.documentElement.style.getPropertyValue("--semantic-color-text-code-keyword")';
+		await browser.wait(`${keyword}.includes("#bd93f9")`);
+		await browser.click('[data-ascend-palette="dracula"]');
+		await browser.wait(
+			`!${root}.textContent.includes("Clear imported theme") && ${keyword}.startsWith("light-dark(")`,
+		);
+		await click("Reset all");
+		await browser.wait(
+			`${JSON.stringify(MANAGED_APPEARANCE_VARS)}.every(key=>!document.documentElement.style.getPropertyValue(key))`,
+		);
+	} finally {
 		await page.close(context);
 	}
 });

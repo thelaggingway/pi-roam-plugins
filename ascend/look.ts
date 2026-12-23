@@ -3,11 +3,17 @@
 
 import { bool, int, obj, oneOf, opt, type Static, str } from "@earendil-works/pi-roam/v1";
 import { ascendPlugin } from "./plugin.ts";
+import { CustomTheme, palette, type ThemePreset, validTheme } from "./theme-palette.ts";
+import { OPEN_CODE_THEMES } from "./themes-opencode.ts";
+
+export type { PaletteModeTokens, ThemePreset } from "./theme-palette.ts";
 
 export const WALLPAPER_MAX_BYTES = 1_500_000;
 
 export const LookValue = obj({
 	compact: bool(),
+	customTheme: opt(CustomTheme),
+	customThemeName: opt(str({ max: 100 })),
 	/** How the sessions are grouped in the sidebar. */
 	sections: opt(oneOf("none", "project", "group")),
 	/** Optional adaptive Light+Dark preset id (defaults to `"default"`). */
@@ -36,7 +42,7 @@ export type Look = Static<typeof LookValue>;
 export const DEFAULT_LOOK: Look = {
 	compact: false,
 	sections: "none",
-	preset: "default",
+	preset: "", // Reset leaves the shell stylesheet in control.
 	accentColor: "",
 	backgroundColor: "",
 	foregroundColor: "",
@@ -51,25 +57,6 @@ export const LookPreference = ascendPlugin.preference<Look>("look", {
 	default: DEFAULT_LOOK,
 });
 
-export type PaletteModeTokens = {
-	readonly bg: string;
-	readonly side: string;
-	readonly surface: string;
-	readonly fill: string;
-	readonly fg: string;
-	readonly muted: string;
-	readonly accent: string;
-	readonly accentText: string;
-	readonly line: string;
-};
-
-export type ThemePreset = {
-	readonly id: string;
-	readonly label: string;
-	readonly light: PaletteModeTokens;
-	readonly dark: PaletteModeTokens;
-};
-
 /**
  * Curated adaptive Light + Dark UI presets. Every preset pairs high-contrast light and dark tokens via native CSS
  * `light-dark(...)` so switching Light, Dark, or System adapts instantaneously with zero flash.
@@ -78,7 +65,7 @@ export const STARTER_PALETTES: readonly ThemePreset[] = [
 	{
 		id: "default",
 		label: "Ascend Blue",
-		light: {
+		light: palette({
 			bg: "#ffffff",
 			side: "#f6f8fc",
 			surface: "#ffffff",
@@ -88,8 +75,8 @@ export const STARTER_PALETTES: readonly ThemePreset[] = [
 			accent: "#1651ed",
 			accentText: "#164ed3",
 			line: "#dfe6f2",
-		},
-		dark: {
+		}),
+		dark: palette({
 			bg: "#0b0f18",
 			side: "#0e131e",
 			surface: "#141c2b",
@@ -99,38 +86,12 @@ export const STARTER_PALETTES: readonly ThemePreset[] = [
 			accent: "#3b6cf6",
 			accentText: "#92b0ff",
 			line: "#212c40",
-		},
-	},
-	{
-		id: "nord",
-		label: "Nord Frost",
-		light: {
-			bg: "#f8fafc",
-			side: "#eef2f7",
-			surface: "#ffffff",
-			fill: "#e5ecf4",
-			fg: "#2e3440",
-			muted: "#5c677d",
-			accent: "#4c729c",
-			accentText: "#3b5f87",
-			line: "#d8e0ec",
-		},
-		dark: {
-			bg: "#1d222c",
-			side: "#232936",
-			surface: "#283040",
-			fill: "#2e3748",
-			fg: "#eceff4",
-			muted: "#9aa8be",
-			accent: "#81a1c1",
-			accentText: "#88c0d0",
-			line: "#364154",
-		},
+		}),
 	},
 	{
 		id: "emerald",
 		label: "Emerald Pine",
-		light: {
+		light: palette({
 			bg: "#f9fcfb",
 			side: "#eef6f3",
 			surface: "#ffffff",
@@ -140,8 +101,8 @@ export const STARTER_PALETTES: readonly ThemePreset[] = [
 			accent: "#0f7659",
 			accentText: "#0c644b",
 			line: "#d4e6df",
-		},
-		dark: {
+		}),
+		dark: palette({
 			bg: "#0a1311",
 			side: "#0e1a17",
 			surface: "#142420",
@@ -151,116 +112,12 @@ export const STARTER_PALETTES: readonly ThemePreset[] = [
 			accent: "#2eb88a",
 			accentText: "#5eead4",
 			line: "#213a33",
-		},
-	},
-	{
-		id: "catppuccin",
-		label: "Catppuccin",
-		light: {
-			bg: "#f5f6fa",
-			side: "#ebeef5",
-			surface: "#ffffff",
-			fill: "#e2e6f0",
-			fg: "#3b3e56",
-			muted: "#52556b",
-			accent: "#5568e3",
-			accentText: "#4052c9",
-			line: "#d6dbe8",
-		},
-		dark: {
-			bg: "#181825",
-			side: "#1e1e2e",
-			surface: "#242438",
-			fill: "#2b2b40",
-			fg: "#cdd6f4",
-			muted: "#9399b2",
-			accent: "#b4befe",
-			accentText: "#cba6f7",
-			line: "#363852",
-		},
-	},
-	{
-		id: "rose-pine",
-		label: "Rosé Pine",
-		light: {
-			bg: "#faf4ed",
-			side: "#f2e9e1",
-			surface: "#fffaf3",
-			fill: "#ece1d7",
-			fg: "#454063",
-			muted: "#5d5878",
-			accent: "#9e4862",
-			accentText: "#893852",
-			line: "#dfdad9",
-		},
-		dark: {
-			bg: "#191724",
-			side: "#1f1d2e",
-			surface: "#26233a",
-			fill: "#2c2842",
-			fg: "#e0def4",
-			muted: "#908caa",
-			accent: "#ebbcba",
-			accentText: "#ebbcba",
-			line: "#383450",
-		},
-	},
-	{
-		id: "tokyo",
-		label: "Tokyo Dusk",
-		light: {
-			bg: "#f6f7fb",
-			side: "#eceef6",
-			surface: "#ffffff",
-			fill: "#e3e6f2",
-			fg: "#2a324b",
-			muted: "#5b6482",
-			accent: "#3d59a1",
-			accentText: "#2f4a8f",
-			line: "#d6dbeb",
-		},
-		dark: {
-			bg: "#16161e",
-			side: "#1a1b26",
-			surface: "#202231",
-			fill: "#26293b",
-			fg: "#c0caf5",
-			muted: "#848cb5",
-			accent: "#7aa2f7",
-			accentText: "#89b4fa",
-			line: "#2f354d",
-		},
-	},
-	{
-		id: "everforest",
-		label: "Everforest",
-		light: {
-			bg: "#fdf8eb",
-			side: "#f4eedc",
-			surface: "#fffcf4",
-			fill: "#ebe4cf",
-			fg: "#2f3a36",
-			muted: "#525e57",
-			accent: "#2f6b47",
-			accentText: "#255939",
-			line: "#ded6be",
-		},
-		dark: {
-			bg: "#1e2326",
-			side: "#252b2f",
-			surface: "#2c3438",
-			fill: "#343e42",
-			fg: "#d3c6aa",
-			muted: "#9da9a0",
-			accent: "#83c092",
-			accentText: "#a7c080",
-			line: "#3d484d",
-		},
+		}),
 	},
 	{
 		id: "amber",
 		label: "Warm Paper",
-		light: {
+		light: palette({
 			bg: "#fcf9f4",
 			side: "#f5efe6",
 			surface: "#ffffff",
@@ -270,8 +127,8 @@ export const STARTER_PALETTES: readonly ThemePreset[] = [
 			accent: "#b45309",
 			accentText: "#9a4508",
 			line: "#e2d6c5",
-		},
-		dark: {
+		}),
+		dark: palette({
 			bg: "#14110e",
 			side: "#1a1612",
 			surface: "#221d18",
@@ -281,64 +138,12 @@ export const STARTER_PALETTES: readonly ThemePreset[] = [
 			accent: "#d97706",
 			accentText: "#fbbf24",
 			line: "#383027",
-		},
-	},
-	{
-		id: "gruvbox",
-		label: "Gruvbox",
-		light: {
-			bg: "#fbf1c7",
-			side: "#f2e5bc",
-			surface: "#fdf6d8",
-			fill: "#ebdbb2",
-			fg: "#3c3836",
-			muted: "#665c54",
-			accent: "#af3a03",
-			accentText: "#9d3203",
-			line: "#d5c4a1",
-		},
-		dark: {
-			bg: "#1d2021",
-			side: "#242424",
-			surface: "#282828",
-			fill: "#32302f",
-			fg: "#ebdbb2",
-			muted: "#a89984",
-			accent: "#d65d0e",
-			accentText: "#fe8019",
-			line: "#3c3836",
-		},
-	},
-	{
-		id: "solarized",
-		label: "Solarized",
-		light: {
-			bg: "#fdf6e3",
-			side: "#f4ecd6",
-			surface: "#fffaf0",
-			fill: "#eee8d5",
-			fg: "#273a40",
-			muted: "#4d6269",
-			accent: "#1972b3",
-			accentText: "#135d96",
-			line: "#ded6c1",
-		},
-		dark: {
-			bg: "#002b36",
-			side: "#04323f",
-			surface: "#073642",
-			fill: "#0d404d",
-			fg: "#eee8d5",
-			muted: "#93a1a1",
-			accent: "#2aa198",
-			accentText: "#45c4ba",
-			line: "#144957",
-		},
+		}),
 	},
 	{
 		id: "linear",
 		label: "Linear Indigo",
-		light: {
+		light: palette({
 			bg: "#fbfbfc",
 			side: "#f3f4f7",
 			surface: "#ffffff",
@@ -348,8 +153,8 @@ export const STARTER_PALETTES: readonly ThemePreset[] = [
 			accent: "#5e6ad2",
 			accentText: "#4d58bf",
 			line: "#dfe1ea",
-		},
-		dark: {
+		}),
+		dark: palette({
 			bg: "#0b0c10",
 			side: "#101218",
 			surface: "#161822",
@@ -359,12 +164,12 @@ export const STARTER_PALETTES: readonly ThemePreset[] = [
 			accent: "#717ce8",
 			accentText: "#98a1ff",
 			line: "#252938",
-		},
+		}),
 	},
 	{
 		id: "mono",
 		label: "Monochrome",
-		light: {
+		light: palette({
 			bg: "#ffffff",
 			side: "#f5f5f5",
 			surface: "#ffffff",
@@ -374,8 +179,8 @@ export const STARTER_PALETTES: readonly ThemePreset[] = [
 			accent: "#27272a",
 			accentText: "#18181b",
 			line: "#e0e0e4",
-		},
-		dark: {
+		}),
+		dark: palette({
 			bg: "#09090b",
 			side: "#111114",
 			surface: "#18181c",
@@ -385,14 +190,15 @@ export const STARTER_PALETTES: readonly ThemePreset[] = [
 			accent: "#d4d4d8",
 			accentText: "#f4f4f5",
 			line: "#2b2b33",
-		},
+		}),
 	},
+	...OPEN_CODE_THEMES,
 ];
 
 const PRESETS_BY_ID = new Map(STARTER_PALETTES.map((preset) => [preset.id, preset]));
 
 export function presetOf(id: string | undefined): ThemePreset | undefined {
-	if (id === undefined || id === "" || id === "default") return undefined;
+	if (id === undefined || id === "") return undefined;
 	return PRESETS_BY_ID.get(id);
 }
 
@@ -433,65 +239,127 @@ export function sanitizeWallpaperUrl(raw: string | undefined): string {
 
 const ld = (light: string, dark: string) => `light-dark(${light}, ${dark})`;
 
-/** Custom CSS properties derived from a person's `Look` (adaptive preset + optional custom hex overrides). */
-export function appearanceVarsOf(look: Look): Readonly<Record<string, string>> {
+function presetVars(preset: Static<typeof CustomTheme>): Record<string, string> {
 	const vars: Record<string, string> = {};
-	const preset = presetOf(look.preset);
-	if (preset !== undefined) {
-		const { light: l, dark: d } = preset;
-		const primary = ld(l.accent, d.accent);
-		const accentText = ld(l.accentText, d.accentText);
-		const line = ld(l.line, d.line);
-		vars["--ascend-primary"] = primary;
-		vars["--ascend-accent"] = accentText;
-		vars["--ascend-side"] = ld(l.side, d.side);
-		vars["--ascend-soft"] = ld(
-			`color-mix(in oklab, ${l.accent} 13%, ${l.bg})`,
-			`color-mix(in oklab, ${d.accent} 18%, ${d.bg})`,
-		);
-		vars["--ascend-hover"] = ld(
-			`color-mix(in oklab, ${l.fg} 6%, transparent)`,
-			`color-mix(in oklab, ${d.fg} 8%, transparent)`,
-		);
-		vars["--ascend-line"] = line;
-		vars["--semantic-color-background-canvas"] = ld(l.bg, d.bg);
-		vars["--semantic-color-background-surface"] = ld(l.surface, d.surface);
-		vars["--semantic-color-background-fill-primary"] = primary;
-		vars["--semantic-color-background-fill-primary-hover"] = ld(
-			`color-mix(in oklab, ${l.accent} 88%, #000)`,
-			`color-mix(in oklab, ${d.accent} 88%, #fff)`,
-		);
-		vars["--semantic-color-background-fill-primary-active"] = ld(
-			`color-mix(in oklab, ${l.accent} 78%, #000)`,
-			`color-mix(in oklab, ${d.accent} 78%, #000)`,
-		);
-		vars["--semantic-color-background-fill-secondary"] = ld(l.fill, d.fill);
-		vars["--semantic-color-background-fill-secondary-hover"] = ld(
-			`color-mix(in oklab, ${l.fill} 92%, ${l.fg})`,
-			`color-mix(in oklab, ${d.fill} 90%, ${d.fg})`,
-		);
-		vars["--semantic-color-background-fill-secondary-active"] = ld(
-			`color-mix(in oklab, ${l.fill} 86%, ${l.fg})`,
-			`color-mix(in oklab, ${d.fill} 82%, ${d.fg})`,
-		);
-		vars["--semantic-color-background-fill-selected"] = primary;
-		vars["--semantic-color-border-secondary"] = line;
-		vars["--semantic-color-border-information"] = primary;
-		vars["--semantic-color-focus-ring"] = primary;
-		vars["--semantic-color-focus-halo"] = ld(
-			`color-mix(in srgb, ${l.accent} 25%, transparent)`,
-			`color-mix(in srgb, ${d.accent} 38%, transparent)`,
-		);
-		vars["--semantic-color-text-primary"] = ld(l.fg, d.fg);
-		vars["--semantic-color-text-secondary"] = ld(l.muted, d.muted);
-		vars["--semantic-color-text-link"] = accentText;
-		vars["--semantic-color-text-information"] = accentText;
-	}
+	const { light: l, dark: d } = preset;
+	const primary = ld(l.accent, d.accent);
+	const accentText = ld(l.accentText, d.accentText);
+	const line = ld(l.line, d.line);
+	vars["--ascend-primary"] = primary;
+	vars["--ascend-accent"] = accentText;
+	vars["--ascend-side"] = ld(l.side, d.side);
+	vars["--ascend-soft"] = ld(
+		`color-mix(in oklab, ${l.accent} 13%, ${l.bg})`,
+		`color-mix(in oklab, ${d.accent} 18%, ${d.bg})`,
+	);
+	vars["--ascend-hover"] = ld(
+		`color-mix(in oklab, ${l.fg} 6%, transparent)`,
+		`color-mix(in oklab, ${d.fg} 8%, transparent)`,
+	);
+	vars["--ascend-line"] = line;
+	vars["--semantic-color-background-canvas"] = ld(l.bg, d.bg);
+	vars["--semantic-color-background-surface"] = ld(l.surface, d.surface);
+	vars["--semantic-color-background-fill-primary"] = primary;
+	vars["--semantic-color-background-fill-primary-hover"] = ld(
+		`color-mix(in oklab, ${l.accent} 88%, #000)`,
+		`color-mix(in oklab, ${d.accent} 88%, #fff)`,
+	);
+	vars["--semantic-color-background-fill-primary-active"] = ld(
+		`color-mix(in oklab, ${l.accent} 78%, #000)`,
+		`color-mix(in oklab, ${d.accent} 78%, #000)`,
+	);
+	vars["--semantic-color-background-fill-secondary"] = ld(l.fill, d.fill);
+	vars["--semantic-color-background-fill-secondary-hover"] = ld(
+		`color-mix(in oklab, ${l.fill} 92%, ${l.fg})`,
+		`color-mix(in oklab, ${d.fill} 90%, ${d.fg})`,
+	);
+	vars["--semantic-color-background-fill-secondary-active"] = ld(
+		`color-mix(in oklab, ${l.fill} 86%, ${l.fg})`,
+		`color-mix(in oklab, ${d.fill} 82%, ${d.fg})`,
+	);
+	vars["--semantic-color-background-fill-selected"] = primary;
+	vars["--semantic-color-border-secondary"] = line;
 
+	vars["--semantic-color-focus-ring"] = primary;
+	vars["--semantic-color-focus-halo"] = ld(
+		`color-mix(in srgb, ${l.accent} 25%, transparent)`,
+		`color-mix(in srgb, ${d.accent} 38%, transparent)`,
+	);
+	vars["--semantic-color-text-primary"] = ld(l.fg, d.fg);
+	vars["--semantic-color-text-secondary"] = ld(l.muted, d.muted);
+	vars["--semantic-color-text-link"] = accentText;
+
+	for (const key of ["primary", "edge"]) vars[`--semantic-color-border-${key}`] = line;
+	for (const key of ["primary", "secondary", "link"]) {
+		vars[`--semantic-color-icon-${key}`] = vars[`--semantic-color-text-${key}`];
+	}
+	for (const key of ["text", "icon"]) {
+		vars[`--semantic-color-${key}-on-secondary-fill`] = ld(l.fg, d.fg);
+		vars[`--semantic-color-${key}-on-primary-fill`] = ld(onFill(l.accent), onFill(d.accent));
+	}
+	vars["--semantic-color-icon-on-selected-fill"] = vars["--semantic-color-text-on-primary-fill"];
+	for (const slot of ["positive", "negative", "warning", "info"] as const) {
+		const status = slot === "info" ? "information" : slot;
+		const value = ld(l[slot], d[slot]);
+		for (const role of ["text", "icon", "border", "text-on-secondary-fill", "icon-on-secondary-fill"]) {
+			vars[`--semantic-color-${role}-${status}`] = value;
+		}
+		if (slot !== "info") vars[`--semantic-color-focus-ring-${status}`] = value;
+		for (const [kind, amounts] of Object.entries({
+			primary: [100, 90, 80],
+			secondary: [14, 20, 26],
+			ghost: [0, 8, 14],
+		})) {
+			for (const [i, suffix] of ["", "-hover", "-active"].entries()) {
+				const amount = amounts[i];
+				// Ghost fills are transparent at rest. Pi only defines hover and active for warning.
+				if (amount === 0) continue;
+				vars[`--semantic-color-background-fill-${kind}-${status}${suffix}`] =
+					amount === 100
+						? value
+						: `color-mix(in oklab, ${value} ${amount}%, ${kind === "primary" ? "var(--semantic-color-text-primary)" : "transparent"})`;
+			}
+		}
+	}
+	vars["--ascend-live"] = ld(l.positive, d.positive);
+	vars["--ascend-wait"] = ld(l.warning, d.warning);
+	for (const key of [
+		"base",
+		"comment",
+		"function",
+		"keyword",
+		"number",
+		"punctuation",
+		"string",
+		"type",
+		"variable",
+	] as const) {
+		vars[`--semantic-color-text-code${key === "base" ? "" : `-${key}`}`] = ld(l[key], d[key]);
+	}
+	return vars;
+}
+
+// Choose a contrasting label for light accents and dark accents alike.
+function onFill(hex: string) {
+	const [r, g, b] = [1, 3, 5]
+		.map((i) => Number.parseInt(hex.slice(i, i + 2), 16) / 255)
+		.map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+	return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.179 ? "#000000" : "#ffffff";
+}
+
+// The allowlist comes exclusively from built-in slots, never from imported keys.
+export const MANAGED_APPEARANCE_VARS = Object.freeze(Object.keys(presetVars(STARTER_PALETTES[0])));
+
+export function appearanceVarsOf(look: Look): Readonly<Record<string, string>> {
+	const preset = validTheme(look.customTheme) ? look.customTheme : presetOf(look.preset);
+	const vars: Record<string, string> = preset ? presetVars(preset) : {};
 	const accent = sanitizeHexColor(look.accentColor);
 	const bg = sanitizeHexColor(look.backgroundColor);
 	const fg = sanitizeHexColor(look.foregroundColor);
 	if (accent !== "") {
+		vars["--semantic-color-icon-link"] = accent;
+		for (const key of ["icon-on-primary-fill", "text-on-primary-fill", "icon-on-selected-fill"])
+			vars[`--semantic-color-${key}`] = onFill(accent);
 		vars["--ascend-primary"] = accent;
 		vars["--ascend-accent"] = accent;
 		vars["--ascend-soft"] = `color-mix(in oklab, ${accent} 14%, transparent)`;
@@ -514,42 +382,21 @@ export function appearanceVarsOf(look: Look): Readonly<Record<string, string>> {
 		vars["--semantic-color-background-fill-secondary"] = `color-mix(in oklab, ${bg} 90%, ${fg || "currentColor"})`;
 	}
 	if (fg !== "") {
+		vars["--semantic-color-icon-primary"] = fg;
+		vars["--semantic-color-icon-secondary"] = `color-mix(in oklab, ${fg} 68%, transparent)`;
 		vars["--semantic-color-text-primary"] = fg;
 		vars["--semantic-color-text-secondary"] = `color-mix(in oklab, ${fg} 68%, transparent)`;
 	}
 	return vars;
 }
 
-export const MANAGED_APPEARANCE_VARS = [
-	"--ascend-primary",
-	"--ascend-accent",
-	"--ascend-soft",
-	"--ascend-hover",
-	"--ascend-line",
-	"--ascend-side",
-	"--semantic-color-background-canvas",
-	"--semantic-color-background-surface",
-	"--semantic-color-background-fill-primary",
-	"--semantic-color-background-fill-primary-hover",
-	"--semantic-color-background-fill-primary-active",
-	"--semantic-color-background-fill-secondary",
-	"--semantic-color-background-fill-secondary-hover",
-	"--semantic-color-background-fill-secondary-active",
-	"--semantic-color-background-fill-selected",
-	"--semantic-color-border-secondary",
-	"--semantic-color-border-information",
-	"--semantic-color-focus-ring",
-	"--semantic-color-focus-halo",
-	"--semantic-color-text-link",
-	"--semantic-color-text-information",
-	"--semantic-color-text-primary",
-	"--semantic-color-text-secondary",
-] as const;
-
 /** Exports shareable theme fields (excluding huge embedded data-URL wallpapers by default unless small). */
 export function exportThemeJson(look: Look): string {
 	const url = sanitizeWallpaperUrl(look.wallpaperUrl);
 	const payload = {
+		...(validTheme(look.customTheme)
+			? { customTheme: look.customTheme, customThemeName: look.customThemeName?.slice(0, 100) }
+			: {}),
 		preset: PRESETS_BY_ID.has(look.preset ?? "") ? look.preset : "default",
 		accentColor: sanitizeHexColor(look.accentColor),
 		backgroundColor: sanitizeHexColor(look.backgroundColor),
@@ -568,7 +415,25 @@ export function parseThemeJson(raw: string): Partial<Look> | undefined {
 		const data = JSON.parse(raw) as Record<string, unknown>;
 		if (typeof data !== "object" || data === null) return undefined;
 		const presetId = typeof data.preset === "string" && PRESETS_BY_ID.has(data.preset) ? data.preset : undefined;
+		if (data.customTheme !== undefined && !validTheme(data.customTheme)) return;
+		for (const key of ["accentColor", "backgroundColor", "foregroundColor"]) {
+			const value = data[key];
+			if (value !== undefined && (typeof value !== "string" || (value !== "" && !sanitizeHexColor(value)))) return;
+		}
+		if (
+			data.wallpaperUrl !== undefined &&
+			(typeof data.wallpaperUrl !== "string" ||
+				(data.wallpaperUrl !== "" && !sanitizeWallpaperUrl(data.wallpaperUrl)))
+		)
+			return;
 		const next: Partial<Look> = {
+			...(validTheme(data.customTheme)
+				? {
+						customTheme: data.customTheme,
+						customThemeName:
+							typeof data.customThemeName === "string" ? data.customThemeName.slice(0, 100) : "Custom",
+					}
+				: {}),
 			...(presetId !== undefined ? { preset: presetId } : {}),
 			...(typeof data.accentColor === "string" ? { accentColor: sanitizeHexColor(data.accentColor) } : {}),
 			...(typeof data.backgroundColor === "string"
@@ -586,7 +451,7 @@ export function parseThemeJson(raw: string): Partial<Look> | undefined {
 				: {}),
 			...(typeof data.compact === "boolean" ? { compact: data.compact } : {}),
 		};
-		return next;
+		return Object.keys(next).length ? next : undefined;
 	} catch {
 		return undefined;
 	}

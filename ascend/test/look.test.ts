@@ -29,7 +29,7 @@ describe("custom appearance", () => {
 
 	it("derives adaptive light-dark() vars for presets and layers custom hex overrides on top", () => {
 		assert.deepEqual(appearanceVarsOf(DEFAULT_LOOK), {});
-		assert.equal(STARTER_PALETTES.length, 12);
+		assert.equal(STARTER_PALETTES.length, 52);
 		for (const preset of STARTER_PALETTES) {
 			for (const mode of [preset.light, preset.dark]) {
 				for (const color of Object.values(mode)) {

@@ -12,12 +12,13 @@ import {
 	exportThemeJson,
 	type Look,
 	LookPreference,
-	parseThemeJson,
 	STARTER_PALETTES,
 	sanitizeHexColor,
 	sanitizeWallpaperUrl,
 	WALLPAPER_MAX_BYTES,
 } from "./look.ts";
+
+import { FORMAT_NAMES, importTheme } from "./theme-import.ts";
 
 export function Appearance() {
 	const [look, setLook] = usePreference(LookPreference);
@@ -29,12 +30,20 @@ export function Appearance() {
 		look.wallpaperUrl?.startsWith("data:") ? "" : (look.wallpaperUrl ?? ""),
 	);
 	const [notice, setNotice] = useState<string>();
+	const [query, setQuery] = useState("");
+	const search = query.trim().toLowerCase();
+	const presets = STARTER_PALETTES.filter((p) => p.label.toLowerCase().includes(search) || p.id.includes(search));
 	const [importOpen, setImportOpen] = useState(false);
 	const [importText, setImportText] = useState("");
 
 	const update = (change: Partial<Look>) => {
 		setNotice(undefined);
-		void save.overlap((ctx) => setLook({ ...look, ...change }, ctx));
+		const next = { ...look, ...change };
+		if (change.preset !== undefined && !change.customTheme) {
+			delete next.customTheme;
+			delete next.customThemeName;
+		}
+		void save.overlap((ctx) => setLook(next, ctx));
 	};
 
 	const onUpload = (event: ChangeEvent<HTMLInputElement>) => {
@@ -119,14 +128,34 @@ export function Appearance() {
 			<p className={styles.quietLine}>
 				Each preset pairs tuned Light and Dark palettes automatically — switch Light, Dark, or System anytime.
 			</p>
+			{look.customTheme ? (
+				<div className={styles.setting}>
+					<span className={styles.paletteLabel}>Imported · {look.customThemeName || "Custom"}</span>
+					<Button
+						density="compact"
+						hierarchy="secondary"
+						onClick={() => update({ preset: look.preset ?? "" })}
+						type="button"
+					>
+						Clear imported theme
+					</Button>
+				</div>
+			) : null}
+			<Input
+				aria-label="Search theme presets"
+				placeholder={`Search ${STARTER_PALETTES.length} themes`}
+				value={query}
+				onChange={(event) => setQuery(event.currentTarget.value)}
+			/>
+			{!presets.length ? <p className={styles.quietLine}>No matching themes.</p> : null}
 			<div className={styles.palettes}>
-				{STARTER_PALETTES.map((preset) => {
+				{presets.map((preset) => {
 					const activePreset = look.preset || "default";
 					const hasCustomColors =
 						(look.accentColor ?? "") !== "" ||
 						(look.backgroundColor ?? "") !== "" ||
 						(look.foregroundColor ?? "") !== "";
-					const active = activePreset === preset.id && !hasCustomColors;
+					const active = activePreset === preset.id && !hasCustomColors && !look.customTheme;
 					return (
 						<button
 							aria-pressed={active}
@@ -264,12 +293,13 @@ export function Appearance() {
 					onClick={() => setImportOpen((open) => !open)}
 					type="button"
 				>
-					Import JSON
+					Import theme
 				</Button>
 				<Button
 					density="compact"
 					hierarchy="tertiary"
 					onClick={() => {
+						setQuery("");
 						setUrlDraft("");
 						update({
 							preset: DEFAULT_LOOK.preset,
@@ -292,9 +322,9 @@ export function Appearance() {
 			{importOpen ? (
 				<div className={styles.importBox}>
 					<textarea
-						aria-label="Paste theme JSON"
+						aria-label="Paste Ascend, OpenCode, OpenChamber, Zed JSON, or Omarchy colors.toml"
 						onChange={(event) => setImportText(event.currentTarget.value)}
-						placeholder='{"accentColor":"#1d7a62","backgroundColor":"#0c0f16","foregroundColor":"#e6ebf5"}'
+						placeholder="Paste Ascend, OpenCode, OpenChamber, Zed JSON, or Omarchy colors.toml"
 						rows={4}
 						value={importText}
 					/>
@@ -302,15 +332,17 @@ export function Appearance() {
 						density="compact"
 						hierarchy="primary"
 						onClick={() => {
-							const parsed = parseThemeJson(importText);
+							const parsed = importTheme(importText);
 							if (parsed === undefined) {
-								setNotice("Invalid theme JSON.");
+								setNotice("Unrecognized theme or invalid colors.");
 								return;
 							}
-							update(parsed);
+							if (parsed.look.wallpaperUrl !== undefined)
+								setUrlDraft(parsed.look.wallpaperUrl.startsWith("data:") ? "" : parsed.look.wallpaperUrl);
+							update(parsed.look);
 							setImportOpen(false);
 							setImportText("");
-							setNotice("Imported theme.");
+							setNotice(`Imported ${FORMAT_NAMES[parsed.format]} theme${parsed.name ? `: ${parsed.name}` : ""}`);
 						}}
 						type="button"
 					>
