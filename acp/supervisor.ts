@@ -413,7 +413,7 @@ export class AcpSupervisor {
 			await client.initialize({ name: "acp", version: "0.1.0" }, { clientMeta: { "browser-auth-delegated": true } });
 			const res = await client.authenticate({
 				methodId: "browser-auth-delegated",
-				action: "start",
+				_meta: { action: "start" },
 			});
 			const metaRoot =
 				res._meta !== null && typeof res._meta === "object" && !Array.isArray(res._meta)
@@ -467,14 +467,31 @@ export class AcpSupervisor {
 			// Kick off background OIDC completion (10-minute window) so browser approval finishes automatically.
 			const completion = (async (): Promise<AcpAuthSummary> => {
 				try {
-					await client.authenticate(
+					const completeRes = await client.authenticate(
 						{
 							methodId: "browser-auth-delegated",
-							action: "complete",
-							attemptId,
+							_meta: {
+								action: "complete",
+								attemptId,
+							},
 						},
 						10 * 60 * 1000,
 					);
+					const completeRoot =
+						completeRes._meta !== null &&
+						typeof completeRes._meta === "object" &&
+						!Array.isArray(completeRes._meta)
+							? (completeRes._meta as Record<string, unknown>)
+							: {};
+					const completeDelegated =
+						completeRoot["browser-auth-delegated"] !== null &&
+						typeof completeRoot["browser-auth-delegated"] === "object" &&
+						!Array.isArray(completeRoot["browser-auth-delegated"])
+							? (completeRoot["browser-auth-delegated"] as Record<string, unknown>)
+							: {};
+					if (completeDelegated.status !== "completed") {
+						throw new Error("Mistral Vibe did not confirm completed sign-in.");
+					}
 					const next: AcpLoginChallenge = {
 						...active.challenge,
 						status: "authenticated",
