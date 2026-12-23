@@ -4,6 +4,7 @@
 
 import { Drawer } from "@earendil-works/elanor-react";
 import { PI_WORKSPACE, type SessionId, type ThingId, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { CodingApp } from "@earendil-works/pi-roam/v1/coding";
 import {
 	type AppProps,
 	AppsIcon,
@@ -16,11 +17,13 @@ import {
 	homePath,
 	MenuIcon,
 	navigate,
+	OpenInNewIcon,
 	PageConnection,
 	Settings,
 	SmartToyIcon,
 	useAction,
 	useCommand,
+	useLinks,
 	useNarrowViewport,
 	usePreHold,
 	useRegistry,
@@ -215,6 +218,7 @@ export function AscendShell({ route, focus, path }: AppProps<Spot>) {
 		} else setOverride({ view: railKey, open: !sidebarOpen });
 	};
 	const preHold = usePreHold();
+	const links = useLinks();
 	const prepare = useCallback(
 		(id: SessionId, helper?: ReturnType<typeof shownHelper>) => {
 			prepareSession(preHold, id, latest.current.get(id)?.row, helper);
@@ -370,6 +374,24 @@ export function AscendShell({ route, focus, path }: AppProps<Spot>) {
 						</button>
 						<Title shell={shell} />
 						<span className={styles.gap} />
+						<button
+							aria-label="Switch to stock Pi Roam"
+							className={narrow ? styles.icon : styles.menuButton}
+							data-ascend-stock-pi=""
+							title="Switch to stock Pi Roam UI (keeps current session)"
+							onClick={() => {
+								const activeSession = shownSession(at);
+								if (activeSession === undefined) {
+									navigate(homePath([], CodingApp));
+									return;
+								}
+								links.open({ kind: "workspace", workspace: activeSession }, { kind: "app", app: CodingApp });
+							}}
+							type="button"
+						>
+							<OpenInNewIcon />
+							{narrow ? null : "Stock Pi"}
+						</button>
 						<ViewsMenu shell={shell} side="bottom">
 							<AppsIcon />
 							Views
