@@ -124,7 +124,7 @@ Types and test helpers come directly from the locally installed Pi Roam `1.10.0`
 #    IMPORTANT: If node_modules/@earendil-works is already linked, remove it before running npm install
 #    so npm does not prune the symlinked Pi Roam installation!
 rm -rf node_modules/@earendil-works
-npm install --ignore-scripts
+npm install --ignore-scripts --legacy-peer-deps
 npm run link
 
 # 2. Run strict TypeScript, Biome lint/format, and Pi Roam manifest checks across all 12 plugins
