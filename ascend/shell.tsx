@@ -44,6 +44,7 @@ import { type AscendView, AscendViews } from "./contract.web.ts";
 import { type Asked, Dialogs } from "./dialogs.tsx";
 import { type FleetStatus, useFleetStatus } from "./fleet-status.tsx";
 import { AcpStartComposer, Home, Wallpaper } from "./home.tsx";
+import { HostResourcesButton } from "./host-resources.tsx";
 import { appearanceVarsOf, type Look, LookPreference, MANAGED_APPEARANCE_VARS } from "./look.ts";
 import { ViewsMenu } from "./menus.tsx";
 import { ALL_SETTINGS, acpSpot, HOME, type Spot, sessionSpot, shownAcp, shownHelper, shownSession } from "./route.ts";
@@ -439,6 +440,7 @@ function StatusBar({ shell }: { readonly shell: Shell }) {
 				<AppsIcon />
 				{shell.views.find(({ id }) => id === shell.spot.view)?.label ?? "Views"}
 			</ViewsMenu>
+			<HostResourcesButton />
 		</footer>
 	);
 }

@@ -2566,6 +2566,119 @@ html:not([data-ascend-shell]) .appearance {
 	font-weight: 600;
 }
 
+.hostTrigger {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	inline-size: 24px;
+	block-size: 24px;
+	padding: 0;
+	border: 1px solid transparent;
+	border-radius: 6px;
+	background: none;
+	color: var(--semantic-color-text-secondary);
+	cursor: pointer;
+}
+
+.hostTrigger:hover,
+.hostTrigger[aria-expanded="true"] {
+	border-color: var(--ascend-line);
+	background: var(--ascend-hover);
+	color: var(--semantic-color-text-primary);
+}
+
+.hostTrigger svg {
+	inline-size: 14px;
+	block-size: 14px;
+}
+
+.hostPopover {
+	box-sizing: border-box;
+	inline-size: min(320px, calc(100vw - 24px));
+	padding: 12px 14px;
+	border: 1px solid var(--ascend-line);
+	border-radius: 12px;
+	background: var(--semantic-color-background-surface);
+	box-shadow: 0 12px 32px rgb(15 30 60 / 16%);
+	font-size: 12.5px;
+}
+
+.hostLoading {
+	margin: 0;
+	color: var(--semantic-color-text-secondary);
+	font-size: 12px;
+}
+
+.hostCard {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+.hostHead {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 8px;
+	padding-block-end: 6px;
+	border-block-end: 1px solid var(--ascend-line);
+}
+
+.hostHead strong {
+	color: var(--semantic-color-text-primary);
+	font-size: 12.5px;
+	font-weight: 600;
+}
+
+.hostHead span {
+	color: var(--semantic-color-text-secondary);
+	font-size: 11px;
+	font-variant-numeric: tabular-nums;
+}
+
+.hostRow {
+	display: grid;
+	grid-template-columns: 54px minmax(56px, 1fr) auto;
+	align-items: center;
+	gap: 10px;
+}
+
+.hostLabel {
+	color: var(--semantic-color-text-secondary);
+}
+
+.hostMeter {
+	position: relative;
+	display: block;
+	overflow: hidden;
+	block-size: 5px;
+	border-radius: 999px;
+	background: var(--semantic-color-background-fill-secondary);
+}
+
+.hostFill {
+	display: block;
+	block-size: 100%;
+	min-inline-size: 2px;
+	border-radius: inherit;
+	background: var(--ascend-primary);
+}
+
+.hostFill[data-level="warning"] {
+	background: var(--ascend-wait);
+}
+
+.hostFill[data-level="negative"] {
+	background: var(--semantic-color-background-fill-primary-negative);
+}
+
+.hostValue {
+	color: var(--semantic-color-text-primary);
+	font-variant-numeric: tabular-nums;
+	text-align: end;
+	white-space: nowrap;
+}
+
 @media (width < 48rem) {
 	.homePage {
 		padding-inline: 12px;
