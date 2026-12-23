@@ -17,8 +17,20 @@ import {
 	WorkerBusy,
 	WorkerRuntime,
 } from "@earendil-works/pi-roam/v1/worker";
-import { HarnessPlugins, SessionHarness } from "@earendil-works/pi-roam/v1/worker/harness";
-import { type LiveResponse, type ResponseRow, StatsRecorder, type ToolSpanInput, UNKNOWN } from "./contract.ts";
+import {
+	HarnessPlugins,
+	HarnessSettings,
+	type RunSettings,
+	SessionHarness,
+} from "@earendil-works/pi-roam/v1/worker/harness";
+import {
+	CompactionDefaults,
+	type LiveResponse,
+	type ResponseRow,
+	StatsRecorder,
+	type ToolSpanInput,
+	UNKNOWN,
+} from "./contract.ts";
 import { covered } from "./figures.ts";
 import { statsPlugin } from "./plugin.ts";
 
@@ -287,6 +299,30 @@ export default defineFacet((host) => {
 			},
 		});
 		self.contribute(HarnessPlugins, [defineExtension({ name: statsPlugin.id("recorder"), hooks: [hooks] })]);
+	});
+
+	// Contribute Pi-wide default compaction into Pi Roam's native `HarnessSettings` when configured by the owner.
+	contribute(host, statsPlugin.id("compaction-defaults"), (self) => {
+		const defaults = self.get(CompactionDefaults, {});
+		const current = self.writable<RunSettings>({});
+		const apply = (
+			cfg: { readonly enabled: boolean; readonly reserveTokens: number; readonly keepRecentTokens: number } | null,
+		) => {
+			if (cfg === null) {
+				current.set({});
+			} else {
+				current.set({
+					compaction: {
+						enabled: cfg.enabled,
+						...(cfg.reserveTokens > 0 ? { reserveTokens: cfg.reserveTokens } : {}),
+						...(cfg.keepRecentTokens > 0 ? { keepRecentTokens: cfg.keepRecentTokens } : {}),
+					},
+				});
+			}
+		};
+		self.on(defaults.value, ({ value }) => apply(value));
+		apply(defaults.value.value);
+		self.contribute(HarnessSettings, current);
 	});
 });
 

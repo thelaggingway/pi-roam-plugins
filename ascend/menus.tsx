@@ -9,6 +9,7 @@ import {
 	BoltIcon,
 	CheckIcon,
 	type Command,
+	CompressIcon,
 	ComputerIcon,
 	HistoryIcon,
 	homePath,
@@ -256,6 +257,7 @@ function useSettings({ go, spot, pi, fleet }: Shell): readonly Entry[] {
 	});
 	const sections = useRegistry(PreferenceSections) ?? [];
 	const presets = sections.some(({ name }) => name === "presets");
+	const hasCompaction = sections.some(({ name }) => name === "compaction");
 	const rows = things.kind === "ready" ? things.rows : [];
 	const provider = providers.kind === "ready" ? providers.rows[0] : undefined;
 	const acpProvider = acpProviders.kind === "ready" ? acpProviders.rows[0] : undefined;
@@ -263,7 +265,8 @@ function useSettings({ go, spot, pi, fleet }: Shell): readonly Entry[] {
 		own("appearance", "Appearance", ViewColumn2Icon, "Theme, custom colors, wallpaper"),
 		own("preferences", "Preferences", SettingsIcon, "Theme, language, transcript"),
 		own("keys", "Keybindings", KeyboardIcon, "Every keyboard shortcut"),
-		...(presets ? [own("presets", "Presets", BoltIcon, "Favorite models and @aliases")] : []),
+		...(presets ? [own("presets", "Presets", BoltIcon, "Favorite models, @aliases and compaction")] : []),
+		...(hasCompaction ? [own("compaction", "Compaction", CompressIcon, "Global default auto-compact limit")] : []),
 		own("profile", "Profile", PersonIcon, "Your name and role"),
 		own("another-device", "Add a device", LinkIcon, "Sign in on another device"),
 		own("sign-ins", "Sign-ins", HistoryIcon, "Browsers and devices signed in as you"),

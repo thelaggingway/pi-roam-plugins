@@ -14,7 +14,16 @@ import { usePreference } from "@earendil-works/pi-roam/v1/web/preferences";
 import { firstOffered, ModelPicker, useSessionModels } from "@earendil-works/pi-roam/v1/web/providers";
 import { useState } from "react";
 import styles from "./composer.module.css";
-import { aliasOf, choiceOf, freeAlias, PRESETS_MAX, type Preset, Presets } from "./presets.ts";
+import {
+	aliasOf,
+	choiceOf,
+	formatPresetCompactAt,
+	freeAlias,
+	PRESETS_MAX,
+	type Preset,
+	Presets,
+	parsePresetCompactAt,
+} from "./presets.ts";
 
 const INFO = ["info"] as const;
 
@@ -32,8 +41,8 @@ export function PresetSection() {
 	return (
 		<div className={styles.section} data-composer-section="">
 			<p>
-				A preset is a model with its thinking under a short name. In a session, <b>@</b> below the message switches
-				to one.
+				A preset is a model, thinking level, and optional compaction limit under a short name. In a session,{" "}
+				<b>@</b> below the message applies it in one click.
 			</p>
 			<ul>
 				{presets.map((preset, at) => (
@@ -54,6 +63,16 @@ export function PresetSection() {
 								<small>{preset.model} isn't offered</small>
 							) : null}
 						</span>
+						<CompactLimit
+							alias={preset.alias}
+							compactAt={preset.compactAt}
+							onChange={(compactAt) => {
+								const next = { ...preset };
+								if (compactAt === undefined) delete next.compactAt;
+								else next.compactAt = compactAt;
+								write(presets.map((one, each) => (each === at ? next : one)));
+							}}
+						/>
 						<IconButton
 							aria-label={`Move @${preset.alias} up`}
 							density="compact"
@@ -123,6 +142,43 @@ function Alias({
 			onBlur={done}
 			onChange={(event) => setDraft(event.currentTarget.value)}
 			onKeyDown={(event) => event.key === "Enter" && done()}
+			value={draft}
+		/>
+	);
+}
+
+function CompactLimit({
+	alias,
+	compactAt,
+	onChange,
+}: {
+	readonly alias: string;
+	readonly compactAt: number | undefined;
+	readonly onChange: (compactAt: number | undefined) => void;
+}) {
+	const formatted = formatPresetCompactAt(compactAt);
+	const [draft, setDraft] = useState(formatted);
+	const done = () => {
+		const parsed = parsePresetCompactAt(draft);
+		if (parsed === "invalid") {
+			setDraft(formatted);
+			return;
+		}
+		if (parsed === compactAt) {
+			setDraft(formatPresetCompactAt(parsed));
+			return;
+		}
+		onChange(parsed);
+		setDraft(formatPresetCompactAt(parsed));
+	};
+	return (
+		<Input
+			aria-label={`Compact limit for @${alias}`}
+			onBlur={done}
+			onChange={(event) => setDraft(event.currentTarget.value)}
+			onKeyDown={(event) => event.key === "Enter" && done()}
+			placeholder="Compact (e.g. 256k)"
+			title="Optional auto-compact limit (e.g. 256k, 400k, off, or blank for default)"
 			value={draft}
 		/>
 	);

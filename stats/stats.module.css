@@ -14,15 +14,21 @@
 }
 
 .chip {
+	box-sizing: border-box;
 	display: inline-flex;
 	align-items: center;
+	align-self: center;
 	gap: 6px;
+	block-size: 26px;
 	max-inline-size: 100%;
-	padding: 3px 9px;
+	margin: 0;
+	padding: 0 9px 0 5px;
 	border: 1px solid var(--semantic-color-border-secondary);
 	border-radius: 999px;
 	background: var(--semantic-color-background-fill-ghost-neutral);
 	color: var(--semantic-color-text-secondary);
+	line-height: 1;
+	vertical-align: middle;
 	white-space: nowrap;
 	cursor: pointer;
 }
@@ -769,9 +775,55 @@
 
 .ctxFoot {
 	display: flex;
-	justify-content: flex-end;
-	padding-block-start: 4px;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	padding-block-start: 6px;
 	border-block-start: 1px solid var(--semantic-color-border-secondary);
+}
+
+.threadTag {
+	margin-inline-start: 4px;
+	padding: 1px 6px;
+	border-radius: 999px;
+	background: var(--semantic-color-background-fill-secondary);
+	color: var(--semantic-color-text-secondary);
+	font-size: 10.5px;
+	font-style: normal;
+	font-weight: 500;
+}
+
+.compactDefaultsCard {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	max-inline-size: 520px;
+	margin-block-start: 12px;
+	padding: 14px 16px;
+	border: 1px solid var(--semantic-color-border-secondary);
+	border-radius: 12px;
+	background: var(--semantic-color-background-surface);
+}
+
+.defaultsRow {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	font-weight: 600;
+	cursor: pointer;
+}
+
+.defaultsField {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	color: var(--semantic-color-text-secondary);
+}
+
+.defaultsBtns {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
 }
 
 .sectionHead {

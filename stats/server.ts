@@ -8,16 +8,27 @@ import {
 	constant,
 	defineFacet,
 	deny,
+	forbidden,
 	invalid,
 	type PiRoamPrincipal,
 } from "@earendil-works/pi-roam/v1";
-import { admitOwner, callerKey, SessionAccess } from "@earendil-works/pi-roam/v1/server";
-import { HostResources, SessionStats, StatsHistory, StatsRecorder } from "./contract.ts";
+import { admitOwner, callerKey, OwnerAccess, SessionAccess } from "@earendil-works/pi-roam/v1/server";
+import { CompactionDefaults, HostResources, SessionStats, StatsHistory, StatsRecorder } from "./contract.ts";
 import { createHostSampler } from "./host.server.ts";
 import { LiveBoard, StatsStore, serveStore } from "./store.ts";
 
 const ADMITTED: Admission<Record<string, never>> = allow({});
 const NO_ACCESS: Admission<never> = deny("stats: no access to this session's figures");
+
+const compactionAccess: Admit<typeof CompactionDefaults, PiRoamPrincipal> = (_params, principal, self) => {
+	if (principal.kind === "server") return constant(allow({ owner: true }));
+	if (principal.kind === "worker") return constant(allow({ owner: false }));
+	if (principal.kind === "person") {
+		const access = self.get(OwnerAccess, { callerKey: callerKey(principal) });
+		return self.derive([access.owner], ([isOwner]) => allow({ owner: isOwner === true }));
+	}
+	return constant(NO_ACCESS);
+};
 
 const ownWorker: Admit<typeof StatsRecorder, PiRoamPrincipal> = ({ session }, principal) =>
 	constant(principal.kind === "worker" && principal.session === session ? ADMITTED : NO_ACCESS);
@@ -74,5 +85,20 @@ export default defineFacet((host) => {
 			sample: async () => sampleHost(),
 		}),
 		{ admit: admitOwner },
+	);
+	host.serve(
+		CompactionDefaults,
+		(_params, _principal, admitted, self) => {
+			const store = self.get(StatsStore, {});
+			return {
+				value: store.compactionDefault,
+				canConfigure: constant(admitted.owner),
+				set: (args, ctx) => {
+					if (!admitted.owner) throw forbidden("stats: only the Pi owner may change global default compaction");
+					return store.setCompactionDefault(args, ctx);
+				},
+			};
+		},
+		{ admit: compactionAccess },
 	);
 });

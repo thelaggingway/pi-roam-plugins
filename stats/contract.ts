@@ -211,5 +211,28 @@ export const HostResources = statsPlugin.remote("host", {
 	methods: { sample: method(obj({}), HostSnapshot) },
 });
 
+/** Global default compaction policy stored on the Pi (applied via `HarnessSettings` when no per-thread override exists). */
+export const GlobalCompaction = obj({
+	enabled: bool(),
+	/** Reserve tokens held back from contextWindow (`0` = Pi Durable default). */
+	reserveTokens: int({ min: 0, max: 10_000_000 }),
+	/** Recent tokens kept uncompacted (`0` = Pi Durable default). */
+	keepRecentTokens: int({ min: 0, max: 10_000_000 }),
+});
+export type GlobalCompaction = Static<typeof GlobalCompaction>;
+
+/** Pi-wide default compaction policy: readable by workers & signed-in readers, writable by owners only. */
+export const CompactionDefaults = statsPlugin.remote("compaction-defaults", {
+	version: 1,
+	params: {},
+	hostAddress: () => Server(),
+	admission: obj({ owner: bool() }),
+	state: {
+		value: union([GlobalCompaction, nul()]),
+		canConfigure: bool(),
+	},
+	methods: { set: method(obj({ value: union([GlobalCompaction, nul()]) }), union([GlobalCompaction, nul()])) },
+});
+
 /** The full-page history. */
 export const StatsApp = statsPlugin.app("history");

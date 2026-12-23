@@ -1,14 +1,19 @@
 /* Elanor's tokens only: the section and the button show in Pi's own app too. */
 .button {
+	box-sizing: border-box;
 	display: inline-grid;
 	place-items: center;
+	align-self: center;
 	inline-size: 26px;
 	block-size: 26px;
+	margin: 0;
+	padding: 0;
 	border: 1px solid var(--semantic-color-border-secondary);
 	border-radius: 999px;
 	background: none;
 	color: var(--semantic-color-text-secondary);
-	font: 500 13px var(--semantic-font-family-ui);
+	font: 500 13px / 1 var(--semantic-font-family-ui);
+	vertical-align: middle;
 	cursor: pointer;
 }
 
@@ -46,7 +51,7 @@
 
 .section li {
 	display: grid;
-	grid-template-columns: 110px minmax(0, 1fr) auto auto auto;
+	grid-template-columns: 110px minmax(0, 1fr) 128px auto auto auto;
 	align-items: center;
 	gap: 4px;
 }

@@ -6,10 +6,13 @@ import type { SessionId } from "@earendil-works/pi-roam/v1";
 import type { ConversationKey } from "@earendil-works/pi-roam/v1/harness";
 import { AgentConversation, type CompactionSettings, ROOT_MAIN } from "@earendil-works/pi-roam/v1/sessions";
 import { CompressIcon, ErrorLine, NotAvailable, useAction, useHeld } from "@earendil-works/pi-roam/v1/web";
+import { useSessionModels } from "@earendil-works/pi-roam/v1/web/providers";
 import { useSessionAgent } from "@earendil-works/pi-roam/v1/web/sessions";
 import { useMemo } from "react";
 import { effectiveCompactionBudget } from "./compaction.ts";
 import {
+	CompactionDefaults,
+	type GlobalCompaction,
 	type LiveResponse,
 	type ResponseRow,
 	SessionStats,
@@ -22,11 +25,14 @@ import { duration, money, orDash, percent, speed, tokens } from "./format.ts";
 import { KINDS } from "./kinds.ts";
 import styles from "./stats.module.css";
 import { totalsOf, turnsOf } from "./turns.ts";
+import { resolveContextWindow, usageFromViewEntries, type ViewUsageSummary } from "./view-usage.ts";
 
 const READ_CHIP = ["responses", "live"] as const;
 const READ_BREAKDOWN = ["responses", "toolSpans", "live"] as const;
-const AGENT_READ = ["settings", "main"] as const;
+const AGENT_READ = ["settings", "main", "model"] as const;
 const CONV_READ = ["view"] as const;
+const DEFAULTS_READ = ["value"] as const;
+const EMPTY_PARAMS = {} as const;
 
 /** A session's figures as its chip needs them (avoids subscribing to unused `toolSpans`). */
 export function useSessionStats(session: SessionId) {
@@ -54,6 +60,8 @@ export function Breakdown({
 }) {
 	const hold = useSessionBreakdown(session);
 	const agent = useSessionAgent(session, AGENT_READ);
+	const sessionModels = useSessionModels(session, "own");
+	const globalCompactionHold = useHeld(CompactionDefaults, EMPTY_PARAMS, DEFAULTS_READ);
 	const resolvedConv: ConversationKey =
 		(conversation as ConversationKey | undefined) ??
 		(hold.kind === "ready"
@@ -62,11 +70,32 @@ export function Breakdown({
 		(agent.kind === "ready" ? (agent.held.data.main ?? ROOT_MAIN) : ROOT_MAIN);
 	const convParams = useMemo(() => ({ session, conversation: resolvedConv }), [session, resolvedConv]);
 	const convHold = useHeld(AgentConversation, convParams, CONV_READ);
-	const compactionSetting = useMemo<CompactionSettings | null | undefined>(() => {
+	const convView = convHold.kind === "ready" ? convHold.held.data.view : undefined;
+	const viewEntries = (convView as { readonly entries?: readonly unknown[] } | undefined)?.entries;
+	const viewUsage = useMemo(() => usageFromViewEntries(viewEntries), [viewEntries]);
+	const convSetting = useMemo(() => {
 		if (agent.kind !== "ready") return undefined;
-		return agent.held.data.settings.rows.find((row) => row.conversation === resolvedConv)?.compaction;
+		return agent.held.data.settings.rows.find((row) => row.conversation === resolvedConv);
 	}, [agent, resolvedConv]);
+	const activeModel = convSetting?.model ?? (agent.kind === "ready" ? agent.held.data.model : null);
+	const globalCompaction =
+		globalCompactionHold.kind === "ready"
+			? (globalCompactionHold.held.data as { value?: GlobalCompaction | null }).value
+			: undefined;
+	const compactionSetting: CompactionSettings | null | undefined = useMemo(() => {
+		if (convSetting?.compaction !== null && convSetting?.compaction !== undefined) return convSetting.compaction;
+		if (globalCompaction !== null && globalCompaction !== undefined) {
+			return {
+				enabled: globalCompaction.enabled,
+				...(globalCompaction.reserveTokens > 0 ? { reserveTokens: globalCompaction.reserveTokens } : {}),
+				...(globalCompaction.keepRecentTokens > 0 ? { keepRecentTokens: globalCompaction.keepRecentTokens } : {}),
+			};
+		}
+		return null;
+	}, [convSetting?.compaction, globalCompaction]);
 	const compactMethod = convHold.kind === "ready" ? convHold.held.can.configure?.compact : undefined;
+	const modelRows = sessionModels.kind === "ready" ? sessionModels.rows : undefined;
+	const fallbackWindow = resolveContextWindow(0, modelRows, activeModel, viewUsage.lastModel);
 
 	switch (hold.kind) {
 		case "loading":
@@ -84,7 +113,9 @@ export function Breakdown({
 					compactMethod={compactMethod}
 					compactionSetting={compactionSetting}
 					conversation={conversation}
+					fallbackWindow={fallbackWindow}
 					live={live}
+					viewUsage={viewUsage}
 				/>
 			);
 		}
@@ -98,6 +129,8 @@ function Shown({
 	live,
 	compactionSetting,
 	compactMethod,
+	viewUsage,
+	fallbackWindow,
 }: {
 	readonly all: readonly ResponseRow[];
 	readonly allSpans: readonly ToolSpanRow[];
@@ -105,6 +138,8 @@ function Shown({
 	readonly live: LiveResponse | null;
 	readonly compactionSetting: CompactionSettings | null | undefined;
 	readonly compactMethod: ((args: { instructions?: string }, ctx: never) => Promise<unknown>) | undefined;
+	readonly viewUsage: ViewUsageSummary;
+	readonly fallbackWindow: number;
 }) {
 	const rows = useMemo(() => rowsOf(all, conversation), [all, conversation]);
 	const convId = conversation ?? all[0]?.conversation;
@@ -116,7 +151,44 @@ function Shown({
 	const turns = useMemo(() => turnsOf(rows), [rows]);
 	const totalToolCalls = useMemo(() => rows.reduce((sum, row) => sum + row.toolCalls, 0), [rows]);
 	const last = rows.at(-1);
-	if (last === undefined)
+	if (last === undefined) {
+		if (viewUsage.replyCount > 0 || fallbackWindow > 0) {
+			const fallbackTotals: Totals = {
+				...totals,
+				responses: viewUsage.replyCount,
+				input: viewUsage.input,
+				output: viewUsage.output,
+				reasoning: viewUsage.reasoning,
+				cacheRead: viewUsage.cacheRead,
+				cacheWrite: viewUsage.cacheWrite,
+				cost: viewUsage.cost,
+			};
+			return (
+				<div className={`${styles.root} ${styles.breakdown}`} data-selectable="" data-stats-breakdown="">
+					<div className={styles.summaryStrip} data-stats-summary-strip="">
+						<span>
+							<b>{viewUsage.replyCount}</b> replies
+						</span>
+						<span>
+							<b>{orDash(cacheHitRate(fallbackTotals), percent)}</b> cache hit
+						</span>
+						<span>
+							<b>{money(fallbackTotals.cost)}</b> spend
+						</span>
+					</div>
+					<Context
+						compactMethod={compactMethod}
+						compactionSetting={compactionSetting}
+						contextTokens={viewUsage.used}
+						contextWindow={fallbackWindow}
+					/>
+					{viewUsage.replyCount > 0 ? <Tokens totals={fallbackTotals} /> : null}
+					<p className={styles.note}>
+						Detailed speed, TTFT, and slowest-operation timing are recorded automatically on every new reply.
+					</p>
+				</div>
+			);
+		}
 		return (
 			<div className={`${styles.root} ${styles.breakdown}`} data-stats-breakdown="">
 				<p className={styles.empty}>
@@ -124,6 +196,7 @@ function Shown({
 				</p>
 			</div>
 		);
+	}
 	return (
 		<div className={`${styles.root} ${styles.breakdown}`} data-selectable="" data-stats-breakdown="">
 			<div className={styles.summaryStrip} data-stats-summary-strip="">
@@ -143,7 +216,12 @@ function Shown({
 					<b>{money(totals.cost)}</b> spend
 				</span>
 			</div>
-			<Context compactMethod={compactMethod} compactionSetting={compactionSetting} last={last} />
+			<Context
+				compactMethod={compactMethod}
+				compactionSetting={compactionSetting}
+				contextTokens={last.contextTokens}
+				contextWindow={last.contextWindow || fallbackWindow}
+			/>
 			<Tokens totals={totals} />
 			<Speed last={last} live={live} rows={rows} spans={spans} totals={totals} />
 			<Turns rows={rows} />
@@ -158,16 +236,18 @@ function Shown({
 
 /** The window: used vs compaction threshold, with 1-click Compact now. */
 function Context({
-	last,
+	contextTokens,
+	contextWindow,
 	compactionSetting,
 	compactMethod,
 }: {
-	readonly last: ResponseRow;
+	readonly contextTokens: number;
+	readonly contextWindow: number;
 	readonly compactionSetting: CompactionSettings | null | undefined;
 	readonly compactMethod: ((args: { instructions?: string }, ctx: never) => Promise<unknown>) | undefined;
 }) {
 	const action = useAction();
-	const budget = effectiveCompactionBudget(last.contextTokens, last.contextWindow, compactionSetting);
+	const budget = effectiveCompactionBudget(contextTokens, contextWindow, compactionSetting);
 	const runCompact = async () => {
 		if (compactMethod === undefined) return;
 		await action.run((ctx) => compactMethod({}, ctx as never));

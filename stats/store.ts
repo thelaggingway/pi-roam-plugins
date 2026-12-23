@@ -1,6 +1,7 @@
 // The stats on the server: one row per response, and each session's request under way (in memory: a restart ends it).
 
 import {
+	bool,
 	eq,
 	type FacetHost,
 	gte,
@@ -12,9 +13,11 @@ import {
 	queries,
 	query,
 	SessionId,
+	str,
 	union,
 } from "@earendil-works/pi-roam/v1";
 import {
+	GlobalCompaction,
 	LiveResponse,
 	RESPONSE_FIELDS,
 	Report,
@@ -35,6 +38,9 @@ export const StatsStore = statsPlugin.local("store", {
 		toolSpans: queries(ToolSpanRow, { ofSession: obj({ session: SessionId }) }),
 		/** Moves with each recorded response or tool round. */
 		revision: int(),
+		/** Global default compaction policy (`null` = Pi Durable default). */
+		compactionDefault: union([GlobalCompaction, nul()]),
+		setCompactionDefault: method(obj({ value: union([GlobalCompaction, nul()]) }), union([GlobalCompaction, nul()])),
 		record: method(ResponseRow),
 		tools: method(obj({ session: SessionId, round: ToolRound })),
 		report: method(ReportRequest, Report),
@@ -71,12 +77,41 @@ const ToolSpans = statsPlugin.table("tool-spans", {
 
 const EVERY_SPAN = Object.keys(TOOL_SPAN_FIELDS) as (keyof ToolSpanRow)[];
 
+const COMPACTION_KEY = "global";
+
+/** Separate 1-row table for Pi-wide default compaction settings (migration-free). */
+const CompactionDefaultsTable = statsPlugin.table("compaction-defaults", {
+	version: 1,
+	columns: {
+		id: str(),
+		enabled: bool(),
+		reserveTokens: int(),
+		keepRecentTokens: int(),
+	},
+	key: ["id"],
+});
+
 export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 	host.serve(StatsStore, (_params, self) => {
 		const responses = self.table(Responses);
 		const toolSpans = self.table(ToolSpans);
+		const compactionTable = self.table(CompactionDefaultsTable);
 		const revision = self.writable(0);
+		const compactionDefault = self.writable<GlobalCompaction | null>(null);
 		const moved = () => revision.set(revision.value + 1);
+		self.open(
+			async (ctx) => {
+				const saved = await self.tx((tx) => tx.get(compactionTable, { id: COMPACTION_KEY }), ctx);
+				if (saved !== undefined) {
+					compactionDefault.set({
+						enabled: saved.enabled,
+						reserveTokens: saved.reserveTokens,
+						keepRecentTokens: saved.keepRecentTokens,
+					});
+				}
+			},
+			() => {},
+		);
 		return {
 			responses: self.queries(
 				responses,
@@ -100,6 +135,23 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 			),
 			// A writable is its object's own: others get a view of it.
 			revision: self.derive([revision], ([now]) => now),
+			compactionDefault: self.derive([compactionDefault], ([now]) => now),
+			setCompactionDefault: async ({ value }, ctx) => {
+				await self.tx(async (tx) => {
+					if (value === null) {
+						tx.delete(compactionTable, { id: COMPACTION_KEY });
+					} else {
+						tx.put(compactionTable, {
+							id: COMPACTION_KEY,
+							enabled: value.enabled,
+							reserveTokens: value.reserveTokens,
+							keepRecentTokens: value.keepRecentTokens,
+						});
+					}
+				}, ctx);
+				compactionDefault.set(value);
+				return value;
+			},
 			record: async (row, ctx) => {
 				await self.tx(async (tx) => {
 					// Reported again after a lost answer: the row, with any tool time since, stays.

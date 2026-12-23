@@ -11,7 +11,7 @@ import { useSessionModels } from "@earendil-works/pi-roam/v1/web/providers";
 import { useSessionAgent } from "@earendil-works/pi-roam/v1/web/sessions";
 import type { ComposerButtonProps } from "@earendil-works/pi-roam/v1/web/transcript";
 import styles from "./composer.module.css";
-import { choiceOf, Presets } from "./presets.ts";
+import { choiceOf, compactionForPreset, formatPresetCompactAt, Presets } from "./presets.ts";
 
 /** Nothing on a new session's screen, which has no agent to set yet. */
 export function PresetButton({ where: { session, conversation }, focus }: ComposerButtonProps) {
@@ -63,21 +63,33 @@ function Button({
 				<Menu.Portal>
 					<Menu.Positioner align="start" side="top" sideOffset={6}>
 						<Menu.Popup data-composer-menu="">
-							{offered.map(({ preset, choice }) => (
-								<Menu.Item
-									key={preset.alias}
-									onClick={() => {
-										void action.overlap((ctx) => configure.setModel({ conversation, model: choice }, ctx));
-										focus();
-									}}
-								>
-									<span className={styles.item}>
-										<b>@{preset.alias}</b>
-										<span>{preset.model}</span>
-										<small>{preset.thinking}</small>
-									</span>
-								</Menu.Item>
-							))}
+							{offered.map(({ preset, choice }) => {
+								const compactLabel = formatPresetCompactAt(preset.compactAt);
+								const compaction = compactionForPreset(preset, models.rows);
+								return (
+									<Menu.Item
+										key={preset.alias}
+										onClick={() => {
+											void action.overlap(async (ctx) => {
+												await configure.setModel({ conversation, model: choice }, ctx);
+												if (compaction !== undefined) {
+													await configure.setCompaction({ conversation, compaction }, ctx);
+												}
+											});
+											focus();
+										}}
+									>
+										<span className={styles.item}>
+											<b>@{preset.alias}</b>
+											<span>{preset.model}</span>
+											<small>
+												{preset.thinking}
+												{compactLabel ? ` · compact ${compactLabel}` : ""}
+											</small>
+										</span>
+									</Menu.Item>
+								);
+							})}
 							<Menu.Separator />
 							<Menu.LinkItem href={settings(MeModalRoute, ["presets"])}>
 								<span className={styles.item}>Edit presets…</span>

@@ -5,14 +5,17 @@ import {
 	appView,
 	type Command,
 	Components,
+	CompressIcon,
 	command,
 	componentOf,
 	MonitoringIcon,
 } from "@earendil-works/pi-roam/v1/web";
+import { preferenceSection } from "@earendil-works/pi-roam/v1/web/preferences";
 import { composerPart, SessionParts, type SidePartProps, sidePart } from "@earendil-works/pi-roam/v1/web/transcript";
 import { type AscendViewProps, AscendViews } from "../ascend/contract.web.ts";
 import { Breakdown } from "./breakdown.tsx";
 import { Chip, ComposerChip } from "./chip.tsx";
+import { CompactionDefaultsSection } from "./compaction-settings.tsx";
 import { StatsApp } from "./contract.ts";
 import { StatsChip, StatsPane } from "./contract.web.ts";
 import { HistoryApp } from "./history-app.tsx";
@@ -34,6 +37,12 @@ export default defineFacet((_host, self) => {
 		sidePart({ token: StatsPane, title: messages.message("pane"), icon: MonitoringIcon, component: Pane }),
 	]);
 	appView(self, { id: StatsApp, title: messages.message("app"), icon: MonitoringIcon, component: StatsPage });
+	preferenceSection(self, {
+		name: "compaction",
+		title: messages.message("compaction"),
+		icon: CompressIcon,
+		component: CompactionDefaultsSection,
+	});
 	self.contribute(AscendViews, [
 		{
 			id: "stats",
