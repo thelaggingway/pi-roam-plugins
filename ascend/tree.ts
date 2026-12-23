@@ -10,9 +10,9 @@ const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
 export const STATUSES = [
-	["open", "Open"],
 	["working", "Working"],
 	["needs", "Needs you"],
+	["idle", "Idle"],
 	["settled", "Settled"],
 	["archived", "Archived"],
 ] as const;
@@ -86,7 +86,7 @@ export function formatTimeFilterChip(
 
 export type Filter = {
 	readonly query: string;
-	readonly status: Status;
+	readonly statuses: readonly Status[];
 	readonly timeWindow: TimeWindow;
 	readonly timeDirection: TimeDirection;
 	readonly customHours: string;
@@ -99,7 +99,7 @@ export type Filter = {
 
 export const NO_FILTER: Filter = {
 	query: "",
-	status: "open",
+	statuses: [],
 	timeWindow: "all",
 	timeDirection: "within",
 	customHours: "",
@@ -114,7 +114,7 @@ export const NO_FILTER: Filter = {
 export function filtersOn(filter: Filter): number {
 	const hasTime = resolveTimeWindowMs(filter.timeWindow, filter.customHours) !== null;
 	return [
-		filter.status !== "open",
+		filter.statuses.length > 0,
 		hasTime,
 		filter.projects.length > 0,
 		filter.groups.length > 0,
@@ -132,6 +132,14 @@ type Listed = Pick<Session, "id" | "name" | "project" | "projectName" | "state" 
 export function isAway({ state, answeredAt }: Listed, triage: Triage | undefined, now: number): boolean {
 	if (triage === undefined || state === "waiting" || state === "working") return false;
 	return (triage.settledAt > 0 && answeredAt <= triage.settledAt) || triage.snoozedUntil > now;
+}
+
+/** Classifies a non-archived session into its multi-select status bucket. */
+export function sessionStatusOf(session: Listed, kept: Triage | undefined, now: number): Exclude<Status, "archived"> {
+	if (session.state === "working") return "working";
+	if (session.state === "waiting" || session.state === "failed") return "needs";
+	if (isAway(session, kept, now)) return "settled";
+	return "idle";
 }
 
 export type Node<S> = { readonly session: S; readonly children: readonly S[] };
@@ -165,6 +173,7 @@ export function sectionsOf<S extends Listed>({
 		const sessionLabels = labelsOf?.get(session.id) ?? [];
 		const text = `${session.name} ${session.projectName} ${sessionLabels.join(" ")}`.toLowerCase();
 		const away = isAway(session, kept, now);
+		const status = sessionStatusOf(session, kept, now);
 		const machine = machineOf(session.id);
 		const touched = session.at ?? session.answeredAt;
 		const groupId = kept?.group ?? "";
@@ -173,6 +182,8 @@ export function sectionsOf<S extends Listed>({
 			filter.groups.some((selected) => (selected === UNGROUPED_ID ? groupId === "" : groupId === selected));
 		const matchesLabel =
 			filter.labels.length === 0 || filter.labels.some((selected) => sessionLabels.includes(selected));
+		const matchesStatus =
+			filter.statuses.length === 0 ? !away || filter.query.trim() !== "" : filter.statuses.includes(status);
 		return (
 			words.every((word) => text.includes(word)) &&
 			matchesTimeWindow(
@@ -183,13 +194,7 @@ export function sectionsOf<S extends Listed>({
 				now,
 				session.state === "working",
 			) &&
-			(filter.status === "settled"
-				? away
-				: filter.status === "working"
-					? session.state === "working"
-					: filter.status === "needs"
-						? session.state === "waiting" || session.state === "failed"
-						: !away || filter.query.trim() !== "") &&
+			matchesStatus &&
 			(filter.projects.length === 0 || filter.projects.includes(session.project)) &&
 			matchesGroup &&
 			matchesLabel &&
@@ -289,7 +294,7 @@ export function filterAcpSessions<
 		readonly state: "waiting" | "failed" | "working" | "quiet";
 	},
 >(items: readonly T[], filter: Filter, now = Date.now()): T[] {
-	if (filter.status === "archived" || filter.status === "settled" || filter.vmOnly === true) return [];
+	if (filter.vmOnly === true) return [];
 	if (filter.projects.length > 0 || filter.groups.length > 0 || filter.labels.length > 0 || filter.machines.length > 0)
 		return [];
 	const words = filter.query.toLowerCase().split(/\s+/).filter(Boolean);
@@ -305,8 +310,9 @@ export function filterAcpSessions<
 			)
 		)
 			return false;
-		if (filter.status === "working" && item.state !== "working") return false;
-		if (filter.status === "needs" && item.state !== "waiting" && item.state !== "failed") return false;
+		const itemStatus: Exclude<Status, "settled" | "archived"> =
+			item.state === "working" ? "working" : item.state === "waiting" || item.state === "failed" ? "needs" : "idle";
+		if (filter.statuses.length > 0 && !filter.statuses.includes(itemStatus)) return false;
 		if (words.length === 0) return true;
 		const hay = `${item.name} ${item.harness} ${item.model} ${item.folder} acp`.toLowerCase();
 		return words.every((word) => hay.includes(word));

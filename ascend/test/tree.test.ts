@@ -68,7 +68,7 @@ describe("the sidebar's list", () => {
 		assert.ok(isAway(session("a"), snoozed, 199) && !isAway(session("a"), snoozed, 200));
 		const rows = [session("a"), session("b")];
 		assert.deepEqual(show(rows, [kept("a", { settledAt: 50 })]), [["", "b"]]);
-		const filter = { ...NO_FILTER, status: "settled" as const };
+		const filter = { ...NO_FILTER, statuses: ["settled" as const] };
 		assert.deepEqual(show(rows, [kept("a", { settledAt: 50 })], { filter }), [["", "a"]]);
 		assert.deepEqual(show(rows, [kept("a", { settledAt: 50 })], { filter: { ...NO_FILTER, query: "a" } }), [
 			["", "a"],
@@ -95,8 +95,9 @@ describe("the sidebar's list", () => {
 		assert.deepEqual(by({ groups: ["g"] }), [["", "c"]]);
 		assert.deepEqual(by({ groups: [UNGROUPED_ID] }), [["", "a b"]]);
 		assert.deepEqual(by({ machines: ["n"] }), [["", "b c"]]);
-		assert.deepEqual(by({ status: "needs" }), [["", "b"]]);
-		assert.deepEqual(by({ status: "working" }), []);
+		assert.deepEqual(by({ statuses: ["needs"] }), [["", "b"]]);
+		assert.deepEqual(by({ statuses: ["working"] }), []);
+		assert.deepEqual(by({ statuses: ["needs", "idle"] }), [["", "a b c"]]);
 		assert.equal(filtersOn({ ...NO_FILTER, query: "x", groups: ["g"], machines: ["n"] }), 2);
 	});
 
@@ -153,8 +154,10 @@ describe("the sidebar's list", () => {
 			{ name: "Audit CSS", harness: "mistral-vibe", model: "devstral-2", folder: "/app", state: "waiting" as const },
 		];
 		assert.equal(filterAcpSessions(acp, NO_FILTER).length, 2);
-		assert.equal(filterAcpSessions(acp, { ...NO_FILTER, status: "working" }).length, 1);
-		assert.equal(filterAcpSessions(acp, { ...NO_FILTER, status: "needs" }).length, 1);
+		assert.equal(filterAcpSessions(acp, { ...NO_FILTER, statuses: ["working"] }).length, 1);
+		assert.equal(filterAcpSessions(acp, { ...NO_FILTER, statuses: ["needs"] }).length, 1);
+		assert.equal(filterAcpSessions(acp, { ...NO_FILTER, statuses: ["working", "needs"] }).length, 2);
+		assert.equal(filterAcpSessions(acp, { ...NO_FILTER, statuses: ["settled", "archived"] }).length, 0);
 		assert.equal(filterAcpSessions(acp, { ...NO_FILTER, query: "mistral" })[0]?.name, "Audit CSS");
 		assert.equal(filterAcpSessions(acp, { ...NO_FILTER, vmOnly: true }).length, 0);
 	});

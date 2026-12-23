@@ -137,7 +137,7 @@ export function SessionList({ shell }: Props) {
 			name: trimmed,
 			filter: {
 				query: filter.query,
-				status: filter.status,
+				statuses: [...filter.statuses],
 				timeWindow: filter.timeWindow,
 				timeDirection: filter.timeDirection,
 				customHours: filter.customHours,
@@ -189,13 +189,25 @@ export function SessionList({ shell }: Props) {
 					{lenses.map((lens) => (
 						<span className={styles.lensPill} key={lens.id}>
 							<button
-								onClick={() =>
+								onClick={() => {
+									const legacy =
+										lens.filter.status !== undefined && lens.filter.status !== "open"
+											? [lens.filter.status]
+											: [];
 									setFilter({
 										...NO_FILTER,
-										...lens.filter,
+										query: lens.filter.query,
+										statuses: lens.filter.statuses ?? legacy,
+										timeWindow: lens.filter.timeWindow,
+										timeDirection: lens.filter.timeDirection,
+										customHours: lens.filter.customHours,
+										projects: lens.filter.projects,
+										groups: lens.filter.groups,
+										labels: lens.filter.labels,
+										machines: lens.filter.machines,
 										vmOnly: lens.filter.vmOnly === true,
-									})
-								}
+									});
+								}}
 								type="button"
 							>
 								{lens.name}
@@ -236,7 +248,7 @@ export function SessionList({ shell }: Props) {
 				<BulkConfirmSheet ask={bulkAsk} onClose={() => setBulkAsk(undefined)} shell={shell} />
 			)}
 
-			{filter.status === "archived" ? (
+			{filter.statuses.length === 1 && filter.statuses[0] === "archived" ? (
 				<Archived pi={shell.pi} query={filter.query} />
 			) : (
 				<WithMenu shell={shell}>
@@ -245,7 +257,13 @@ export function SessionList({ shell }: Props) {
 							<SessionSection key={key} nodes={nodes} now={now} shell={shell} title={title} />
 						))}
 						{visibleAcp.length > 0 ? <AcpSection items={visibleAcp} shell={shell} /> : null}
-						{totalVisible === 0 && !sessions.loading ? (
+						{filter.statuses.includes("archived") ? (
+							<div className={styles.sidebarBucket}>
+								<div className={styles.group}>Archived</div>
+								<Archived pi={shell.pi} query={filter.query} />
+							</div>
+						) : null}
+						{totalVisible === 0 && !filter.statuses.includes("archived") && !sessions.loading ? (
 							<p className={styles.quiet}>
 								{totalAll === 0 ? (
 									"No sessions yet."
@@ -296,7 +314,11 @@ function ActiveChips({
 	const hasTime = resolveTimeWindowMs(filter.timeWindow, filter.customHours) !== null;
 	return (
 		<div className={styles.activeChipRow} data-ascend-active-chips="">
-			{filter.status !== "open" ? <span className={styles.activeFilterTag}>{filter.status}</span> : null}
+			{filter.statuses.length > 0 ? (
+				<span className={styles.activeFilterTag}>
+					{filter.statuses.map((s) => STATUSES.find(([k]) => k === s)?.[1] ?? s).join(" + ")}
+				</span>
+			) : null}
 			{hasTime ? (
 				<span className={styles.activeFilterTag}>
 					{formatTimeFilterChip(filter.timeWindow, filter.customHours, filter.timeDirection)}
@@ -586,14 +608,29 @@ function Filters({
 		});
 	};
 
+	const toggleStatus = (status: Status) => {
+		const next = filter.statuses.includes(status)
+			? filter.statuses.filter((s) => s !== status)
+			: [...filter.statuses, status];
+		setFilter({ ...filter, statuses: next });
+	};
+
 	return (
 		<div className={styles.filterPanel} data-ascend-filter-panel="">
 			<div className={styles.statuses}>
+				<button
+					aria-pressed={filter.statuses.length === 0}
+					onClick={() => setFilter({ ...filter, statuses: [] })}
+					title="All active sessions (excludes Settled & Archived)"
+					type="button"
+				>
+					All
+				</button>
 				{STATUSES.map(([key, label]) => (
 					<button
-						aria-pressed={filter.status === key}
+						aria-pressed={filter.statuses.includes(key)}
 						key={key}
-						onClick={() => setFilter({ ...filter, status: key as Status })}
+						onClick={() => toggleStatus(key)}
 						type="button"
 					>
 						{label}
