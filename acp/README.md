@@ -57,11 +57,12 @@ pi-roam apply
 
 ### 3. First-time headless authentication
 
-1. Open Pi Roam's **Coding** app (`/?app=pi.coding.app`) and click **New -> ACP Provider**.
-2. Choose **Google Antigravity (`agy acp`)** or **Mistral Vibe (`vibe-acp`)** (leave profile directory blank to auto-create an isolated `0700` directory under Pi's data dir).
-3. **Antigravity headless OAuth:** click **Start Headless OAuth Login**, open the generated `https://...` URL in your browser, sign in with your personal Google account, paste the authorization code into the input, and click **Submit Code**. Then click **Refresh Models**.
-4. **Mistral Vibe:** either enter your Mistral API key in the **API key** box (stored encrypted in Pi Roam `Secrets`, never plaintext in SQLite) or click **Start Vibe Setup** for device-code login. Then click **Refresh Models**.
-5. Click **New -> ACP Session**, pick your provider and working folder, and start prompting.
+1. Open **Settings → Global Settings → `+ New here` → ACP Provider** (or from Stock Pi's sidebar **New → ACP Provider**).
+2. Choose **Google Antigravity (`agy acp`)** or **Mistral Vibe (`vibe-acp`)** (leave profile directory blank to auto-create an isolated `0700` directory under Pi's data dir) and click **Make**.
+3. Open the newly created provider directly in **Global Settings** (the full auth & catalog controls render right on its Settings face):
+   - **Antigravity headless OAuth:** click **Start Headless OAuth Login**, open the generated `https://...` URL in your browser, sign in with your personal Google account, paste the authorization code into the input, and click **Submit Code** → **Refresh Models**.
+   - **Mistral Vibe:** click **Start Vibe Setup** for official ACP `browser-auth-delegated` OIDC device sign-in (open the `https://auth.mistral.ai/oauth2/device/verify?user_code=...` link, approve in your browser, then click **Check Sign-In**), OR paste a Mistral API key in the **API key** box (stored encrypted in Pi Roam `Secrets`, never plaintext in SQLite) → **Refresh Models**.
+4. Create an **ACP Session** (via Ascend's Home ACP tab or `+` → **ACP Session**), pick your provider and working folder, and start prompting.
 
 ## Development & Verification
 

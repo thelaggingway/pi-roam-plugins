@@ -10,13 +10,14 @@ Standalone, zero-fork Pi Roam 1.10.0 execution-machine provider plugin (`fleet.i
     1. Explicit owner `wake()` action in the UI / contract, OR
     2. Authorized VM-bound tool execution through the worker `HarnessPlugins` `hook(ToolTask, { beforeTool, afterTool })`, which checks the VM-bound tool allowlist, verifies live `work` grant and one-session-per-box ownership, performs a single-flight locked resume + readiness wait, acquires an idempotent activity lease (`PUT /v1/machines/{id}/activity-leases/{taskId}`), and releases the lease on completion/error/abort.
   - Calling `pause()` bumps the machine's `generation`, removes temporary SSH configs, closes server keeper connections (`reconnectMachine`), and invalidates worker connection caches before suspending the VM.
-- **Owner-controlled SSH launcher & zero credential leakage:**
-  - Uses `@earendil-works/pi-env`'s `Connection({ command })` to launch `pi-env serve --token <hex>` noninteractively without a PTY (`ssh -T -F <0600-config> -- <alias> ~/.local/share/pi/tools/pi-env`).
+- **Owner-controlled SSH launcher & automatic `pi-env` deploy:**
+  - Uses Pi Roam's official `sshConnection` + `piEnvDaemons` (with `local-loopback` fallback for tests) to detect the remote Linux arch, upload & SHA-256-verify `pi-env` automatically on first connect, and launch `pi-env serve --token <hex>` noninteractively without a PTY.
   - Short-lived SSH gateway tokens are written only into a `0600` temporary SSH config file (`User <token>`) and are NEVER placed in `ssh -l` argv, `SshAddress`, display names, or SQLite.
-  - Always enforces `StrictHostKeyChecking yes` with `UserKnownHostsFile` and `HostKeyAlias` (never `StrictHostKeyChecking=no`).
+  - Always enforces `StrictHostKeyChecking yes` with a per-machine `0600` `UserKnownHostsFile` populated from InstaBox `connection-info` `hostTrust` (matching the CA certificate principal such as `ssh.instabox.sh` for `@cert-authority` trust, or per-machine `HostKeyAlias` for raw pinned keys — never `StrictHostKeyChecking=no`).
   - Optional InstaBox REST API keys (`X-API-Key`) are stored encrypted in Pi Roam's server-only `Secrets` vault and zeroed immediately after each request.
-- **One session per box:**
-  - Dedicated SQLite indexes enforce unique live claims per `cloudMachineId` and per `boundSessionId`, rejecting cross-session worker target/lease requests server-side.
+- **Shared multi-thread or dedicated single-session modes:**
+  - Defaults to **`universal`** template (with preset picker + optional `key=value` labels) and **Shared multi-thread mode (`boundSessionId: "*"`)** so parent/child threads and parallel Swarm git worktrees can share one sandbox concurrently while per-task activity leases track every active tool.
+  - Optional **Dedicated mode** enforces strict one-session-per-box ownership via dedicated SQLite indexes and server-side cross-session rejection, toggleable anytime in Machine Settings.
 - **Fail-closed deletion journal & 48-hour safety gate:**
   - Machine metadata and an append-only deletion journal live in dedicated SQLite tables outside removable Roam Things. Deleting or archiving the Roam Thing marks the record orphaned and journals `roam_thing_deleted_orphaned` — it **never** cascades to `DELETE /v1/machines/{id}`.
   - Cloud deletion defaults to **audit-only mode** (`deletionArmed: false`). Even when armed, `requestDelete` fails closed unless the machine is explicitly settled (`settle`), past its configurable grace window (default 48h), has zero active leases, passed `verifyCleanup` (zero dirty files, untracked files, stashes, unpushed commits/branches, or detached unpushed HEAD), and matches `X-Confirm-Delete: <immutableMachineId>`.
@@ -62,6 +63,6 @@ Keep **Arm cloud deletion** OFF (default audit-only mode) until every check belo
 npm install --ignore-scripts
 npm run format
 npm run check       # tsc -p . && biome check --error-on-warnings . && pi-roam plugin check .
-npm test            # 14/14 automated tests (MachineConnector kit, OpenAPI v1, passive zero-wake, concurrent wake, CLI Bearer + 401 refresh, SSH hostTrust caching, lease renewal, security, deletion gate)
+npm test            # 16/16 automated tests (MachineConnector kit, OpenAPI v1, passive zero-wake, concurrent wake, shared multi-thread '*', CLI Bearer + 401 refresh, SSH CA hostTrust caching, lease renewal, security, deletion gate)
 npm run test:e2e    # Throwaway live Pi Roam 1.10.0 + Playwright Firefox E2E
 ```
