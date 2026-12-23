@@ -14,6 +14,7 @@ Captured directly from live **Pi Roam `1.10.0`** in Playwright Firefox at **Desk
 | Views & Settings Grid | ![Ascend Views](screenshots/ascend-views.png) | ![Ascend Views Mobile](screenshots/ascend-views-mobile.png) |
 | Adaptive Appearance (12 Light+Dark Presets) | ![Ascend Appearance](screenshots/ascend-appearance.png) | ![Ascend Appearance Mobile](screenshots/ascend-appearance-mobile.png) |
 | Side Chat (BTW) | ![Ascend BTW](screenshots/ascend-btw.png) | ![Ascend BTW Mobile](screenshots/ascend-btw-mobile.png) |
+| Live Preview Side Pane (`pi.ports`) | ![Ascend Preview](screenshots/ascend-preview.png) | — |
 | Host Resources Footer Popover | ![Ascend Host Resources](screenshots/ascend-host-resources.png) | — |
 
 ### Feed (`feed`)
@@ -35,7 +36,8 @@ Captured directly from live **Pi Roam `1.10.0`** in Playwright Firefox at **Desk
 | View | Desktop (`1440×900`) | Smartphone (`390×844`) |
 | --- | --- | --- |
 | Usage & Cost History | ![Stats History](screenshots/stats-history.png) | ![Stats History Mobile](screenshots/stats-history-mobile.png) |
-| Context Breakdown & Slowest Ops | ![Stats Breakdown](screenshots/stats-breakdown.png) | ![Stats Breakdown Mobile](screenshots/stats-breakdown-mobile.png) |
+| Radial Context & Compaction Popover | ![Stats Context Popover](screenshots/stats-context-popover.png) | — |
+| Session Telemetry Dashboard & Slowest Ops | ![Stats Breakdown](screenshots/stats-breakdown.png) | ![Stats Breakdown Mobile](screenshots/stats-breakdown-mobile.png) |
 
 ### InstaBox UI (`instabox-ui`), ACP Agents (`acp`), and InstaBox Fleet (`fleet.instabox`)
 | Plugin | Desktop (`1440×900`) | Smartphone (`390×844`) |

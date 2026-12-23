@@ -1,9 +1,14 @@
 // The context breakdown of one conversation: how full its window is, its tokens by kind, speed, time and cost, and a
 // row per turn. Drawn by the chip's drawer and by the side view.
 
+import { Button } from "@earendil-works/elanor-react";
 import type { SessionId } from "@earendil-works/pi-roam/v1";
-import { ErrorLine, NotAvailable, useHeld } from "@earendil-works/pi-roam/v1/web";
+import type { ConversationKey } from "@earendil-works/pi-roam/v1/harness";
+import { AgentConversation, type CompactionSettings, ROOT_MAIN } from "@earendil-works/pi-roam/v1/sessions";
+import { CompressIcon, ErrorLine, NotAvailable, useAction, useHeld } from "@earendil-works/pi-roam/v1/web";
+import { useSessionAgent } from "@earendil-works/pi-roam/v1/web/sessions";
 import { useMemo } from "react";
+import { effectiveCompactionBudget } from "./compaction.ts";
 import {
 	type LiveResponse,
 	type ResponseRow,
@@ -20,6 +25,8 @@ import { totalsOf, turnsOf } from "./turns.ts";
 
 const READ_CHIP = ["responses", "live"] as const;
 const READ_BREAKDOWN = ["responses", "toolSpans", "live"] as const;
+const AGENT_READ = ["settings", "main"] as const;
+const CONV_READ = ["view"] as const;
 
 /** A session's figures as its chip needs them (avoids subscribing to unused `toolSpans`). */
 export function useSessionStats(session: SessionId) {
@@ -46,6 +53,21 @@ export function Breakdown({
 	readonly conversation: string | undefined;
 }) {
 	const hold = useSessionBreakdown(session);
+	const agent = useSessionAgent(session, AGENT_READ);
+	const resolvedConv: ConversationKey =
+		(conversation as ConversationKey | undefined) ??
+		(hold.kind === "ready"
+			? (hold.held.data.responses.rows[0]?.conversation as ConversationKey | undefined)
+			: undefined) ??
+		(agent.kind === "ready" ? (agent.held.data.main ?? ROOT_MAIN) : ROOT_MAIN);
+	const convParams = useMemo(() => ({ session, conversation: resolvedConv }), [session, resolvedConv]);
+	const convHold = useHeld(AgentConversation, convParams, CONV_READ);
+	const compactionSetting = useMemo<CompactionSettings | null | undefined>(() => {
+		if (agent.kind !== "ready") return undefined;
+		return agent.held.data.settings.rows.find((row) => row.conversation === resolvedConv)?.compaction;
+	}, [agent, resolvedConv]);
+	const compactMethod = convHold.kind === "ready" ? convHold.held.can.configure?.compact : undefined;
+
 	switch (hold.kind) {
 		case "loading":
 			return null;
@@ -55,7 +77,16 @@ export function Breakdown({
 			return <ErrorLine text={hold.error} />;
 		case "ready": {
 			const { responses, toolSpans, live } = hold.held.data;
-			return <Shown all={responses.rows} allSpans={toolSpans.rows} conversation={conversation} live={live} />;
+			return (
+				<Shown
+					all={responses.rows}
+					allSpans={toolSpans.rows}
+					compactMethod={compactMethod}
+					compactionSetting={compactionSetting}
+					conversation={conversation}
+					live={live}
+				/>
+			);
 		}
 	}
 }
@@ -65,11 +96,15 @@ function Shown({
 	allSpans,
 	conversation,
 	live,
+	compactionSetting,
+	compactMethod,
 }: {
 	readonly all: readonly ResponseRow[];
 	readonly allSpans: readonly ToolSpanRow[];
 	readonly conversation: string | undefined;
 	readonly live: LiveResponse | null;
+	readonly compactionSetting: CompactionSettings | null | undefined;
+	readonly compactMethod: ((args: { instructions?: string }, ctx: never) => Promise<unknown>) | undefined;
 }) {
 	const rows = useMemo(() => rowsOf(all, conversation), [all, conversation]);
 	const convId = conversation ?? all[0]?.conversation;
@@ -78,6 +113,8 @@ function Shown({
 		[allSpans, convId],
 	);
 	const totals = useMemo(() => totalsOf(rows), [rows]);
+	const turns = useMemo(() => turnsOf(rows), [rows]);
+	const totalToolCalls = useMemo(() => rows.reduce((sum, row) => sum + row.toolCalls, 0), [rows]);
 	const last = rows.at(-1);
 	if (last === undefined)
 		return (
@@ -89,7 +126,24 @@ function Shown({
 		);
 	return (
 		<div className={`${styles.root} ${styles.breakdown}`} data-selectable="" data-stats-breakdown="">
-			<Context last={last} />
+			<div className={styles.summaryStrip} data-stats-summary-strip="">
+				<span>
+					<b>{turns.length}</b> turns
+				</span>
+				<span>
+					<b>{totals.responses}</b> replies
+				</span>
+				<span>
+					<b>{totalToolCalls}</b> tool calls
+				</span>
+				<span>
+					<b>{orDash(cacheHitRate(totals), percent)}</b> cache hit
+				</span>
+				<span>
+					<b>{money(totals.cost)}</b> spend
+				</span>
+			</div>
+			<Context compactMethod={compactMethod} compactionSetting={compactionSetting} last={last} />
 			<Tokens totals={totals} />
 			<Speed last={last} live={live} rows={rows} spans={spans} totals={totals} />
 			<Turns rows={rows} />
@@ -102,21 +156,46 @@ function Shown({
 	);
 }
 
-/** The window: used of its size. */
-function Context({ last }: { readonly last: ResponseRow }) {
-	const { contextTokens: used, contextWindow: size } = last;
-	const share = size === 0 ? undefined : Math.min(1, used / size);
+/** The window: used vs compaction threshold, with 1-click Compact now. */
+function Context({
+	last,
+	compactionSetting,
+	compactMethod,
+}: {
+	readonly last: ResponseRow;
+	readonly compactionSetting: CompactionSettings | null | undefined;
+	readonly compactMethod: ((args: { instructions?: string }, ctx: never) => Promise<unknown>) | undefined;
+}) {
+	const action = useAction();
+	const budget = effectiveCompactionBudget(last.contextTokens, last.contextWindow, compactionSetting);
+	const runCompact = async () => {
+		if (compactMethod === undefined) return;
+		await action.run((ctx) => compactMethod({}, ctx as never));
+	};
 	return (
 		<section className={styles.section} data-stats-context="">
-			<h3>Context window</h3>
+			<div className={styles.sectionHead}>
+				<h3>Context &amp; compaction</h3>
+				{compactMethod === undefined ? null : (
+					<Button disabled={action.pending} onClick={() => void runCompact()}>
+						<CompressIcon />
+						Compact now
+					</Button>
+				)}
+			</div>
 			<div className={styles.headline}>
-				<strong>{orDash(share, percent)}</strong>
+				<strong>{budget.compactAt > 0 ? percent(budget.usedShare) : "–"}</strong>
 				<span>
-					{used.toLocaleString("en-US")} of{" "}
-					{size === 0 ? "an unknown size" : `${size.toLocaleString("en-US")} tokens`}
+					{budget.used.toLocaleString("en-US")} of{" "}
+					{budget.compactAt === 0
+						? "an unknown size"
+						: budget.enabled
+							? `${budget.compactAt.toLocaleString("en-US")} compact-at (${tokens(budget.contextWindow)} window)`
+							: `${budget.contextWindow.toLocaleString("en-US")} tokens (auto-compact off)`}
 				</span>
 			</div>
-			<Meter share={share ?? 0} />
+			<Meter share={budget.usedShare} />
+			<ErrorLine text={action.error} />
 		</section>
 	);
 }

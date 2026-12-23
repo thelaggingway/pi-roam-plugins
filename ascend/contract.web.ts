@@ -36,3 +36,6 @@ export const AscendViews = ascendWeb.registry<readonly AscendView[], readonly As
 
 /** Ephemeral Side chat (BTW) pane contributed into every session's `+` side-pane menu. */
 export const BtwPane = ascendWeb.sidePart<undefined>("btw");
+
+/** Lightweight Preview side pane (live `pi.ports` chips + URL bar + sandboxed iframe). */
+export const PreviewPane = ascendWeb.sidePart<undefined>("preview");

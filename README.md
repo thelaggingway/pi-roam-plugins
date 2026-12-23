@@ -6,7 +6,7 @@ A modular, zero-fork plugin suite for **Pi Roam `1.10.0`** (build `202612211633`
 
 ![Ascend Home](docs/screenshots/ascend-home-desktop.png)
 
-> See all 39 Desktop & Smartphone screenshots across every plugin in [**`docs/SCREENSHOTS.md`**](docs/SCREENSHOTS.md).
+> See all 41 Desktop & Smartphone screenshots across every plugin in [**`docs/SCREENSHOTS.md`**](docs/SCREENSHOTS.md).
 
 ## Plugins (12 total)
 
@@ -14,11 +14,11 @@ A modular, zero-fork plugin suite for **Pi Roam `1.10.0`** (build `202612211633`
 
 | Folder | Plugin ID | Role | Depends on |
 | --- | --- | --- | --- |
-| [`ascend/`](ascend/README.md) | `ascend` | Streamlined ADE shell: single Ridge sidebar, clean Home composer (Pi + ACP launch), unified Pi + ACP session list (multi-select status pills, `Last` / `Older than` + custom time filters, multi-select projects/groups/`#labels`/machines, Saved Lenses, bulk Settle/Archive, collapsible Settled/Archived buckets), **Side chat (BTW)** session pane with one-click context sync, top-left `+` Create menu, customizable colors + wallpaper, live Fleet VM footer chip, searchable Views + Settings grid | `pi.coding` |
-| [`feed/`](feed/README.md) | `feed` | Single action-first triage queue (`For you` / `Working` / `All` / `Settled`) with Settle/Unsettle & Archive integration | `ascend` |
+| [`ascend/`](ascend/README.md) | `ascend` | Streamlined ADE shell: single Ridge sidebar (highlighted category headers, `Pinned` / `Working` / `Recent` / `Settled` / `Archived`), clean Home composer (Pi + ACP launch) + Activity strip & Spaces cards, unified Pi + ACP session list (multi-select status pills, `Last` / `Older than` + custom time filters, multi-select projects/groups/`#labels`/machines, Saved Lenses, bulk Settle/Archive), native per-thread `Share…` / `Move to project…` / `Session settings…` + `<SessionHere>` presence chip, **Side chat (BTW)** & **Live Preview (`pi.ports`)** side panes, top-left `+` Create menu, 12 adaptive Light/Dark presets + custom colors & wallpaper, live Fleet VM & Host Resources footer chips, searchable Views + Settings grid | `pi.coding` |
+| [`feed/`](feed/README.md) | `feed` | Single action-first triage queue (`For you` / `Working` / `All` / `Settled`) with next-action cues, flanking desktop navigation arrows, and Settle/Unsettle & Archive integration | `ascend` |
 | [`swarm/`](swarm/README.md) | `swarm` | Spaces-inspired Lead + parallel workers orchestration with per-worker model, reasoning, machine/VM, tool scope (`All` / `Read-only` / `Chat only`), `Fresh`/`Fork` context, **Shared box + parallel git worktrees** (incl. 1-click sized InstaBox VM provisioning), and **ACP Brains-on-Host / Hands-in-InstaBox VM** lanes | `ascend` |
 | [`composer/`](composer/README.md) | `composer` | Horizontal provider-tabbed `ModelPicker` (★ Favorites, native/Bifrost provider tabs, `+` Add Model Provider trigger, ACP launch tabs on Home, cross-provider search, inline reasoning levels) + `@alias` quick presets | — (standalone) |
-| [`stats/`](stats/README.md) | `stats` | Per-session speed/TTFT/context breakdown chip + cross-session usage & cost history charts | — (standalone) |
+| [`stats/`](stats/README.md) | `stats` | Radial **Context & Compaction** composer popover (`Compact at` threshold controls + 1-click `Compact now`), **Session Telemetry Dashboard** side pane (Model vs. Tools split, slowest operations, per-turn trace), cross-session usage & cost history charts, and on-demand host CPU/memory/disk monitor | — (standalone) |
 | [`instabox-ui/`](instabox-ui/README.md) | `instabox-ui` | InstaBox fleet management UI backed by the local authenticated `instabox` CLI (sandboxes, snapshots, ports, secrets, read-only `instabox help` command catalogue with secret redaction) | — (standalone) |
 | [`acp/`](acp/README.md) | `acp` | Standalone **Agent Client Protocol (ACP v1)** plugin supervising unmodified `agy acp` (Google Antigravity) and `vibe-acp` (Mistral Vibe) subprocesses, folded into Ascend's sidebar and Home picker tabs while preserving strict single-owner Antigravity TOS enforcement | — (standalone) |
 | [`fleet-instabox/`](fleet-instabox/README.md) | `fleet.instabox` | Native Pi Roam `Machine` v1 execution provider for ephemeral InstaBox cloud sandboxes (non-waking passive reads, `beforeTool` wake + periodic activity leases, `0600` SSH launcher with `hostTrust` `known_hosts`, fail-closed 48h deletion gate in audit-only default) | — (standalone) |
@@ -111,7 +111,7 @@ Every plugin bundles its own shortcuts via Pi Roam's native `command(self, ...)`
 - [**Testing & Independent Audit Ledger (`docs/TESTING.md`)**](docs/TESTING.md) — Complete record of static checks, unit/integration suites, live CLI handshakes, Playwright Firefox E2E walkthroughs, and independent Codex Astra security/OpenAPI audits and fixes.
 - [**Production Deployment & Operations (`docs/DEPLOYMENT.md`)**](docs/DEPLOYMENT.md) — Step-by-step setup on a Pi Roam `1.10.0` host, native vs. ACP vs. CLI authentication flows, multi-machine linking via Tailscale SSH (`pi.ssh`) + `fleet.instabox`, SSH canary verification, and upgrade checklist.
 - [**Starter Prompt Templates (`docs/PROMPT-TEMPLATES.md`)**](docs/PROMPT-TEMPLATES.md) — Four reusable native `pi.prompt` `/` templates (`/audit`, `/parallel-review`, `/handoff`, `/release-check`) ready to copy into `~/.config/pi/prompts/`.
-- [**Screenshots Gallery (`docs/SCREENSHOTS.md`)**](docs/SCREENSHOTS.md) — All 39 Desktop (`1440×900`) and Smartphone (`390×844`) screenshots covering all 12 plugins.
+- [**Screenshots Gallery (`docs/SCREENSHOTS.md`)**](docs/SCREENSHOTS.md) — All 41 Desktop (`1440×900`) and Smartphone (`390×844`) screenshots covering all 12 plugins.
 
 ---
 

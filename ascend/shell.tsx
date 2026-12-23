@@ -25,7 +25,7 @@ import {
 	ViewAgendaIcon,
 } from "@earendil-works/pi-roam/v1/web";
 import { useChrome } from "@earendil-works/pi-roam/v1/web/chrome";
-import { SessionFrame, StartComposer } from "@earendil-works/pi-roam/v1/web/coding";
+import { SessionFrame, SessionHere, StartComposer } from "@earendil-works/pi-roam/v1/web/coding";
 import { usePreference } from "@earendil-works/pi-roam/v1/web/preferences";
 import { type ReactNode, useEffect, useEffectEvent, useMemo, useState } from "react";
 import { NewAcpSessionCommand } from "../acp/commands.web.ts";
@@ -421,7 +421,12 @@ function Title({ shell }: { readonly shell: Shell }) {
 				<Icon />
 				<span>{name}</span>
 			</h1>
-			{row === undefined ? null : <SessionMenu session={row} shell={shell} />}
+			{row === undefined ? null : (
+				<>
+					<SessionMenu session={row} shell={shell} />
+					<SessionHere session={row.id} />
+				</>
+			)}
 		</>
 	);
 }

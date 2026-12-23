@@ -5,6 +5,7 @@ export const messages = ascendPlugin.messages({
 		app: "Ascend",
 		appearance: "Appearance",
 		btw: "Side chat (BTW)",
+		preview: "Preview",
 		oneLevel: "Sessions nest one level deep.",
 		manyGroups: "That is as many groups as fit.",
 		cmdOpenHome: "Ascend: Open Home",

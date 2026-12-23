@@ -1,15 +1,16 @@
 // Ascend on the page: the app around every view, and the registry other plugins add their views to.
 
 import { defineFacet, Translations } from "@earendil-works/pi-roam/v1";
-import { appView, command, ForumIcon, ViewColumn2Icon } from "@earendil-works/pi-roam/v1/web";
+import { appView, command, ForumIcon, PublicIcon, ViewColumn2Icon } from "@earendil-works/pi-roam/v1/web";
 import { preferenceSection } from "@earendil-works/pi-roam/v1/web/preferences";
 import { SessionParts, sidePart } from "@earendil-works/pi-roam/v1/web/transcript";
 import { Appearance } from "./appearance.tsx";
 import { BtwSidePane } from "./btw-pane.tsx";
 import { ASCEND_COMMANDS } from "./commands.web.ts";
 import { AscendApp } from "./contract.ts";
-import { type AscendView, AscendViews, BtwPane } from "./contract.web.ts";
+import { type AscendView, AscendViews, BtwPane, PreviewPane } from "./contract.web.ts";
 import { messages } from "./messages.ts";
+import { PreviewSidePane } from "./preview-pane.tsx";
 import { ascendRoute, SETTINGS } from "./route.ts";
 import { AscendShell } from "./shell.tsx";
 
@@ -55,6 +56,12 @@ export default defineFacet((host, self) => {
 			icon: ForumIcon,
 			component: BtwSidePane,
 			keepMounted: true,
+		}),
+		sidePart({
+			token: PreviewPane,
+			title: messages.message("preview"),
+			icon: PublicIcon,
+			component: PreviewSidePane,
 		}),
 	]);
 	for (const cmd of ASCEND_COMMANDS) command(self, cmd);
