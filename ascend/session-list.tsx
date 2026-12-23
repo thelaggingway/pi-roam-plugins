@@ -41,6 +41,7 @@ import {
 	filtersOn,
 	formatTimeFilterChip,
 	isAway,
+	matchedSessionsOf,
 	NO_FILTER,
 	type Node,
 	resolveTimeWindowMs,
@@ -92,23 +93,26 @@ export function SessionList({ shell }: Props) {
 			}),
 		[sessions.rows, triage.of, triage.groups, triage.labelsOf, agents, fleet.machineIds, filter, by, now],
 	);
-	const matchedSessions = useMemo(() => {
-		const list: Session[] = [];
-		for (const section of sections) {
-			for (const node of section.nodes) {
-				list.push(node.session);
-				for (const child of node.children) list.push(child);
-			}
-		}
-		return list;
-	}, [sections]);
+	const matchedSessions = useMemo(
+		() =>
+			matchedSessionsOf({
+				sessions: sessions.rows,
+				triage: triage.of,
+				labelsOf: triage.labelsOf,
+				machineOf: (id) => agents.get(id)?.machine,
+				vmMachines: fleet.machineIds,
+				filter,
+				now,
+			}),
+		[sessions.rows, triage.of, triage.labelsOf, agents, fleet.machineIds, filter, now],
+	);
 	const bulkSettle = useMemo(
-		() => filterBulkEligibleSessions(matchedSessions, "settle", triage.of, now),
-		[matchedSessions, triage.of, now],
+		() => filterBulkEligibleSessions(matchedSessions, "settle", triage.of, now, sessions.rows),
+		[matchedSessions, triage.of, now, sessions.rows],
 	);
 	const bulkArchive = useMemo(
-		() => filterBulkEligibleSessions(matchedSessions, "archive", triage.of, now),
-		[matchedSessions, triage.of, now],
+		() => filterBulkEligibleSessions(matchedSessions, "archive", triage.of, now, sessions.rows),
+		[matchedSessions, triage.of, now, sessions.rows],
 	);
 	const visibleAcp = useMemo(
 		() =>
@@ -245,11 +249,16 @@ export function SessionList({ shell }: Props) {
 			) : null}
 
 			{bulkAsk === undefined ? null : (
-				<BulkConfirmSheet ask={bulkAsk} onClose={() => setBulkAsk(undefined)} shell={shell} />
+				<BulkConfirmSheet
+					ask={bulkAsk}
+					matchedSessions={matchedSessions}
+					onClose={() => setBulkAsk(undefined)}
+					shell={shell}
+				/>
 			)}
 
 			{filter.statuses.length === 1 && filter.statuses[0] === "archived" ? (
-				<Archived pi={shell.pi} query={filter.query} />
+				<Archived filter={filter} pi={shell.pi} />
 			) : (
 				<WithMenu shell={shell}>
 					<div className={styles.rows}>
@@ -260,7 +269,7 @@ export function SessionList({ shell }: Props) {
 						{filter.statuses.includes("archived") ? (
 							<div className={styles.sidebarBucket}>
 								<div className={styles.group}>Archived</div>
-								<Archived pi={shell.pi} query={filter.query} />
+								<Archived filter={filter} pi={shell.pi} />
 							</div>
 						) : null}
 						{totalVisible === 0 && !filter.statuses.includes("archived") && !sessions.loading ? (
@@ -359,35 +368,53 @@ function ActiveChips({
 
 /** Confirmation sheet executing bulk Settle or bulk Archive across matched eligible sessions. */
 function BulkConfirmSheet({
-	ask: { action, result },
+	ask: { action },
+	matchedSessions,
 	shell,
 	onClose,
 }: {
 	readonly ask: BulkAsk;
+	readonly matchedSessions: readonly Session[];
 	readonly shell: Shell;
 	readonly onClose: () => void;
 }) {
-	const parentIds = useMemo(() => [...new Set(result.eligible.map((session) => session.project))], [result.eligible]);
+	const live = useMemo(
+		() => filterBulkEligibleSessions(matchedSessions, action, shell.triage.of, Date.now(), shell.sessions.rows),
+		[matchedSessions, action, shell.triage.of, shell.sessions.rows],
+	);
+	const parentIds = useMemo(() => [...new Set(live.eligible.map((session) => session.project))], [live.eligible]);
 	const parentParams = useMemo(() => parentIds.map((workspace) => ({ workspace })), [parentIds]);
 	const parentHolds = useHeldEach(Workspace, parentParams, NO_READ);
 
 	const skippedNotes: string[] = [];
-	if (result.skippedPinned > 0) skippedNotes.push(`${result.skippedPinned} pinned`);
-	if (result.skippedWorking > 0) skippedNotes.push(`${result.skippedWorking} working/waiting`);
-	if (result.skippedAlready > 0) skippedNotes.push(`${result.skippedAlready} already settled`);
+	if (live.skippedPinned > 0) skippedNotes.push(`${live.skippedPinned} pinned`);
+	if (live.skippedWorking > 0) skippedNotes.push(`${live.skippedWorking} working/waiting`);
+	if (live.skippedAlready > 0) skippedNotes.push(`${live.skippedAlready} already settled`);
 	const skipLine = skippedNotes.length > 0 ? ` Skipped: ${skippedNotes.join(", ")}.` : "";
 
 	return (
 		<ConfirmSheet
-			act={action === "settle" ? `Settle ${result.eligible.length}` : `Archive ${result.eligible.length}`}
+			act={action === "settle" ? `Settle ${live.eligible.length}` : `Archive ${live.eligible.length}`}
 			data={{ "data-ascend-bulk-confirm": action }}
 			onClose={onClose}
 			onConfirm={async (ctx) => {
+				// Re-check eligibility at confirmation time so newly working/pinned sessions are never touched.
+				const fresh = filterBulkEligibleSessions(
+					matchedSessions,
+					action,
+					shell.triage.of,
+					Date.now(),
+					shell.sessions.rows,
+				);
 				if (action === "settle") {
-					for (const session of result.eligible) {
+					for (const session of fresh.eligible) {
 						shell.triage.set({ session: session.id, settled: true });
 					}
 					return;
+				}
+				const loadingParents = parentHolds.filter((hold) => hold?.kind === "loading").length;
+				if (loadingParents > 0) {
+					throw new Error("Project permissions are still loading. Wait a moment and try archiving again.");
 				}
 				const moveByParent = new Map<
 					WorkspaceId,
@@ -399,9 +426,15 @@ function BulkConfirmSheet({
 						moveByParent.set(parent, hold.held.can.move);
 					}
 				}
+				const unarchivable = fresh.eligible.filter((session) => !moveByParent.has(session.project));
+				if (unarchivable.length > 0) {
+					throw new Error(
+						`Cannot archive ${unarchivable.length} of ${fresh.eligible.length} matching sessions (missing archive permission on their project).`,
+					);
+				}
 				const current = shownSession(shell.spot);
 				let closedShown = false;
-				for (const session of result.eligible) {
+				for (const session of fresh.eligible) {
 					const move = moveByParent.get(session.project);
 					if (move === undefined) continue;
 					await move.archiveWorkspace({ workspace: session.id, archived: true }, ctx);
@@ -411,13 +444,13 @@ function BulkConfirmSheet({
 			}}
 			text={
 				action === "settle"
-					? `Mark ${result.eligible.length} matching sessions as settled (they come back automatically if they answer again).${skipLine}`
-					: `Move ${result.eligible.length} matching sessions to Archived (you can restore them anytime from the Archived bucket).${skipLine}`
+					? `Mark ${live.eligible.length} matching sessions as settled (they come back automatically if they answer again).${skipLine}`
+					: `Move ${live.eligible.length} matching sessions to Archived (you can restore them anytime from the Archived bucket).${skipLine}`
 			}
 			title={
 				action === "settle"
-					? `Settle ${result.eligible.length} sessions?`
-					: `Archive ${result.eligible.length} sessions?`
+					? `Settle ${live.eligible.length} sessions?`
+					: `Archive ${live.eligible.length} sessions?`
 			}
 		/>
 	);
@@ -1078,16 +1111,32 @@ function ArchivedBucket({ pi }: { readonly pi: WorkspaceId }) {
 	);
 }
 
-/** The archived sessions, each with its way back. */
-function Archived({ pi, query }: { readonly pi: WorkspaceId; readonly query: string }) {
+/** The archived sessions, each with its way back. Filters by search query and selected projects. */
+function Archived({ pi, filter }: { readonly pi: WorkspaceId; readonly filter: Filter }) {
 	const archived = useArchived(pi);
 	const more = useAction();
 	if (archived.kind === "loading") return null;
 	if (archived.kind !== "ready")
 		return <ErrorLine text={archived.kind === "failed" ? archived.error : "The archive isn't open to you."} />;
-	const rows = archived.rows.filter(({ name }) => name.toLowerCase().includes(query.toLowerCase()));
+	const queryLower = filter.query.toLowerCase();
+	const rows = archived.rows.filter(
+		({ name, parent }) =>
+			name.toLowerCase().includes(queryLower) && (filter.projects.length === 0 || filter.projects.includes(parent)),
+	);
+	const hasLiveOnlyFilters =
+		filter.groups.length > 0 ||
+		filter.labels.length > 0 ||
+		filter.machines.length > 0 ||
+		filter.vmOnly === true ||
+		resolveTimeWindowMs(filter.timeWindow, filter.customHours) !== null;
 	return (
 		<div className={styles.rows} data-ascend-archived="">
+			{hasLiveOnlyFilters ? (
+				<p className={styles.quiet}>
+					Archived sessions filter by search and project only; time, group, label, and machine filters apply to
+					live sessions.
+				</p>
+			) : null}
 			{rows.length === 0 ? <p className={styles.quiet}>Nothing archived.</p> : null}
 			{rows.map(({ workspace, parent, name }) => (
 				<ArchivedRow key={workspace} name={name} parent={parent} workspace={workspace} />

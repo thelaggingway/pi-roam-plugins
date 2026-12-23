@@ -227,37 +227,6 @@ function NewSwarm({ pi, onOpen }: { readonly pi: WorkspaceId; readonly onOpen: (
 							</div>
 							{openMore ? (
 								<div className={styles.seatExtras}>
-									<label className={styles.extraField}>
-										<span>Tools</span>
-										<select
-											onChange={(event) => change(at, { toolScope: event.currentTarget.value as ToolScope })}
-											value={seat.toolScope ?? "all"}
-										>
-											<option value="all">All tools</option>
-											<option value="read-only">Read-only</option>
-											<option value="chat-only">Chat only</option>
-										</select>
-									</label>
-									<label className={styles.extraField}>
-										<span>Context</span>
-										<select
-											onChange={(event) => change(at, { context: event.currentTarget.value as ContextMode })}
-											value={seat.context ?? "fresh"}
-										>
-											<option value="fresh">Fresh</option>
-											<option value="fork">Fork from Lead</option>
-										</select>
-									</label>
-									<span className={styles.extraField}>
-										<span>Machine</span>
-										<LocationPicker
-											look="phrase"
-											onChange={(next) => change(at, { location: next })}
-											takes="choice"
-											value={seat.location ?? null}
-											workspace={pi}
-										/>
-									</span>
 									{acpRows.length > 0 ? (
 										<label className={styles.extraField}>
 											<span>Runtime</span>
@@ -265,10 +234,18 @@ function NewSwarm({ pi, onOpen }: { readonly pi: WorkspaceId; readonly onOpen: (
 												onChange={(event) => {
 													const id = event.currentTarget.value;
 													const picked = acpRows.find((r) => r.thing === id);
-													change(at, {
-														acpProviderId: id,
-														acpProviderName: picked?.name ?? "",
-													});
+													change(
+														at,
+														id === ""
+															? { acpProviderId: "", acpProviderName: "" }
+															: {
+																	acpProviderId: id,
+																	acpProviderName: picked?.name ?? "",
+																	toolScope: "all",
+																	context: "fresh",
+																	location: undefined,
+																},
+													);
 												}}
 												value={seat.acpProviderId ?? ""}
 											>
@@ -281,6 +258,49 @@ function NewSwarm({ pi, onOpen }: { readonly pi: WorkspaceId; readonly onOpen: (
 											</select>
 										</label>
 									) : null}
+									{(seat.acpProviderId ?? "") !== "" ? (
+										<span className={styles.quietLine}>
+											ACP lanes use the ACP provider's own tools, fresh context, and local host.
+										</span>
+									) : (
+										<>
+											<label className={styles.extraField}>
+												<span>Tools</span>
+												<select
+													onChange={(event) =>
+														change(at, { toolScope: event.currentTarget.value as ToolScope })
+													}
+													value={seat.toolScope ?? "all"}
+												>
+													<option value="all">All tools</option>
+													<option value="read-only">Read-only</option>
+													<option value="chat-only">Chat only</option>
+												</select>
+											</label>
+											<label className={styles.extraField}>
+												<span>Context</span>
+												<select
+													onChange={(event) =>
+														change(at, { context: event.currentTarget.value as ContextMode })
+													}
+													value={seat.context ?? "fresh"}
+												>
+													<option value="fresh">Fresh</option>
+													<option value="fork">Fork from Lead</option>
+												</select>
+											</label>
+											<span className={styles.extraField}>
+												<span>Machine</span>
+												<LocationPicker
+													look="phrase"
+													onChange={(next) => change(at, { location: next })}
+													takes="choice"
+													value={seat.location ?? null}
+													workspace={pi}
+												/>
+											</span>
+										</>
+									)}
 								</div>
 							) : null}
 						</div>

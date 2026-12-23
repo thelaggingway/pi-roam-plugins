@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { buildBtwPrompt } from "../btw-digest.ts";
+import { buildBtwPrompt, extractBtwDigestLines } from "../btw-digest.ts";
 
 describe("side chat (BTW) context digest", () => {
 	it("returns raw question when includeContext is false", () => {
@@ -64,5 +64,30 @@ describe("side chat (BTW) context digest", () => {
 		assert.match(out, /\[Assistant\]: I updated retry\.ts to retry 3 times\. \[tools: edit\(src\/retry\.ts\)\]/);
 		assert.doesNotMatch(out, /HUGE RAW TOOL OUTPUT/);
 		assert.ok(out.endsWith("Should we use exponential backoff?"));
+	});
+
+	it("strictly enforces the 8,000-char digest cap even with giant tool paths or a huge newest message", () => {
+		const giantPath = `/repo/${"segment/".repeat(500)}file.ts`;
+		const lines = extractBtwDigestLines([
+			{
+				kind: "pi.assistant",
+				model: [
+					{
+						role: "assistant",
+						content: [
+							{ type: "text", text: "x".repeat(12_000) },
+							{ type: "toolCall", name: "edit", arguments: { path: giantPath } },
+						],
+					},
+				],
+			},
+			...Array.from({ length: 40 }, (_, i) => ({
+				kind: "pi.input",
+				model: [{ role: "user", content: `turn-${i} ${"y".repeat(650)}` }],
+			})),
+		]);
+		const total = lines.join("\n").length;
+		assert.ok(total <= 8_000, `Expected <= 8000 chars, got ${total}`);
+		assert.ok(lines.length > 0);
 	});
 });

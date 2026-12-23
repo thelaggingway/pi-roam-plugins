@@ -41,6 +41,8 @@ pi-roam plugin list
 
 > **Upgrades:** After upgrading Pi Roam, re-run `npm run link && npm run check` before `pi-roam apply`, and back up `~/.local/share/pi/pis/default/` while Pi Roam is stopped (Pi Roam has no down-migrations).
 
+> **Upgrading from pre-rename `yash.*` plugin IDs:** Earlier development builds used `yash.*` plugin names (`yash.ascend`, `yash.acp`, `yash.composer`, etc.). Because Pi Roam namespaces SQLite tables, preferences, and ACP default profile folders (`data/acp/profiles/` vs. legacy `data/yash-acp/profiles/`) by plugin ID, upgrading from a `yash.*` build starts with clean unprefixed tables/preferences and shifts the Ascend URL from `?app=yash.ascend.app` to `?app=ascend.app`. If you want to preserve an existing ACP login directory across the rename, copy `~/.local/share/pi/pis/default/data/yash-acp/profiles/<id>` into `data/acp/profiles/<new-id>` (or point your new `acp.provider` at the existing `0700` profile path) and re-save your Appearance/Lenses/Presets preferences.
+
 ---
 
 ## 2. Pick & Choose Plugins

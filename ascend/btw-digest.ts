@@ -3,7 +3,13 @@
 // without ever writing to the main session's transcript or dumping raw binary/toolResult payloads.
 
 const MAX_SNIPPET_CHARS = 700;
+const MAX_TOOL_PATH_CHARS = 120;
+const MAX_TOOLS_SUFFIX_CHARS = 300;
 const MAX_TOTAL_CHARS = 8_000;
+
+function clip(value: string, max: number): string {
+	return value.length > max ? `${value.slice(0, Math.max(0, max - 1))}…` : value;
+}
 
 function extractTextParts(content: unknown): { readonly text: string; readonly toolHints: readonly string[] } {
 	if (typeof content === "string") return { text: content.trim(), toolHints: [] };
@@ -28,7 +34,8 @@ function extractTextParts(content: unknown): { readonly text: string; readonly t
 					: undefined;
 			const path =
 				typeof args?.path === "string" ? args.path : typeof args?.file === "string" ? args.file : undefined;
-			toolHints.push(path ? `${rec.name}(${path})` : rec.name);
+			const safeName = clip(rec.name, 48);
+			toolHints.push(path ? `${safeName}(${clip(path, MAX_TOOL_PATH_CHARS)})` : safeName);
 		}
 	}
 	return { text: texts.join("\n").trim(), toolHints };
@@ -50,8 +57,9 @@ function summarizeModelMessage(
 				: roleRaw === "user"
 					? "User"
 					: "Context";
-	const clipped = text.length > MAX_SNIPPET_CHARS ? `${text.slice(0, MAX_SNIPPET_CHARS)}…` : text;
-	const toolsSuffix = toolHints.length > 0 ? ` [tools: ${toolHints.slice(0, 6).join(", ")}]` : "";
+	const clipped = clip(text, MAX_SNIPPET_CHARS);
+	const toolsSuffix =
+		toolHints.length > 0 ? ` ${clip(`[tools: ${toolHints.slice(0, 6).join(", ")}]`, MAX_TOOLS_SUFFIX_CHARS)}` : "";
 	return { role, text: `${clipped}${toolsSuffix}`.trim() };
 }
 
@@ -100,14 +108,18 @@ export function extractBtwDigestLines(entries: readonly unknown[]): string[] {
 			all.push(`[${item.role}]: ${item.text}`);
 		}
 	}
-	// Keep the most recent turns within `MAX_TOTAL_CHARS` while preserving chronological order.
+	// Keep the most recent turns strictly within `MAX_TOTAL_CHARS` while preserving chronological order.
 	const kept: string[] = [];
 	let total = 0;
 	for (let i = all.length - 1; i >= 0; i--) {
-		const line = all[i]!;
-		if (total + line.length > MAX_TOTAL_CHARS && kept.length > 0) break;
+		let line = all[i]!;
+		const separator = kept.length > 0 ? 1 : 0;
+		if (total + separator + line.length > MAX_TOTAL_CHARS) {
+			if (kept.length > 0) break;
+			line = clip(line, MAX_TOTAL_CHARS);
+		}
 		kept.push(line);
-		total += line.length;
+		total += separator + line.length;
 	}
 	return kept.reverse();
 }

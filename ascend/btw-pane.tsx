@@ -87,7 +87,13 @@ export function BtwSidePane({ session, conversation }: SidePartProps<undefined>)
 		);
 		if (created.kind !== "done") return;
 		const btwId = sessionOf(created.value.workspace);
-		await triage.setBtw(session, btwId);
+		const linked = await triage.setBtw(session, btwId);
+		if (!linked) {
+			if (move !== undefined) {
+				await action.run((ctx) => move.archiveWorkspace({ workspace: btwId, archived: true }, ctx));
+			}
+			return;
+		}
 		setQuestion("");
 		setSyncNote(undefined);
 		setPendingFirst({ btw: btwId, text: seeded });
@@ -242,9 +248,27 @@ function SeedFirstMessage({
 			submit.submit({ parts: [text], whenBusy: "followUp", requestId: `ascend-btw-${btw}` }, ctx),
 		);
 		if (res.kind === "done") onSent();
+		else begun.current = false;
 	});
 	useEffect(() => {
 		if (send !== undefined) void fire(send);
 	}, [send]);
-	return <ErrorLine text={action.error ?? (feed.kind === "failed" ? feed.error : undefined)} />;
+	const error = action.error ?? (feed.kind === "failed" ? feed.error : undefined);
+	if (error === undefined) return null;
+	return (
+		<div className={styles.btwHeadActions}>
+			<ErrorLine text={error} />
+			{send !== undefined ? (
+				<Button
+					density="compact"
+					hierarchy="secondary"
+					onClick={() => void fire(send)}
+					pending={action.pending}
+					type="button"
+				>
+					Retry sending
+				</Button>
+			) : null}
+		</div>
+	);
 }

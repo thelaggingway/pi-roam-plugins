@@ -145,6 +145,82 @@ export function sessionStatusOf(session: Listed, kept: Triage | undefined, now: 
 export type Node<S> = { readonly session: S; readonly children: readonly S[] };
 export type Section<S> = { readonly key: string; readonly title: string; readonly nodes: readonly Node<S>[] };
 
+/** Tests whether a single session directly matches the active sidebar filter. */
+export function matchesSessionFilter<S extends Listed>({
+	session,
+	triage,
+	labelsOf,
+	machineOf,
+	vmMachines,
+	filter,
+	now,
+}: {
+	readonly session: S;
+	readonly triage: ReadonlyMap<string, Triage>;
+	readonly labelsOf?: ReadonlyMap<string, readonly string[]>;
+	readonly machineOf: (session: string) => string | undefined;
+	readonly vmMachines?: ReadonlySet<string>;
+	readonly filter: Filter;
+	readonly now: number;
+}): boolean {
+	const words = filter.query.toLowerCase().split(/\s+/);
+	const kept = triage.get(session.id);
+	const sessionLabels = labelsOf?.get(session.id) ?? [];
+	const text = `${session.name} ${session.projectName} ${sessionLabels.join(" ")}`.toLowerCase();
+	const away = isAway(session, kept, now);
+	const status = sessionStatusOf(session, kept, now);
+	const machine = machineOf(session.id);
+	const touched = session.at ?? session.answeredAt;
+	const groupId = kept?.group ?? "";
+	const matchesGroup =
+		filter.groups.length === 0 ||
+		filter.groups.some((selected) => (selected === UNGROUPED_ID ? groupId === "" : groupId === selected));
+	const matchesLabel =
+		filter.labels.length === 0 || filter.labels.some((selected) => sessionLabels.includes(selected));
+	const matchesStatus =
+		filter.statuses.length === 0 ? !away || filter.query.trim() !== "" : filter.statuses.includes(status);
+	return (
+		words.every((word) => text.includes(word)) &&
+		matchesTimeWindow(
+			touched,
+			filter.timeWindow,
+			filter.customHours,
+			filter.timeDirection,
+			now,
+			session.state === "working",
+		) &&
+		matchesStatus &&
+		(filter.projects.length === 0 || filter.projects.includes(session.project)) &&
+		matchesGroup &&
+		matchesLabel &&
+		(filter.machines.length === 0 || (machine !== undefined && filter.machines.includes(machine))) &&
+		(filter.vmOnly !== true || (machine !== undefined && (vmMachines?.has(machine) ?? false)))
+	);
+}
+
+/** Returns only sessions that directly match `filter` (never pulling in non-matching parents). */
+export function matchedSessionsOf<S extends Listed>(args: {
+	readonly sessions: readonly S[];
+	readonly triage: ReadonlyMap<string, Triage>;
+	readonly labelsOf?: ReadonlyMap<string, readonly string[]>;
+	readonly machineOf: (session: string) => string | undefined;
+	readonly vmMachines?: ReadonlySet<string>;
+	readonly filter: Filter;
+	readonly now: number;
+}): S[] {
+	return args.sessions.filter((session) =>
+		matchesSessionFilter({
+			session,
+			triage: args.triage,
+			labelsOf: args.labelsOf,
+			machineOf: args.machineOf,
+			vmMachines: args.vmMachines,
+			filter: args.filter,
+			now: args.now,
+		}),
+	);
+}
+
 export function sectionsOf<S extends Listed>({
 	sessions,
 	triage,
@@ -166,42 +242,9 @@ export function sectionsOf<S extends Listed>({
 	readonly by: "none" | "project" | "group";
 	readonly now: number;
 }): Section<S>[] {
-	const words = filter.query.toLowerCase().split(/\s+/);
 	const groupOf = new Map(groups.map((group) => [group.id, group]));
-	const fits = (session: S): boolean => {
-		const kept = triage.get(session.id);
-		const sessionLabels = labelsOf?.get(session.id) ?? [];
-		const text = `${session.name} ${session.projectName} ${sessionLabels.join(" ")}`.toLowerCase();
-		const away = isAway(session, kept, now);
-		const status = sessionStatusOf(session, kept, now);
-		const machine = machineOf(session.id);
-		const touched = session.at ?? session.answeredAt;
-		const groupId = kept?.group ?? "";
-		const matchesGroup =
-			filter.groups.length === 0 ||
-			filter.groups.some((selected) => (selected === UNGROUPED_ID ? groupId === "" : groupId === selected));
-		const matchesLabel =
-			filter.labels.length === 0 || filter.labels.some((selected) => sessionLabels.includes(selected));
-		const matchesStatus =
-			filter.statuses.length === 0 ? !away || filter.query.trim() !== "" : filter.statuses.includes(status);
-		return (
-			words.every((word) => text.includes(word)) &&
-			matchesTimeWindow(
-				touched,
-				filter.timeWindow,
-				filter.customHours,
-				filter.timeDirection,
-				now,
-				session.state === "working",
-			) &&
-			matchesStatus &&
-			(filter.projects.length === 0 || filter.projects.includes(session.project)) &&
-			matchesGroup &&
-			matchesLabel &&
-			(filter.machines.length === 0 || (machine !== undefined && filter.machines.includes(machine))) &&
-			(filter.vmOnly !== true || (machine !== undefined && (vmMachines?.has(machine) ?? false)))
-		);
-	};
+	const fits = (session: S): boolean =>
+		matchesSessionFilter({ session, triage, labelsOf, machineOf, vmMachines, filter, now });
 	const known = new Set<string>(sessions.map(({ id }) => id));
 	const below = new Map<string, S[]>();
 	const tops: S[] = [];
@@ -243,18 +286,19 @@ export type BulkEligibilityResult<S> = {
 };
 
 /**
- * Computes eligible sessions for bulk Settle / Archive from currently matched candidates.
- * Safely excludes pinned sessions, working/waiting sessions, parents with a working child,
- * and sessions already settled (for bulk settle).
+ * Computes eligible sessions for bulk Settle / Archive from directly matched candidates.
+ * Safely excludes pinned sessions, working/waiting sessions, parents with ANY working/waiting child
+ * across `allSessions` (even if that child was filtered out of `candidates`), and already-settled sessions.
  */
 export function filterBulkEligibleSessions<S extends Listed>(
 	candidates: readonly S[],
 	action: "settle" | "archive",
 	triage: ReadonlyMap<string, Triage>,
 	now: number,
+	allSessions: readonly S[] = candidates,
 ): BulkEligibilityResult<S> {
 	const parentsWithWorkingChild = new Set<string>();
-	for (const session of candidates) {
+	for (const session of allSessions) {
 		if (session.state === "working" || session.state === "waiting") {
 			const parent = triage.get(session.id)?.parent ?? "";
 			if (parent !== "") parentsWithWorkingChild.add(parent);

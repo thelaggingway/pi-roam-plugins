@@ -7,6 +7,7 @@ import {
 	filtersOn,
 	formatTimeFilterChip,
 	isAway,
+	matchedSessionsOf,
 	NO_FILTER,
 	parseCustomDurationMs,
 	sectionsOf,
@@ -232,6 +233,38 @@ describe("the sidebar's list", () => {
 		assert.deepEqual(
 			archive.eligible.map((s) => s.id),
 			["ok", "already-settled"],
+		);
+
+		// A filtered-out working child must still protect its parent from bulk actions,
+		// and a non-matching parent shown for a matching child must not be included in matchedSessionsOf.
+		const filteredCandidates = matchedSessionsOf({
+			sessions: rows,
+			triage,
+			machineOf: () => undefined,
+			filter: { ...NO_FILTER, statuses: ["idle"] },
+			now,
+		});
+		assert.ok(filteredCandidates.some((s) => s.id === "parent-of-worker"));
+		assert.ok(!filteredCandidates.some((s) => s.id === "child-worker"));
+		const safeBulk = filterBulkEligibleSessions(filteredCandidates, "archive", triage, now, rows);
+		assert.ok(!safeBulk.eligible.some((s) => s.id === "parent-of-worker"));
+
+		// Non-matching parent with a matching child is NOT included in matchedSessionsOf:
+		const parentChildRows = [
+			session("unrelated-parent", { project: "p1" as Listed["project"] }),
+			session("matching-child", { project: "p2" as Listed["project"] }),
+		];
+		const parentChildTriage = new Map<string, Triage>([kept("matching-child", { parent: "unrelated-parent" })]);
+		const directMatches = matchedSessionsOf({
+			sessions: parentChildRows,
+			triage: parentChildTriage,
+			machineOf: () => undefined,
+			filter: { ...NO_FILTER, projects: ["p2"] },
+			now,
+		});
+		assert.deepEqual(
+			directMatches.map((s) => s.id),
+			["matching-child"],
 		);
 	});
 });
