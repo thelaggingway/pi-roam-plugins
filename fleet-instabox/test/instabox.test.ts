@@ -1094,11 +1094,17 @@ describe("fleet.instabox: OpenAPI compliance, stale cleanup fencing, CLI Bearer 
 			assert.equal(target.knownHostsFile, firstKnownHosts);
 		}
 
-		// Verify hostTrust CA entry was written to 0600 per-machine known_hosts!
+		// Verify hostTrust CA entry was written to 0600 per-machine known_hosts and HostKeyAlias uses CA principal!
 		const khStat = await stat(firstKnownHosts);
 		assert.equal(khStat.mode & 0o777, 0o600);
 		const khText = await readFile(firstKnownHosts, "utf8");
 		assert.match(khText, /^@cert-authority .*ssh-ed25519 /);
+		assert.ok(
+			!targets[0]!.hostKeyAlias!.startsWith("fleet-instabox-"),
+			"CA hostTrust must use listed certificate principal as HostKeyAlias, not synthetic fleet-instabox-*",
+		);
+		const sshCfgText = await readFile(firstConfig, "utf8");
+		assert.match(sshCfgText, new RegExp(`HostKeyAlias ${targets[0]!.hostKeyAlias!.replaceAll(".", "\\.")}`));
 
 		// 2. Pause unlinks old 0600 config & temp known_hosts AND bumps generation!
 		await asPersonOnMachine(srv, who, pi, box, async (ref, ctx) => {

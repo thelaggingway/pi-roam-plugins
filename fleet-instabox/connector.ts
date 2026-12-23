@@ -6,9 +6,11 @@ import type { Context, FolderPath, Reference } from "@earendil-works/pi-roam/v1"
 import {
 	Connection,
 	connectionFetch,
+	piEnvDaemons,
 	placedFolder,
 	RemoteExecutionEnv,
 	remoteUploadsDir,
+	sshConnection,
 } from "@earendil-works/pi-roam/v1/server";
 import {
 	keptTerminals,
@@ -44,7 +46,7 @@ async function connectInstabox(
 	let platform: "posix" | "windows" = "posix";
 
 	try {
-		connection = openInstaboxConnection(target, Connection);
+		connection = openInstaboxConnection(target, Connection, undefined, { sshConnection, piEnvDaemons });
 		const info = await connection.info(context.abortSignal);
 		uploads = remoteUploadsDir(info);
 		platform = info.os === "windows" ? "windows" : "posix";

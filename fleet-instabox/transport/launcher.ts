@@ -10,13 +10,19 @@
 import { randomBytes } from "node:crypto";
 import { access, chmod, mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { Connection } from "@earendil-works/pi-roam/v1/worker";
+import type { Connection, PiEnvDaemons, RemotePlatform, sshConnection } from "@earendil-works/pi-roam/v1/worker";
 import type { InstaboxHostTrust } from "../client.ts";
 import type { InstaboxMachineId } from "../contract.ts";
 import type { InstaboxTarget } from "../own.ts";
 
 /** Constructor type for pi-env `Connection` (injected by server or worker facet). */
 export type ConnectionCtor = typeof Connection;
+
+/** Official pi-env SSH connection factory + daemon bundle (auto-deploys `pi-env` over SSH on first connect). */
+export type InstaboxSshConnecting = {
+	readonly sshConnection: typeof sshConnection;
+	readonly piEnvDaemons: () => PiEnvDaemons;
+};
 
 /** Remote path where the `pi-env` daemon lives on an InstaBox Linux VM. */
 export const REMOTE_PI_ENV_PATH = "~/.local/share/pi/tools/pi-env";
@@ -92,9 +98,14 @@ export async function resolveHostTrustKnownHosts(options: {
 	readonly machine: InstaboxMachineId;
 	readonly hostKeyAlias: string;
 	readonly host: string;
+	readonly port?: number;
 	readonly hostTrust?: InstaboxHostTrust;
 	readonly configuredKnownHostsFile?: string;
-}): Promise<{ readonly knownHostsFile: string; readonly tempKnownHostsFile?: string }> {
+}): Promise<{
+	readonly knownHostsFile: string;
+	readonly tempKnownHostsFile?: string;
+	readonly hostKeyAlias: string;
+}> {
 	if (options.hostTrust !== undefined && options.hostTrust.publicKey.trim().length > 0) {
 		const pubKey = options.hostTrust.publicKey.trim();
 		if (
@@ -115,26 +126,41 @@ export async function resolveHostTrustKnownHosts(options: {
 
 		const trustType = options.hostTrust.type.toLowerCase();
 		const isCa = trustType.includes("ca") || trustType.includes("cert");
-		const patterns = new Set<string>([options.hostKeyAlias]);
+		const safePrincipals = options.hostTrust.principals.filter(
+			(principal) => principal.length > 0 && !hasControlChar(principal) && !/\s/u.test(principal),
+		);
+		// OpenSSH matches host-certificate principals against `HostKeyAlias` when set.
+		// For CA trust (`@cert-authority`), use a listed principal (or gateway host) so strict cert verification succeeds;
+		// for raw pinned keys, keep the per-machine `HostKeyAlias`.
+		const effectiveHostKeyAlias = isCa
+			? (safePrincipals.find((principal) => principal === options.host) ?? safePrincipals[0] ?? options.host)
+			: options.hostKeyAlias;
+		assertSafeSshToken(effectiveHostKeyAlias, "effectiveHostKeyAlias");
+
+		const patterns = new Set<string>([effectiveHostKeyAlias]);
+		if (!isCa) patterns.add(options.hostKeyAlias);
 		if (options.host && !hasControlChar(options.host) && !/\s/u.test(options.host)) {
 			patterns.add(options.host);
+			if (options.port !== undefined && options.port !== 22) {
+				patterns.add(`[${options.host}]:${options.port}`);
+			}
 		}
-		for (const principal of options.hostTrust.principals) {
-			if (!hasControlChar(principal) && !/\s/u.test(principal)) patterns.add(principal);
+		for (const principal of safePrincipals) {
+			patterns.add(principal);
 		}
 		const patternList = [...patterns].join(",");
 		const line = isCa ? `@cert-authority ${patternList} ${pubKey}\n` : `${patternList} ${pubKey}\n`;
 
 		await writeFile(filePath, line, { encoding: "utf8", mode: 0o600 });
 		await chmod(filePath, 0o600);
-		return { knownHostsFile: filePath, tempKnownHostsFile: filePath };
+		return { knownHostsFile: filePath, tempKnownHostsFile: filePath, hostKeyAlias: effectiveHostKeyAlias };
 	}
 
 	// Fallback: allow an explicit pre-configured known_hosts file ONLY if it actually exists on disk.
 	if (options.configuredKnownHostsFile && options.configuredKnownHostsFile.trim().length > 0) {
 		try {
 			await access(options.configuredKnownHostsFile);
-			return { knownHostsFile: options.configuredKnownHostsFile };
+			return { knownHostsFile: options.configuredKnownHostsFile, hostKeyAlias: options.hostKeyAlias };
 		} catch {
 			throw new Error(
 				`fleet.instabox: cannot establish SSH host trust (connection-info returned no hostTrust and configured sshKnownHostsFile does not exist: ${options.configuredKnownHostsFile})`,
@@ -232,12 +258,38 @@ export function buildLauncherCommand(target: InstaboxTarget): readonly string[] 
 	return ["ssh", "-T", "-F", target.sshConfigFile, "--", target.sshHostAlias, REMOTE_PI_ENV_PATH];
 }
 
-/** Opens a `@earendil-works/pi-env` `Connection` using the owner-controlled launcher command. */
+function daemonOf(remote: RemotePlatform, daemons: PiEnvDaemons): string {
+	const daemon = daemons.for(remote);
+	if (daemon === undefined) {
+		throw new Error(`fleet.instabox: no pi-env daemon for ${remote.platform}-${remote.arch} here`);
+	}
+	return daemon;
+}
+
+/** Opens a `@earendil-works/pi-env` `Connection` using the owner-controlled launcher command (auto-deploying `pi-env` over SSH). */
 export function openInstaboxConnection(
 	target: InstaboxTarget,
 	ConnectionClass: ConnectionCtor,
 	onLog?: (text: string) => void,
+	sshConnecting?: InstaboxSshConnecting,
 ): Connection {
+	if (
+		target.mode === "ssh-launcher" &&
+		sshConnecting !== undefined &&
+		target.sshConfigFile &&
+		target.sshHostAlias &&
+		target.knownHostsFile &&
+		target.hostKeyAlias
+	) {
+		return sshConnecting.sshConnection({
+			host: target.sshHostAlias,
+			configFile: target.sshConfigFile,
+			knownHostsFile: target.knownHostsFile,
+			hostKeyAlias: target.hostKeyAlias,
+			binary: (remote) => daemonOf(remote, sshConnecting.piEnvDaemons()),
+			...(onLog !== undefined ? { onLog: (text) => onLog(scrubSecrets(text)) } : {}),
+		}).connection;
+	}
 	const command = buildLauncherCommand(target);
 	return new ConnectionClass({
 		command,

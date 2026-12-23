@@ -458,6 +458,7 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>): void {
 						machine: row.thing,
 						hostKeyAlias,
 						host: sshHost,
+						port: sshPort,
 						...(connInfo?.hostTrust !== undefined ? { hostTrust: connInfo.hostTrust } : {}),
 						...(cfg.sshKnownHostsFile ? { configuredKnownHostsFile: cfg.sshKnownHostsFile } : {}),
 					});
@@ -469,7 +470,7 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>): void {
 						port: sshPort,
 						sshToken: minted.token,
 						knownHostsFile: trust.knownHostsFile,
-						hostKeyAlias,
+						hostKeyAlias: trust.hostKeyAlias,
 					});
 
 					const parsedExp = minted.expiresAt ? Date.parse(minted.expiresAt) : Number.NaN;
@@ -484,7 +485,7 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>): void {
 						alias: written.alias,
 						knownHostsFile: trust.knownHostsFile,
 						...(trust.tempKnownHostsFile !== undefined ? { tempKnownHostsFile: trust.tempKnownHostsFile } : {}),
-						hostKeyAlias,
+						hostKeyAlias: trust.hostKeyAlias,
 						expiresAtMs,
 						tokenForScrub: minted.token,
 					};

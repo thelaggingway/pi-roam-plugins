@@ -18,7 +18,12 @@ import type { MachineProcess, MachineProcessOptions } from "@earendil-works/pi-r
 import type { HarnessLocation } from "@earendil-works/pi-roam/v1/worker/harness";
 import type { InstaboxMachineId } from "./contract.ts";
 import type { InstaboxTarget } from "./own.ts";
-import { type ConnectionCtor, filesOf, openInstaboxConnection } from "./transport/launcher.ts";
+import {
+	type ConnectionCtor,
+	filesOf,
+	type InstaboxSshConnecting,
+	openInstaboxConnection,
+} from "./transport/launcher.ts";
 
 /** Dependencies injected by the worker facet (keeps unit testing clean). */
 export type WorkerConnecting = {
@@ -27,6 +32,7 @@ export type WorkerConnecting = {
 	readonly RemoteExecutionEnv: typeof RemoteExecutionEnv;
 	readonly openProcess: typeof openProcess;
 	readonly connectionFetch: typeof connectionFetch;
+	readonly sshConnecting?: InstaboxSshConnecting;
 };
 
 type Kept = {
@@ -122,7 +128,12 @@ export class WorkerConnections {
 		const kept = this.#kept.get(machine);
 		if (kept !== undefined && sameTarget(kept.target, target)) return kept;
 		if (kept !== undefined) closeKept(kept);
-		const connection = openInstaboxConnection(target, this.#connecting.Connection);
+		const connection = openInstaboxConnection(
+			target,
+			this.#connecting.Connection,
+			undefined,
+			this.#connecting.sshConnecting,
+		);
 		const next: Kept = {
 			target,
 			connection,

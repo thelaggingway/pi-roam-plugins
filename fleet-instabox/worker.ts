@@ -15,8 +15,10 @@ import {
 	defineExtension,
 	hook,
 	openProcess,
+	piEnvDaemons,
 	RemoteExecutionEnv,
 	remoteUploadsDir,
+	sshConnection,
 	ToolTask,
 } from "@earendil-works/pi-roam/v1/worker";
 import { MachineEnvs } from "@earendil-works/pi-roam/v1/worker/environments";
@@ -48,6 +50,7 @@ export default defineFacet((host, self) => {
 					RemoteExecutionEnv,
 					openProcess,
 					connectionFetch,
+					sshConnecting: { sshConnection, piEnvDaemons },
 				}),
 			(opened) => opened.close(),
 		);
