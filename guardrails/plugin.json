@@ -1,0 +1,7 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "guardrails",
+	"version": "0.1.0",
+	"title": "Guardrails",
+	"description": "Opt-in per-thread declarative pre-tool permission rules (allow/deny/ask) with reusable presets and parent-locked child/VM policies."
+}

@@ -16,7 +16,12 @@
 			"capy",
 			"instabox-ui",
 			"acp",
-			"fleet-instabox"
+			"fleet-instabox",
+			"executor",
+			"vision",
+			"checkpoints",
+			"auto-continue",
+			"guardrails"
 		]
 	},
 	"engines": {
@@ -47,6 +52,11 @@
 		"./capy/contract": "./capy/contract.ts",
 		"./instabox-ui/contract": "./instabox-ui/contract.ts",
 		"./acp/contract": "./acp/contract.ts",
-		"./fleet-instabox/contract": "./fleet-instabox/contract.ts"
+		"./fleet-instabox/contract": "./fleet-instabox/contract.ts",
+		"./executor/contract": "./executor/contract.ts",
+		"./vision/contract": "./vision/contract.ts",
+		"./checkpoints/contract": "./checkpoints/contract.ts",
+		"./auto-continue/contract": "./auto-continue/contract.ts",
+		"./guardrails/contract": "./guardrails/contract.ts"
 	}
 }

@@ -1,0 +1,7 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "checkpoints",
+	"version": "0.1.0",
+	"title": "Checkpoints",
+	"description": "Side-effect-free per-turn git-object workspace snapshots (zero stash pollution) with rewind tooling and a session side pane."
+}

@@ -1,0 +1,7 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "auto-continue",
+	"version": "0.1.0",
+	"title": "Auto-Continue",
+	"description": "Opt-in per-thread host-side auto-continue on transient provider drops (429/5xx/network) and output-token cutoffs."
+}

@@ -1,0 +1,7 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "vision",
+	"version": "0.1.0",
+	"title": "Vision Bridge",
+	"description": "Lets text-only models inspect screenshots and images on local or InstaBox VM machines via any vision-capable model configured in Pi Roam."
+}
