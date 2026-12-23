@@ -9,7 +9,9 @@ import {
 	filterPickerItems,
 	groupPickerItems,
 	initialTabId,
+	PICKER_PAGE,
 	pickerOrder,
+	pickerPage,
 	shortProviderLabel,
 	toggleFavoritePreset,
 	updateFavoriteThinking,
@@ -190,4 +192,32 @@ describe("tabbed model picker logic", () => {
 		});
 		assert.equal(removed.length, 1);
 	});
+});
+
+it("pages a 5,000-model catalog in keyboard order without dropping split vendor groups", () => {
+	const vendor = MODELS[1]!;
+	const models = [
+		{
+			...vendor,
+			models: Array.from({ length: 5000 }, (_, i) => ({
+				...vendor.models[0]!,
+				model: `V${i % 3}/model-${i}` as ModelId,
+				name: `Model ${i}`,
+			})),
+		},
+	];
+	const tabId = `native:${vendor.provider}`;
+	const options = { tabId, models, presets: [] };
+	const items = filterPickerItems({ ...options, query: "" });
+	const sections = groupPickerItems(items, "", tabId);
+	const order = pickerOrder(sections);
+	assert.equal(order.length, 5000);
+	for (const limit of [PICKER_PAGE, 2 * PICKER_PAGE, 1667, 1668, 5020]) {
+		const page = pickerPage(sections, limit);
+		assert.deepEqual(pickerOrder(page), order.slice(0, limit));
+		assert.ok(page.every((section) => section.items.length > 0));
+	}
+	const found = filterPickerItems({ ...options, query: "model-4999" });
+	assert.equal(found.length, 1);
+	assert.equal(found[0]?.key, items[4999]?.key);
 });

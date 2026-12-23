@@ -5,7 +5,7 @@
 
 import { Button } from "@earendil-works/elanor-react";
 import { PI_WORKSPACE, type SessionId, sessionOf } from "@earendil-works/pi-roam/v1";
-import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
+import type { Location, ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import { AgentConversation, ROOT_MAIN, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { ErrorLine, useAction, useHeld, useWorkspace } from "@earendil-works/pi-roam/v1/web";
 import { firstOffered, ModelPicker, useSessionModels } from "@earendil-works/pi-roam/v1/web/providers";
@@ -16,8 +16,9 @@ import { usePi } from "../shared/sessions/sessions.ts";
 import { MainTalk } from "../shared/sessions/talk.tsx";
 import styles from "./ascend.module.css";
 import { buildBtwPrompt } from "./btw-digest.ts";
-import { useTriage } from "./use-triage.ts";
+import { MyTriage } from "./contract.ts";
 
+const LINKS = ["btwLinks"] as const;
 const INFO = ["info"] as const;
 const NO_READ = [] as const;
 
@@ -25,19 +26,28 @@ type PendingFirst = { readonly btw: SessionId; readonly text: string };
 
 export function BtwSidePane({ session, conversation }: SidePartProps<undefined>) {
 	const pi = usePi();
-	const triage = useTriage();
+	// Wait for the links before mounting a creation form. A saved chat needs no "new" model catalog.
+	const links = useHeld(MyTriage, {}, LINKS);
+	const mine = links.kind === "ready" ? links.held : undefined;
+	const linkAction = useAction(mine);
+	const existingBtw = mine?.data.btwLinks.find((link) => link.parent === session)?.btw;
+	const creating = mine !== undefined && existingBtw === undefined;
+	const [syncFor, setSyncFor] = useState<SessionId>();
+	const syncing = syncFor !== undefined && syncFor === existingBtw;
+	const [includeContext, setIncludeContext] = useState(true);
 	const root = useWorkspace(pi, NO_READ);
-	const parentWs = useWorkspace(session, INFO);
+	const parentWs = useWorkspace(creating || syncing ? session : undefined, INFO);
 	const parentName = parentWs.kind === "ready" ? parentWs.held.data.info.name : "Session";
-	const parentConv = useHeld(AgentConversation, { session, conversation: conversation ?? ROOT_MAIN }, NO_READ);
-	const loc = useConversationLocation(session, conversation);
-	const offered = useSessionModels(pi === PI_WORKSPACE ? undefined : pi, "new");
+	const parentConv = useHeld(
+		AgentConversation,
+		syncing || (creating && includeContext) ? { session, conversation } : undefined,
+		NO_READ,
+	);
+	const offered = useSessionModels(creating && pi !== PI_WORKSPACE ? pi : undefined, "new");
 	const models = offered.kind === "ready" ? offered.rows : undefined;
 
-	const existingBtw = triage.btwOf.get(session);
 	const [pickedModel, setPickedModel] = useState<ModelChoice | null>();
 	const model = pickedModel === undefined ? firstOffered(models) : pickedModel;
-	const [includeContext, setIncludeContext] = useState(true);
 	const [question, setQuestion] = useState("");
 	const [pendingFirst, setPendingFirst] = useState<PendingFirst>();
 	const [syncNote, setSyncNote] = useState<string>();
@@ -51,6 +61,17 @@ export function BtwSidePane({ session, conversation }: SidePartProps<undefined>)
 		NO_READ,
 	);
 
+	if (mine === undefined) {
+		if (links.kind === "failed") return <ErrorLine text={links.error} />;
+		return <output>{links.kind === "unavailable" ? "Side chat unavailable" : "Opening side chat…"}</output>;
+	}
+	const setBtw = async (btw?: SessionId) => {
+		const result = await linkAction.run((ctx) =>
+			mine.plain.setBtw(btw === undefined ? { parent: session } : { parent: session, btw }, ctx),
+		);
+		return result.kind === "done";
+	};
+
 	const readParentEntries = async (): Promise<readonly unknown[]> => {
 		if (parentConv.kind !== "ready" || parentConv.held.can.read === undefined) return [];
 		const readRes = await action.run((ctx) =>
@@ -59,11 +80,10 @@ export function BtwSidePane({ session, conversation }: SidePartProps<undefined>)
 		return readRes.kind === "done" ? readRes.value.items.toReversed() : [];
 	};
 
-	const startBtw = async () => {
+	const startBtw = async (chosenLoc: Location | null) => {
 		const trimmed = question.trim();
 		if (trimmed === "" || make === undefined || model === null || model === undefined) return;
 		const entries = includeContext ? await readParentEntries() : [];
-		const chosenLoc = loc.kind === "ready" ? loc.chosen : null;
 		const seeded = buildBtwPrompt({
 			question: trimmed,
 			includeContext,
@@ -87,7 +107,7 @@ export function BtwSidePane({ session, conversation }: SidePartProps<undefined>)
 		);
 		if (created.kind !== "done") return;
 		const btwId = sessionOf(created.value.workspace);
-		const linked = await triage.setBtw(session, btwId);
+		const linked = await setBtw(btwId);
 		if (!linked) {
 			if (move !== undefined) {
 				await action.run((ctx) => move.archiveWorkspace({ workspace: btwId, archived: true }, ctx));
@@ -99,10 +119,9 @@ export function BtwSidePane({ session, conversation }: SidePartProps<undefined>)
 		setPendingFirst({ btw: btwId, text: seeded });
 	};
 
-	const syncLatestContext = async () => {
+	const syncLatestContext = async (chosenLoc: Location | null) => {
 		if (existingBtw === undefined || btwConv.kind !== "ready" || btwConv.held.can.send === undefined) return;
 		const entries = await readParentEntries();
-		const chosenLoc = loc.kind === "ready" ? loc.chosen : null;
 		const digest = buildBtwPrompt({
 			question: "",
 			includeContext: true,
@@ -122,9 +141,9 @@ export function BtwSidePane({ session, conversation }: SidePartProps<undefined>)
 
 	const resetBtw = async () => {
 		if (existingBtw === undefined) return;
+		if (!(await setBtw())) return;
 		setPendingFirst(undefined);
 		setSyncNote(undefined);
-		await triage.setBtw(session, undefined);
 		if (move !== undefined) {
 			await action.run((ctx) => move.archiveWorkspace({ workspace: existingBtw, archived: true }, ctx));
 		}
@@ -143,8 +162,8 @@ export function BtwSidePane({ session, conversation }: SidePartProps<undefined>)
 							density="compact"
 							disabled={btwConv.kind !== "ready" || btwConv.held.can.send === undefined}
 							hierarchy="secondary"
-							onClick={() => void syncLatestContext()}
-							pending={action.pending}
+							onClick={() => setSyncFor(existingBtw)}
+							pending={action.pending || linkAction.pending || syncing}
 							title="Pull latest turns from the main conversation into this side chat"
 							type="button"
 						>
@@ -153,15 +172,29 @@ export function BtwSidePane({ session, conversation }: SidePartProps<undefined>)
 						<Button
 							density="compact"
 							hierarchy="tertiary"
+							disabled={syncing}
 							onClick={() => void resetBtw()}
-							pending={action.pending}
+							pending={action.pending || linkAction.pending || syncing}
 							type="button"
 						>
 							Clear / New
 						</Button>
 					</div>
 				</header>
-				<ErrorLine text={action.error ?? triage.error} />
+				<ErrorLine text={action.error ?? linkAction.error} />
+				{syncing && parentWs.kind !== "loading" && parentConv.kind !== "loading" ? (
+					<SyncRequest
+						session={session}
+						conversation={conversation}
+						submit={async (chosen) => {
+							try {
+								await syncLatestContext(chosen);
+							} finally {
+								setSyncFor(undefined);
+							}
+						}}
+					/>
+				) : null}
 				{pendingFirst !== undefined && pendingFirst.btw === existingBtw ? (
 					<SeedFirstMessage
 						btw={pendingFirst.btw}
@@ -178,54 +211,88 @@ export function BtwSidePane({ session, conversation }: SidePartProps<undefined>)
 
 	return (
 		<div className={styles.btwPane} data-ascend-btw="empty">
-			<form
-				className={styles.btwStart}
-				onSubmit={(event) => {
-					event.preventDefault();
-					void startBtw();
-				}}
-			>
-				<h3>Side chat (BTW)</h3>
-				<p className={styles.quietLine}>
-					Ask a quick tangent or sanity check without polluting the main agent's context window.
-				</p>
-				<textarea
-					aria-label="Side chat question"
-					className={styles.acpTextarea}
-					onChange={(event) => setQuestion(event.currentTarget.value)}
-					onKeyDown={(event) => {
-						if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+			<WithLocation session={session} conversation={conversation}>
+				{(chosen) => (
+					<form
+						className={styles.btwStart}
+						onSubmit={(event) => {
 							event.preventDefault();
-							void startBtw();
-						}
-					}}
-					placeholder="Quick question about this session or codebase… (Ctrl/Cmd+Enter)"
-					rows={4}
-					value={question}
-				/>
-				<div className={styles.btwControls}>
-					<ModelPicker models={models} onChange={setPickedModel} value={model ?? null} variant="ghost" />
-					<label className={styles.btwCheck}>
-						<input
-							checked={includeContext}
-							onChange={(event) => setIncludeContext(event.currentTarget.checked)}
-							type="checkbox"
-						/>
-						Include recent context digest
-					</label>
-					<Button
-						density="compact"
-						disabled={question.trim() === "" || make === undefined || model === null || model === undefined}
-						pending={action.pending}
-						type="submit"
+							void startBtw(chosen);
+						}}
 					>
-						Ask BTW
-					</Button>
-				</div>
-				<ErrorLine text={action.error ?? triage.error ?? (offered.kind === "failed" ? offered.error : undefined)} />
-			</form>
+						<h3>Side chat (BTW)</h3>
+						<p className={styles.quietLine}>
+							Ask a quick tangent or sanity check without polluting the main agent's context window.
+						</p>
+						<textarea
+							aria-label="Side chat question"
+							className={styles.acpTextarea}
+							onChange={(event) => setQuestion(event.currentTarget.value)}
+							onKeyDown={(event) => {
+								if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+									event.preventDefault();
+									void startBtw(chosen);
+								}
+							}}
+							placeholder="Quick question about this session or codebase… (Ctrl/Cmd+Enter)"
+							rows={4}
+							value={question}
+						/>
+						<div className={styles.btwControls}>
+							<ModelPicker models={models} onChange={setPickedModel} value={model ?? null} variant="ghost" />
+							<label className={styles.btwCheck}>
+								<input
+									checked={includeContext}
+									onChange={(event) => setIncludeContext(event.currentTarget.checked)}
+									type="checkbox"
+								/>
+								Include recent context digest
+							</label>
+							<Button
+								density="compact"
+								disabled={question.trim() === "" || make === undefined || model === null || model === undefined}
+								pending={action.pending || linkAction.pending || syncing}
+								type="submit"
+							>
+								Ask BTW
+							</Button>
+						</div>
+						<ErrorLine
+							text={action.error ?? linkAction.error ?? (offered.kind === "failed" ? offered.error : undefined)}
+						/>
+					</form>
+				)}
+			</WithLocation>
 		</div>
 	);
+}
+
+type Parent = Pick<SidePartProps<undefined>, "session" | "conversation">;
+
+// Keep the parent location watcher only while creating a side chat or explicitly refreshing its context.
+function WithLocation({
+	session,
+	conversation,
+	children,
+}: Parent & { readonly children: (chosen: Location | null) => React.ReactNode }) {
+	const loc = useConversationLocation(session, conversation);
+	return children(loc.kind === "ready" ? loc.chosen : null);
+}
+
+function SyncRequest({
+	session,
+	conversation,
+	submit,
+}: Parent & { readonly submit: (chosen: Location | null) => Promise<void> }) {
+	const loc = useConversationLocation(session, conversation);
+	const begun = useRef(false);
+	const sync = useEffectEvent(submit);
+	useEffect(() => {
+		if (loc.kind === "loading" || begun.current) return;
+		begun.current = true;
+		void sync(loc.kind === "ready" ? loc.chosen : null);
+	}, [loc]);
+	return null;
 }
 
 function SeedFirstMessage({

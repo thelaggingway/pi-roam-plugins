@@ -4,13 +4,33 @@ import { it } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { BACKGROUND_CONTEXT as context, type SessionId } from "@earendil-works/pi-roam/v1";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
-import { DESKTOP, openPage, owner, thingsStore } from "@earendil-works/pi-roam/v1/testing";
-import { AscendApp } from "../contract.ts";
+import {
+	type Browser,
+	DESKTOP,
+	openPage,
+	owner,
+	TEST_MODEL_PROVIDER,
+	testModelProvider,
+	thingsStore,
+} from "@earendil-works/pi-roam/v1/testing";
+import { AscendApp, MyTriage } from "../contract.ts";
 
 const rows = "aside [data-ascend-session]";
 const row = (id: SessionId) => `aside [data-ascend-session="${id}"]`;
 const size = 53; // Pi Roam 1.10 pages selections by 50.
 const older = `[...document.querySelectorAll('aside button')].find(b => b.textContent === "Older sessions")`;
+
+async function shortcut(browser: Browser, key: "z" | "u") {
+	for (const type of ["keyDown", "keyUp"]) {
+		await browser.call("Input.dispatchKeyEvent", {
+			type,
+			modifiers: 1,
+			code: `Key${key.toUpperCase()}`,
+			key,
+			windowsVirtualKeyCode: key.toUpperCase().charCodeAt(0),
+		});
+	}
+}
 
 it("press warms one worker and A → B → A retains the paged rail and drafts with one frame per switch", async (t) => {
 	// Load the suite root so Ascend can import its sibling contracts.
@@ -104,6 +124,96 @@ it("press warms one worker and A → B → A retains the paged rail and drafts w
 		const times = await browser.evaluate<number[]>("probe.times");
 		assert.equal(times.length, sequence.length);
 		t.diagnostic(`Click to composer DOM in ms (pressed A, cold B, warm A/B/A) ${times.join(", ")}`);
+		// Zen unmounts the sidebar. The closed section and open tab should survive its return.
+		const client = await server.client(page.as, context);
+		await client.root(async (ctx) => {
+			const mine = await ctx.get(MyTriage, {});
+			await mine.set({ session: b, pinned: true, tab: true }, ctx);
+		}, context);
+		await browser.click("aside [data-category=pinned]");
+		await shortcut(browser, "z");
+		await browser.wait('document.querySelector("[data-ascend-zen]")');
+		await shortcut(browser, "z");
+		await browser.wait('document.querySelector("aside [data-category=pinned]")');
+		assert.equal(
+			await browser.evaluate('document.querySelector("aside [data-category=pinned]").getAttribute("aria-expanded")'),
+			"false",
+		);
+		await browser.click(`[data-ascend-tab="${b}"] button`);
+		await browser.wait(`document.querySelector('main [data-coding-session="${b}"] [data-message]')`);
+		await browser.leave();
+		assert.deepEqual(browser.errors, []);
+		assert.deepEqual(server.errors, []);
+		assert.deepEqual(server.pageErrors, []);
+	} finally {
+		await page.close(context);
+	}
+});
+
+it("creates a private BTW, syncs context, clears the link and restores Feed selection", async () => {
+	const page = await openPage(
+		{ plugins: [".", TEST_MODEL_PROVIDER], as: owner, viewport: DESKTOP, idleMs: 60000 },
+		context,
+	);
+	const { server, browser } = page;
+	try {
+		const store = await thingsStore(server.host, context);
+		await testModelProvider(server, { workspace: store.pi, by: page.as, script: ["BTW answered"] }, context);
+		const by = { kind: "person", person: page.as.person } as const;
+		for (const name of ["A", "B"]) {
+			await store.makeWorkspace(
+				{ kind: SessionWorkspace.name, workspace: store.pi, name, input: { model: null }, by },
+				context,
+			);
+		}
+		await page.open(`/?app=${AscendApp}`);
+		await browser.click(rows);
+		await browser.click("[data-coding-add]");
+		await browser.wait("document.querySelector('[data-coding-add-item]')");
+		await browser.click('[data-coding-add-item="ascend.btw"]');
+		const question = "[data-ascend-btw] textarea";
+		await browser.wait(`document.querySelector('${question}')`);
+		await browser.type(question, "Give me a quick check");
+		await browser.click("[data-ascend-btw] button[type=submit]");
+		await browser.wait(`document.querySelector('[data-ascend-btw]')?.innerText.includes("BTW answered")`);
+		assert.equal(
+			await browser.evaluate(`document.querySelectorAll('${rows}').length`),
+			2,
+			"BTW must stay out of the sidebar",
+		);
+		await browser.click('[data-ascend-btw] [title^="Pull latest"]');
+		await browser.wait(`document.querySelector('[data-ascend-btw]')?.innerText.includes("Synced latest")`);
+		await browser.evaluate(
+			`[...document.querySelectorAll('[data-ascend-btw] button')].find(b=>b.textContent.includes("Clear / New")).click()`,
+		);
+		await browser.wait(`document.querySelector('${question}')`);
+		await browser.click("[data-ascend-view=feed]");
+		await browser.wait('document.querySelector("[data-ascend-feed]")');
+		await browser.evaluate(
+			`[...document.querySelectorAll('[data-ascend-feed] button')].find(b=>b.textContent==="All").click()`,
+		);
+		await browser.click("[data-ascend-feed-next]");
+		await browser.wait(
+			'document.querySelector("[data-ascend-feed-card]")?.dataset.ascendFeedCard === location.pathname.split("/").at(-1)',
+		);
+		const selected = await browser.evaluate<string>(
+			'document.querySelector("[data-ascend-feed-card]").dataset.ascendFeedCard',
+		);
+		await browser.click("[data-ascend-view=home]");
+		await browser.wait('document.querySelector("[data-ascend-home]")');
+		await browser.click("[data-ascend-view=feed]");
+		await browser.wait('document.querySelector("[data-ascend-feed-card]")');
+		assert.equal(
+			await browser.evaluate('document.querySelector("[data-ascend-feed-card]").dataset.ascendFeedCard'),
+			selected,
+		);
+		await shortcut(browser, "u");
+		const reportReady = `document.querySelector("[data-stats-sessions]") || document.querySelector("[data-stats-history]")?.innerText.includes("No responses in this range")`;
+		await browser.wait(reportReady);
+		await browser.evaluate(
+			`[...document.querySelectorAll('[data-stats-history] button')].find(b=>b.textContent.includes('7 days')).click()`,
+		);
+		await browser.wait(reportReady);
 		await browser.leave();
 		assert.deepEqual(browser.errors, []);
 		assert.deepEqual(server.errors, []);

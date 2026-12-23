@@ -62,7 +62,7 @@ function islandsOf(
 	return made.filter((island) => island.sessions.length > 0);
 }
 
-export function Canvas({ openSession }: AscendViewProps) {
+export function Canvas({ openSession, prepareSession: prepare }: AscendViewProps) {
 	const sessions = useSessions(usePi());
 	const triage = useTriage();
 	const [now] = useState(() => Date.now());
@@ -298,7 +298,14 @@ export function Canvas({ openSession }: AscendViewProps) {
 							</small>
 						</span>
 						<span className={pieces.gap} />
-						<Button density="compact" hierarchy="secondary" onClick={() => openSession(peeked.session.id)}>
+						<Button
+							density="compact"
+							hierarchy="secondary"
+							onPointerDown={(event) => {
+								if (event.button === 0) prepare?.(peeked.session.id);
+							}}
+							onClick={() => openSession(peeked.session.id)}
+						>
 							Open
 						</Button>
 						<button aria-label="Close" className={pieces.icon} onClick={() => setPeeked(undefined)} type="button">

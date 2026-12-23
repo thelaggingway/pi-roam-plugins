@@ -26,7 +26,6 @@ export type TriageDesk = {
 	readonly tabs: readonly SessionId[];
 	readonly set: (change: Parameters<Plain["set"]>[0]) => void;
 	readonly setLabels: (session: SessionId, labels: readonly string[]) => void;
-	readonly setBtw: (parent: SessionId, btw: SessionId | undefined) => Promise<boolean>;
 	readonly saveGroup: (group: Parameters<Plain["saveGroup"]>[0]) => Promise<string | undefined>;
 	readonly dropGroup: (id: string) => void;
 	readonly error: string | undefined;
@@ -80,12 +79,6 @@ export function useTriage(): TriageDesk {
 			set: (change) => void run((plain, ctx) => plain.set(change, ctx)),
 			setLabels: (session, nextLabels) =>
 				void run((plain, ctx) => plain.setLabels({ session, labels: [...nextLabels] }, ctx)),
-			setBtw: async (parent, btw) => {
-				const result = await run((plain, ctx) =>
-					plain.setBtw(btw === undefined ? { parent } : { parent, btw }, ctx),
-				);
-				return result?.kind === "done";
-			},
 			saveGroup: async (group) => {
 				const result = await run((plain, ctx) => plain.saveGroup(group, ctx));
 				return result?.kind === "done" ? result.value.id : undefined;

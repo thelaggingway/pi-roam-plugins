@@ -12,6 +12,7 @@ it("Stats drops streaming view and catalog reads independently, for the selected
 	const calls: unknown[] = [];
 	const loading = { kind: "loading" };
 	const compact = () => {};
+	let agentReads: string[] = [];
 	function mockWeb(path: string, exports: object) {
 		const options = { cache: true, exports };
 		t.mock.module(`@earendil-works/pi-roam/v1/web${path}`, options);
@@ -32,19 +33,32 @@ it("Stats drops streaming view and catalog reads independently, for the selected
 	mockWeb("/sessions", {
 		useSessionAgent: (id: unknown, read: unknown) => {
 			calls.push(["agent", id, read]);
-			return loading;
+			const data = {
+				get settings() {
+					agentReads.push("settings");
+					return { rows: [{ conversation: "helper", model: { provider: "test", model: "other" } }] };
+				},
+				get model() {
+					agentReads.push("model");
+					return null;
+				},
+			};
+			return { kind: "ready", held: { data, can: {} } };
 		},
 	});
 	const { useContextUsage } = await import("../use-context.ts");
 	const recorded = { conversation: "main", contextWindow: 200000, model: "sample" } as ResponseRow;
 	function probe(rows: readonly ResponseRow[] | undefined, conversation = "main") {
 		calls.length = 0;
+		agentReads = [];
 		function Probe() {
 			const result = useContextUsage(session, conversation, rows);
 			assert.equal(result.compactMethod, rows === undefined ? undefined : compact);
 			return null;
 		}
 		renderToStaticMarkup(createElement(Probe));
+		// Pi tracks property access. Even a conversation-specific choice must handle every requested field.
+		assert.deepEqual(agentReads, (calls[0] as unknown[])[2]);
 		return calls;
 	}
 	const settings = ["agent", session, ["settings"]];

@@ -320,8 +320,8 @@ export default defineFacet((host) => {
 				});
 			}
 		};
+		// on delivers the initial value once live. A synchronous read here races the remote reference.
 		self.on(defaults.value, ({ value }) => apply(value));
-		apply(defaults.value.value);
 		self.contribute(HarnessSettings, current);
 	});
 });

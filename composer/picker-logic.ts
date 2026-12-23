@@ -331,3 +331,16 @@ function acpItems(acp: AcpBridgeProvider, searching: boolean): AcpPickerItem[] {
 export function pickerOrder(sections: readonly { readonly items: readonly PickerItem[] }[]): readonly PickerItem[] {
 	return sections.length === 1 ? sections[0]!.items : sections.flatMap((section) => section.items);
 }
+
+// About two viewports, including short rows. Preserve group boundaries and the global keyboard order.
+export const PICKER_PAGE = 24;
+
+export function pickerPage(sections: ReturnType<typeof groupPickerItems>, limit: number) {
+	const visible: typeof sections = [];
+	for (const section of sections) {
+		if (limit <= 0) break;
+		visible.push(section.items.length <= limit ? section : { ...section, items: section.items.slice(0, limit) });
+		limit -= section.items.length;
+	}
+	return visible;
+}

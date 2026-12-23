@@ -17,6 +17,7 @@ import {
 	useAction,
 	useArchived,
 	useHeldEach,
+	usePageSlot,
 	usePopup,
 	usePreHold,
 	useTargetNames,
@@ -31,6 +32,7 @@ import { type AcpSessionItem, acpHarnessLabel, acpStatusToState } from "./acp-se
 import type { Agent } from "./agents.tsx";
 import styles from "./ascend.module.css";
 import { AscendApp } from "./contract.ts";
+import { BucketOpen, SectionOpen } from "./contract.web.ts";
 import { LENSES_MAX, LensesPreference, type SavedLens } from "./lenses.ts";
 import type { Look } from "./look.ts";
 import { acpSpot, HOME, sessionSpot, shownAcp, shownSession } from "./route.ts";
@@ -483,7 +485,7 @@ function AcpSection({
 }: Props & {
 	readonly items: readonly (AcpSessionItem & { readonly state: "waiting" | "failed" | "working" | "quiet" })[];
 }) {
-	const [open, setOpen] = useState(true);
+	const [open, setOpen] = usePageSlot(SectionOpen, "acp");
 	const current = shownAcp(shell.spot, shell.pi);
 	return (
 		<>
@@ -906,7 +908,7 @@ function SessionSection({
 	readonly nodes: readonly Node<Session>[];
 	readonly now: number;
 }) {
-	const [open, setOpen] = useState(true);
+	const [open, setOpen] = usePageSlot(SectionOpen, sectionKey);
 	const category = sectionKey === "pinned" || sectionKey === "working" ? sectionKey : "group";
 	return (
 		<>
@@ -1098,7 +1100,7 @@ const CLOCK = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-dig
 
 /** Collapsible Settled category right in the sidebar (collapsed by default, with one-click Unsettle). */
 function SettledBucket({ rows, shell }: Props & { readonly rows: readonly Session[] }) {
-	const [open, setOpen] = useState(false);
+	const [open, setOpen] = usePageSlot(BucketOpen, "settled");
 	if (rows.length === 0) return null;
 	return (
 		<div className={styles.sidebarBucket} data-ascend-settled-bucket="">
@@ -1140,7 +1142,7 @@ function SettledBucket({ rows, shell }: Props & { readonly rows: readonly Sessio
 
 /** Collapsible Archived category right in the sidebar (collapsed by default, with one-click Restore). */
 function ArchivedBucket({ pi }: { readonly pi: WorkspaceId }) {
-	const [open, setOpen] = useState(false);
+	const [open, setOpen] = usePageSlot(BucketOpen, "archived");
 	const archived = useArchived(pi, { screen: AscendApp });
 	const more = useAction();
 	if (archived.kind !== "ready" || archived.rows.length === 0) return null;

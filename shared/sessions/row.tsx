@@ -22,7 +22,10 @@ export function SessionRow({
 			className={styles.session}
 			data-session-row={id}
 			data-state={state}
-			onClick={onOpen}
+			onClick={(event) => {
+				if (event.detail === 0) prepareSession(preHold, id, row);
+				onOpen();
+			}}
 			onPointerDown={(event) => {
 				if (event.button === 0) prepareSession(preHold, id, row);
 			}}

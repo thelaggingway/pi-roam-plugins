@@ -15,10 +15,13 @@ import {
 	useTargetNames,
 } from "@earendil-works/pi-roam/v1/web";
 import { useEffect, useMemo, useState } from "react";
+import type { AscendViewProps } from "../ascend/contract.web.ts";
+import { prepareSession as prepareUnlisted } from "../shared/sessions/ahead.ts";
 import { Bars, Columns, Legend, type Step } from "./charts.tsx";
 import { type ModelTotals, type Report, StatsHistory, type Totals } from "./contract.ts";
 import { bucketStart, cacheHitRate, meanTtft, tokensPerSecond } from "./figures.ts";
 import { axisMoney, duration, money, orDash, percent, speed, tokens } from "./format.ts";
+import { historyRefresh } from "./history-refresh.ts";
 import { KINDS } from "./kinds.ts";
 import styles from "./stats.module.css";
 
@@ -37,7 +40,7 @@ const BY_KIND = KINDS.map(({ key, label }) => ({ kind: key, label }));
 const SPEND = [{ label: "Spend", kind: "input" }] as const;
 
 /** `openSession`: how the window around it opens a session; without one, its link does. */
-export function HistoryApp({ openSession }: { readonly openSession?: (session: SessionId) => void }) {
+export function HistoryApp({ openSession, prepareSession }: Opens) {
 	const hold = useHeld(StatsHistory, NO_PARAMS, READ);
 	switch (hold.kind) {
 		case "loading":
@@ -47,7 +50,14 @@ export function HistoryApp({ openSession }: { readonly openSession?: (session: S
 		case "failed":
 			return <ErrorLine text={hold.error} />;
 		case "ready":
-			return <History held={hold.held} openSession={openSession} revision={hold.held.data.revision} />;
+			return (
+				<History
+					held={hold.held}
+					openSession={openSession}
+					prepareSession={prepareSession}
+					revision={hold.held.data.revision}
+				/>
+			);
 	}
 }
 
@@ -58,12 +68,13 @@ function startOf(range: Range, now: number, offsetMinutes: number): number {
 	return bucketStart(now, { bucket, offsetMinutes }) - (steps - 1) * size;
 }
 
-type Opens = { readonly openSession: ((session: SessionId) => void) | undefined };
+type Opens = Partial<Pick<AscendViewProps, "openSession" | "prepareSession">>;
 
 function History({
 	held,
 	revision,
 	openSession,
+	prepareSession,
 }: Opens & {
 	readonly held: Held<typeof StatsHistory, typeof READ>;
 	readonly revision: number;
@@ -73,27 +84,20 @@ function History({
 	const action = useAction(held);
 	const { overlap } = action;
 	const { report } = held.plain;
-	// biome-ignore lint/correctness/useExhaustiveDependencies: `revision` says the rows moved: ask again.
-	useEffect(() => {
-		let current = true;
-		// A run of responses asks once it pauses.
-		const timer = setTimeout(
-			() => {
+	const refresh = useMemo(
+		() =>
+			historyRefresh(async () => {
 				const offsetMinutes = new Date().getTimezoneOffset();
 				const since = startOf(range, Date.now(), offsetMinutes);
-				void overlap((ctx) => report({ since: epochOf(since), bucket: range.bucket, offsetMinutes }, ctx)).then(
-					(result) => {
-						if (current && result.kind === "done") setAnswer({ range, since, report: result.value });
-					},
+				const result = await overlap((ctx) =>
+					report({ since: epochOf(since), bucket: range.bucket, offsetMinutes }, ctx),
 				);
-			},
-			answer === undefined ? 0 : 150,
-		);
-		return () => {
-			current = false;
-			clearTimeout(timer);
-		};
-	}, [range, revision, overlap, report]);
+				return result.kind === "done" ? { range, since, report: result.value } : undefined;
+			}, setAnswer),
+		[range, overlap, report],
+	);
+	useEffect(() => refresh.stop, [refresh]);
+	useEffect(() => refresh.changed(revision), [refresh, revision]);
 	return (
 		<main className={`${styles.root} ${styles.app}`} data-stats-history="">
 			<div className={styles.page}>
@@ -112,14 +116,14 @@ function History({
 					</SegmentedControl.Root>
 				</header>
 				<ErrorLine text={action.error} />
-				{answer === undefined ? (
+				{answer === undefined || answer.range !== range ? (
 					action.error === undefined ? (
 						<output className={styles.empty}>Loading session history…</output>
 					) : null
 				) : answer.report.totals.responses === 0 ? (
 					<p className={styles.empty}>No responses in this range.</p>
 				) : (
-					<Shown {...answer} openSession={openSession} />
+					<Shown {...answer} openSession={openSession} prepareSession={prepareSession} />
 				)}
 			</div>
 		</main>
@@ -131,6 +135,7 @@ function Shown({
 	since,
 	report,
 	openSession,
+	prepareSession,
 }: Opens & { readonly range: Range; readonly since: number; readonly report: Report }) {
 	const { totals, models, sessions, sessionCount } = report;
 	const steps = useMemo(() => stepsOf(range, since, report), [range, since, report]);
@@ -197,7 +202,7 @@ function Shown({
 					</table>
 				</div>
 			</section>
-			<Sessions count={sessionCount} openSession={openSession} rows={sessions} />
+			<Sessions count={sessionCount} openSession={openSession} prepareSession={prepareSession} rows={sessions} />
 		</>
 	);
 }
@@ -227,7 +232,12 @@ function Tiles({ totals, sessionCount }: { readonly totals: Totals; readonly ses
 	);
 }
 
-function Sessions({ rows, count, openSession }: Opens & { readonly rows: Report["sessions"]; readonly count: number }) {
+function Sessions({
+	rows,
+	count,
+	openSession,
+	prepareSession,
+}: Opens & { readonly rows: Report["sessions"]; readonly count: number }) {
 	const links = useLinks();
 	const preHold = usePreHold();
 	const workspaces = useMemo(() => rows.map((row) => row.session as SessionId), [rows]);
@@ -281,8 +291,19 @@ function Sessions({ rows, count, openSession }: Opens & { readonly rows: Report[
 														);
 												}}
 												onPointerDown={(event) => {
-													if (event.button === 0 && !openSession)
+													if (
+														event.button !== 0 ||
+														event.metaKey ||
+														event.ctrlKey ||
+														event.shiftKey ||
+														event.altKey
+													)
+														return;
+													if (openSession) prepareSession?.(row.session);
+													else {
 														preHoldLocate(preHold, { kind: "workspace", workspace: row.session });
+														prepareUnlisted(preHold, row.session);
+													}
 												}}
 												href={links.href(
 													{ kind: "workspace", workspace: row.session },

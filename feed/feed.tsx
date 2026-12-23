@@ -10,8 +10,10 @@ import {
 	ChevronRightIcon,
 	ErrorLine,
 	OpenInFullIcon,
+	plugin,
 	TaskAltIcon,
 	useCommand,
+	usePageSlot,
 	usePreHold,
 } from "@earendil-works/pi-roam/v1/web";
 import { markOf, reasonOf, SessionMark, TimeAgo } from "@earendil-works/pi-roam/v1/web/sessions";
@@ -28,11 +30,16 @@ import { NextFeedCardCommand, PrevFeedCardCommand } from "./commands.web.ts";
 import { actionCueOf, type Deck, dealt, FEEDS, type FeedKey } from "./deck.ts";
 import styles from "./feed.module.css";
 
+const feedWeb = plugin("feed");
+const Selection = feedWeb.pageSlot<FeedKey>("selection", { initial: "you" });
+const LastCard = feedWeb.pageSlot<string | undefined>("last-card", { initial: undefined });
+
 export function Feed({ piece, onPiece, openSession }: AscendViewProps) {
 	const sessions = useSessions(usePi());
 	const preHold = usePreHold();
 	const triage = useTriage();
-	const [feed, setFeed] = useState<FeedKey>("you");
+	const [feed, setFeed] = usePageSlot(Selection);
+	const [lastCard, setLastCard] = usePageSlot(LastCard, feed);
 	const [kept, setKept] = useState<Deck>({ feed, ids: [] });
 	const [now] = useState(() => Date.now());
 	const annotated = useMemo(
@@ -57,13 +64,18 @@ export function Feed({ piece, onPiece, openSession }: AscendViewProps) {
 	}, [deck.ids, annotated]);
 	const at = Math.max(
 		0,
-		cards.findIndex(({ id }) => id === piece[0]),
+		cards.findIndex(({ id }) => id === (piece[0] ?? lastCard)),
 	);
 	const shown = cards[at];
+	const warm = (index: number) => {
+		const card = cards[index];
+		if (card) prepareSession(preHold, card.id, card.row);
+	};
 	const show = (index: number) => {
 		const next = cards[index];
 		if (next !== undefined) {
-			prepareSession(preHold, next.id, next.row);
+			warm(index);
+			setLastCard(next.id);
 			onPiece([next.id], "push");
 		} else onPiece([], "replace");
 	};
@@ -107,6 +119,9 @@ export function Feed({ piece, onPiece, openSession }: AscendViewProps) {
 							aria-label="The one before"
 							className={pieces.icon}
 							disabled={at === 0}
+							onPointerDown={(event) => {
+								if (event.button === 0) warm(at - 1);
+							}}
 							onClick={() => show(at - 1)}
 							title="Alt+←"
 							type="button"
@@ -120,6 +135,9 @@ export function Feed({ piece, onPiece, openSession }: AscendViewProps) {
 							aria-label="The next one"
 							className={pieces.icon}
 							disabled={at === cards.length - 1}
+							onPointerDown={(event) => {
+								if (event.button === 0) warm(at + 1);
+							}}
 							onClick={() => show(at + 1)}
 							title="Alt+→"
 							type="button"
@@ -178,6 +196,9 @@ export function Feed({ piece, onPiece, openSession }: AscendViewProps) {
 						className={styles.sideArrow}
 						data-ascend-feed-prev=""
 						disabled={at === 0}
+						onPointerDown={(event) => {
+							if (event.button === 0) warm(at - 1);
+						}}
 						onClick={() => show(at - 1)}
 						title="Previous session (Alt+←)"
 						type="button"
@@ -205,6 +226,9 @@ export function Feed({ piece, onPiece, openSession }: AscendViewProps) {
 						className={styles.sideArrow}
 						data-ascend-feed-next=""
 						disabled={at === cards.length - 1}
+						onPointerDown={(event) => {
+							if (event.button === 0) warm(at + 1);
+						}}
 						onClick={() => show(at + 1)}
 						title="Next session (Alt+→)"
 						type="button"
@@ -232,6 +256,7 @@ function Card({
 	readonly onDone: () => void;
 	readonly onToggleSettle: () => void;
 }) {
+	const preHold = usePreHold();
 	const { archive, action } = useArchive(session);
 	const canSettle = away || (session.state !== "working" && session.state !== "waiting");
 	const cue = actionCueOf(session.state, away, unread);
@@ -281,7 +306,14 @@ function Card({
 						<ArchiveIcon /> Archive
 					</Button>
 				)}
-				<Button density="compact" hierarchy="secondary" onClick={() => onOpen(session.id)}>
+				<Button
+					density="compact"
+					hierarchy="secondary"
+					onPointerDown={(event) => {
+						if (event.button === 0) prepareSession(preHold, session.id, session.row);
+					}}
+					onClick={() => onOpen(session.id)}
+				>
 					<OpenInFullIcon /> Open
 				</Button>
 			</header>

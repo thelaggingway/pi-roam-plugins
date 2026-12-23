@@ -7,10 +7,10 @@ import styles from "./ascend.module.css";
 import { sessionSpot, shownSession } from "./route.ts";
 import type { Shell } from "./shell.tsx";
 
-export function Tabs({ shell: { triage, sessions, spot, go } }: { readonly shell: Shell }) {
+export function Tabs({ shell: { triage, sessionById, spot, go } }: { readonly shell: Shell }) {
 	const shown = shownSession(spot);
 	const preHold = usePreHold();
-	const tabs = triage.tabs.flatMap((id) => sessions.rows.find((session) => session.id === id) ?? []);
+	const tabs = triage.tabs.flatMap((id) => sessionById.get(id) ?? []);
 	if (tabs.length === 0) return null;
 	const close = (session: (typeof tabs)[number]["id"]) => triage.set({ session, tab: false });
 	return (

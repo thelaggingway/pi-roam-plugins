@@ -43,6 +43,7 @@ import { prepareSession } from "../shared/sessions/ahead.ts";
 import { acpHarnessLabel } from "./acp-sessions.tsx";
 import styles from "./ascend.module.css";
 import { ToggleZenCommand } from "./commands.web.ts";
+import { directoryRows } from "./directory.ts";
 import { ALL_SETTINGS, acpSpot, sessionSpot } from "./route.ts";
 import type { Shell } from "./shell.tsx";
 
@@ -89,9 +90,9 @@ function Directory({ shell, close }: { readonly shell: Shell; readonly close: ()
 	const { views, spot, go, sessions, acpSessions, zen } = shell;
 	const preHold = usePreHold();
 	const [query, setQuery] = useState("");
-	const limit = query === "" ? 4 : 12;
+	const words = query.toLowerCase().split(/\s+/).filter(Boolean);
 	const recentEntries: Entry[] = [
-		...sessions.rows.slice(0, limit).map(
+		...directoryRows(sessions.rows, words).map(
 			(session): Entry => ({
 				id: session.id,
 				label: session.name,
@@ -99,7 +100,7 @@ function Directory({ shell, close }: { readonly shell: Shell; readonly close: ()
 				to: () => go(sessionSpot(session.id)),
 			}),
 		),
-		...acpSessions.slice(0, limit).map(
+		...directoryRows(acpSessions, words, (item) => acpHarnessLabel(item.harness)).map(
 			(item): Entry => ({
 				id: `acp:${item.id}`,
 				label: item.name,
@@ -137,7 +138,6 @@ function Directory({ shell, close }: { readonly shell: Shell; readonly close: ()
 		],
 		["Sessions", recentEntries],
 	];
-	const words = query.toLowerCase().split(/\s+/);
 	const found = sections
 		.map(([title, entries]) => {
 			const held = entries.filter(({ label, note = "" }) =>

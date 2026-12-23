@@ -38,6 +38,7 @@ import {
 	useEffectEvent,
 	useLayoutEffect,
 	useMemo,
+	useRef,
 	useState,
 } from "react";
 import { NewAcpSessionCommand } from "../acp/commands.web.ts";
@@ -46,7 +47,7 @@ import { OpenFleetInstaboxCommand } from "../fleet-instabox/commands.web.ts";
 import type { AcpBridgeProvider, AcpLaunchPick, AcpPickerBridge } from "../shared/acp-bridge.ts";
 import { AcpPickerBridgeContext } from "../shared/acp-bridge.ts";
 import { prepareSession } from "../shared/sessions/ahead.ts";
-import { type Sessions, usePi, useSessions } from "../shared/sessions/sessions.ts";
+import { type Session, type Sessions, usePi, useSessions } from "../shared/sessions/sessions.ts";
 import { Talk } from "../shared/sessions/talk.tsx";
 import {
 	type AcpSessionItem,
@@ -68,7 +69,7 @@ import {
 	ToggleZenCommand,
 } from "./commands.web.ts";
 import { AscendApp } from "./contract.ts";
-import { type AscendView, AscendViews } from "./contract.web.ts";
+import { type AscendView, type AscendViewProps, AscendViews } from "./contract.web.ts";
 import { type Asked, Dialogs } from "./dialogs.tsx";
 import { type FleetStatus, useFleetStatus } from "./fleet-status.tsx";
 import { AcpStartComposer, Home, Wallpaper } from "./home.tsx";
@@ -112,6 +113,8 @@ export type Shell = {
 	readonly go: (spot: Spot) => void;
 	readonly views: readonly AscendView[];
 	readonly sessions: Sessions;
+	readonly sessionById: ReadonlyMap<string, Session>;
+	readonly prepare: (session: SessionId) => void;
 	readonly acpSessions: readonly AcpSessionItem[];
 	readonly acpProviders: readonly AcpBridgeProvider[];
 	readonly fleet: FleetStatus;
@@ -156,6 +159,15 @@ export function AscendShell({ route, focus, path }: AppProps<Spot>) {
 					},
 		[rawSessions, triage.btwSessionIds],
 	);
+	const sessionById = useMemo(
+		() => new Map<string, Session>(sessions.rows.map((row) => [row.id, row])),
+		[sessions.rows],
+	);
+	// Event handlers need the latest committed summary. A changed row needn't recreate every view callback.
+	const latest = useRef(sessionById);
+	useLayoutEffect(() => {
+		latest.current = sessionById;
+	}, [sessionById]);
 	const { agents, watch } = useAgents(sessions.rows);
 	const [filter, setFilter] = useState(NO_FILTER);
 	const [asked, setAsked] = useState<Asked>();
@@ -168,24 +180,31 @@ export function AscendShell({ route, focus, path }: AppProps<Spot>) {
 	useTheme(look);
 	const at = spotAt(spot, focus, path);
 	const preHold = usePreHold();
+	const prepare = useCallback(
+		(id: SessionId, helper?: ReturnType<typeof shownHelper>) => {
+			prepareSession(preHold, id, latest.current.get(id)?.row, helper);
+		},
+		[preHold],
+	);
 	const go = useCallback(
 		(next: Spot) => {
 			const id = shownSession(next);
 			// Covers shortcuts, commands and embedded views too. A row press already started these same shared holds.
-			if (id !== undefined)
-				prepareSession(preHold, id, sessions.rows.find((row) => row.id === id)?.row, shownHelper(next));
+			if (id !== undefined) prepare(id, shownHelper(next));
 			// A piece change on /w/... retains that focus (even Home would show the old session again).
 			// A page step also closes open sheets in the same history operation.
 			if (focus !== null) navigate(homePath(ascendRoute.format(next), AscendApp));
 			else move(next);
 		},
-		[preHold, sessions.rows, focus, move],
+		[prepare, focus, move],
 	);
 	const shell: Shell = {
 		spot: at,
 		go,
 		views,
 		sessions,
+		sessionById,
+		prepare,
 		acpSessions: acp.items,
 		acpProviders: acpProv.providers,
 		fleet,
@@ -347,7 +366,7 @@ function Main({ shell, route, focus }: Pick<AppProps<Spot>, "route" | "focus"> &
 	if (spot.view === "new") return <NewSession shell={shell} />;
 	const view = views.find(({ id }) => id === spot.view);
 	if (view === undefined || view.id === "home") return <Home shell={shell} />;
-	return <RegisteredView view={view} spot={spot} route={route} go={go} />;
+	return <RegisteredView view={view} spot={spot} route={route} go={go} prepare={shell.prepare} />;
 }
 
 const AcpFrame = memo(function AcpFrame({
@@ -367,17 +386,17 @@ const AcpFrame = memo(function AcpFrame({
 const RegisteredView = memo(function RegisteredView({
 	view,
 	spot,
-	route,
+	route: { go: push, replace },
 	go,
-}: Pick<Shell, "spot" | "go"> & Pick<AppProps<Spot>, "route"> & { readonly view: AscendView }) {
+	prepare,
+}: Pick<Shell, "spot" | "go" | "prepare"> & Pick<AppProps<Spot>, "route"> & { readonly view: AscendView }) {
 	const View = view.component;
-	return (
-		<View
-			onPiece={(piece, how) => (how === "push" ? route.go : route.replace)({ view: view.id, piece: [...piece] })}
-			openSession={(id) => go(sessionSpot(id))}
-			piece={spot.piece}
-		/>
+	const openSession = useCallback((id: SessionId) => go(sessionSpot(id)), [go]);
+	const onPiece = useCallback<AscendViewProps["onPiece"]>(
+		(piece, how) => (how === "push" ? push : replace)({ view: view.id, piece: [...piece] }),
+		[push, replace, view.id],
 	);
+	return <View onPiece={onPiece} openSession={openSession} prepareSession={prepare} piece={spot.piece} />;
 });
 
 /** Settings: of a workspace (`/settings/workspace/<id>`), a thing (`/settings/<thing>`), else focused or Pi's own. */
@@ -410,8 +429,8 @@ const SettingsView = memo(function SettingsView({
 });
 
 /** `/new/<session>`: nested under that one once it starts; also supports picking an ACP provider tab. */
-function NewSession({ shell: { go, pi, look, spot, sessions, acpProviders, triage } }: { readonly shell: Shell }) {
-	const parent = sessions.rows.find(({ id }) => id === spot.piece[0]);
+function NewSession({ shell: { go, pi, look, spot, sessionById, acpProviders, triage } }: { readonly shell: Shell }) {
+	const parent = sessionById.get(spot.piece[0]);
 	const [acpPick, setAcpPick] = useState<AcpLaunchPick>();
 	const bridge = useMemo<AcpPickerBridge>(
 		() => ({
@@ -457,10 +476,10 @@ function NewSession({ shell: { go, pi, look, spot, sessions, acpProviders, triag
 
 /** The name of what shows, with the way back to Home. */
 function Title({ shell }: { readonly shell: Shell }) {
-	const { spot, views, sessions, acpSessions, agents, pi } = shell;
+	const { spot, views, sessionById, acpSessions, agents, pi } = shell;
 	const session = shownSession(spot);
 	const acp = shownAcp(spot, pi);
-	const row = session === undefined ? undefined : sessions.rows.find(({ id }) => id === session);
+	const row = session === undefined ? undefined : sessionById.get(session);
 	const acpRow = acp === undefined ? undefined : acpSessions.find(({ id }) => id === acp.thing);
 	const helper = agents.get(session ?? "")?.helpers.find(({ key }) => key === shownHelper(spot));
 	const view = views.find(({ id }) => id === spot.view);
@@ -541,6 +560,9 @@ function StatusBar({ shell }: { readonly shell: Shell }) {
 			{waitingCount === 0 ? null : (
 				<button
 					className={styles.need}
+					onPointerDown={(event) => {
+						if (event.button === 0 && !hasFeed && waitingPi[0]) shell.prepare(waitingPi[0].id);
+					}}
 					onClick={() => {
 						if (hasFeed) go({ view: "feed", piece: [] });
 						else if (waitingPi[0] !== undefined) go(sessionSpot(waitingPi[0].id));
@@ -579,7 +601,15 @@ function PhoneBar({ shell }: { readonly shell: Shell }) {
 				? acpSpot(lastAcp.id, lastAcp.workspace)
 				: HOME;
 	const tab = (label: string, icon: ReactNode, to: Spot, on: boolean, badge?: number) => (
-		<button aria-current={on ? "page" : undefined} onClick={() => go(to)} type="button">
+		<button
+			aria-current={on ? "page" : undefined}
+			onClick={() => go(to)}
+			onPointerDown={(event) => {
+				const id = shownSession(to);
+				if (event.button === 0 && id !== undefined) shell.prepare(id);
+			}}
+			type="button"
+		>
 			{icon}
 			<span>
 				{label}

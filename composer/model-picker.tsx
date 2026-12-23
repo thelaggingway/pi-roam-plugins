@@ -37,9 +37,11 @@ import {
 	groupPickerItems,
 	initialTabId,
 	type NativePickerItem,
+	PICKER_PAGE,
 	type PickerItem,
 	type PickerTab,
 	pickerOrder,
+	pickerPage,
 	QUICK_THINKING_LEVELS,
 	shortProviderLabel,
 	type ThinkingLevel,
@@ -241,6 +243,11 @@ function PickerPanel({
 	);
 	const [query, setQuery] = useState("");
 	const [highlight, setHighlight] = useState(0);
+	const [limit, setLimit] = useState(PICKER_PAGE);
+	const resetList = () => {
+		setHighlight(0);
+		setLimit(PICKER_PAGE);
+	};
 	const searchRef = useRef<HTMLInputElement>(null);
 	const highlightedRow = useRef<HTMLDivElement>(null);
 	const keyboardMove = useRef(false);
@@ -271,6 +278,11 @@ function PickerPanel({
 	);
 
 	const sections = useMemo(() => groupPickerItems(items, query, activeTab), [items, query, activeTab]);
+
+	// Render only the first batch on open, search or tab change. Scrolling and keyboard traversal reveal more.
+	const visible = useMemo(() => pickerPage(sections, limit), [sections, limit]);
+	const more = limit < items.length;
+	const revealMore = () => setLimit(limit + PICKER_PAGE);
 
 	// Auto-focus search on non-touch screens (avoids popping up virtual keyboard on mobile).
 	useEffect(() => {
@@ -332,6 +344,7 @@ function PickerPanel({
 		if (event.key === "ArrowDown" || event.key === "ArrowUp") keyboardMove.current = true;
 		if (event.key === "ArrowDown") {
 			event.preventDefault();
+			if (highlight + 1 >= limit && more) revealMore();
 			setHighlight((i) => Math.min(Math.max(items.length - 1, 0), i + 1));
 			return;
 		}
@@ -355,7 +368,7 @@ function PickerPanel({
 			const next = tabs[(idx + delta + tabs.length) % tabs.length];
 			if (next !== undefined) {
 				setSelectedTab(next.id);
-				setHighlight(0);
+				resetList();
 			}
 		}
 	};
@@ -382,7 +395,7 @@ function PickerPanel({
 							onSelect={() => {
 								setSelectedTab(tab.id);
 								setQuery("");
-								setHighlight(0);
+								resetList();
 								searchRef.current?.focus({ preventScroll: true });
 							}}
 							tab={tab}
@@ -410,7 +423,7 @@ function PickerPanel({
 					data-providers-search=""
 					onChange={(event) => {
 						setQuery(event.currentTarget.value);
-						setHighlight(0);
+						resetList();
 					}}
 					onKeyDown={onSearchKeyDown}
 					placeholder="Search models across all providers…"
@@ -423,7 +436,7 @@ function PickerPanel({
 						className={styles.clearBtn}
 						onClick={() => {
 							setQuery("");
-							setHighlight(0);
+							resetList();
 							searchRef.current?.focus({ preventScroll: true });
 						}}
 						type="button"
@@ -449,7 +462,19 @@ function PickerPanel({
 			) : null}
 
 			{/* Row 3: Scrollable Model Rows */}
-			<div className={styles.list} data-providers-models="">
+			<div
+				className={styles.list}
+				data-providers-models=""
+				key={JSON.stringify([activeTab, query])}
+				onScroll={
+					more
+						? (event) => {
+								const list = event.currentTarget;
+								if (list.scrollHeight - list.scrollTop <= list.clientHeight * 1.5) revealMore();
+							}
+						: undefined
+				}
+			>
 				{items.length === 0 ? (
 					<div className={styles.empty}>
 						{activeTab === "favorites" && query.trim() === "" ? (
@@ -468,7 +493,7 @@ function PickerPanel({
 						)}
 					</div>
 				) : (
-					sections.map((section, sectionIdx) => (
+					visible.map((section, sectionIdx) => (
 						<div className={styles.section} key={section.label ?? `sec-${sectionIdx}`}>
 							{section.label !== null ? <div className={styles.sectionLabel}>{section.label}</div> : null}
 							{section.items.map((item) => {
@@ -492,6 +517,11 @@ function PickerPanel({
 						</div>
 					))
 				)}
+				{more ? (
+					<button type="button" className={styles.noModelBtn} onClick={revealMore}>
+						Show more models
+					</button>
+				) : null}
 			</div>
 
 			{/* Row 4: Inline Reasoning Level Strip + Presets Settings Link */}

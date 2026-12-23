@@ -7,10 +7,16 @@ import type { ComponentType } from "react";
 
 const ascendWeb = plugin("ascend");
 
+// Separate defaults for live sections and the tucked-away Settled and Archived buckets.
+export const SectionOpen = ascendWeb.pageSlot<boolean>("section-open", { initial: true });
+export const BucketOpen = ascendWeb.pageSlot<boolean>("bucket-open", { initial: false });
+
 /** What a view gets: its piece of the address, how it changes it, and the way to a session without leaving Ascend. */
 export type AscendViewProps = {
 	readonly piece: readonly string[];
 	readonly onPiece: OnPiece;
+	/** Warm a known destination on primary press. The host resolves the latest main conversation. */
+	readonly prepareSession?: (session: SessionId) => void;
 	readonly openSession: (session: SessionId) => void;
 };
 

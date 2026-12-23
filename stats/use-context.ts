@@ -29,7 +29,7 @@ export function useContextUsage(
 	const agent = useSessionAgent<readonly ("settings" | "model")[]>(session, models ? WITH_MODEL : SETTINGS);
 	const settings = agent.kind === "ready" ? agent.held.data : undefined;
 	const choice = settings?.settings?.rows.find((row) => row.conversation === convKey);
-	const fallbackModel = settings?.model;
+	const fallbackModel = models ? settings?.model : undefined;
 	const activeModel = choice?.model ?? fallbackModel;
 	const offered = useSessionModels(models ? session : undefined, "own");
 	const modelRows = offered.kind === "ready" ? offered.rows : undefined;

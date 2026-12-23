@@ -58,8 +58,8 @@ export default defineFacet((_host, self) => {
 	self.contribute(Translations, messages.translations);
 });
 
-function StatsView({ openSession }: AscendViewProps) {
-	return <HistoryApp openSession={openSession} />;
+function StatsView({ openSession, prepareSession }: AscendViewProps) {
+	return <HistoryApp openSession={openSession} prepareSession={prepareSession} />;
 }
 
 function Pane({ session, conversation }: SidePartProps<undefined>) {
