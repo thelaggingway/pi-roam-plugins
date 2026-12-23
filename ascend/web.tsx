@@ -1,11 +1,12 @@
 // Ascend on the page: the app around every view, and the registry other plugins add their views to.
 
 import { defineFacet, Translations } from "@earendil-works/pi-roam/v1";
-import { appView, ForumIcon, ViewColumn2Icon } from "@earendil-works/pi-roam/v1/web";
+import { appView, command, ForumIcon, ViewColumn2Icon } from "@earendil-works/pi-roam/v1/web";
 import { preferenceSection } from "@earendil-works/pi-roam/v1/web/preferences";
 import { SessionParts, sidePart } from "@earendil-works/pi-roam/v1/web/transcript";
 import { Appearance } from "./appearance.tsx";
 import { BtwSidePane } from "./btw-pane.tsx";
+import { ASCEND_COMMANDS } from "./commands.web.ts";
 import { AscendApp } from "./contract.ts";
 import { type AscendView, AscendViews, BtwPane } from "./contract.web.ts";
 import { messages } from "./messages.ts";
@@ -56,5 +57,6 @@ export default defineFacet((host, self) => {
 			keepMounted: true,
 		}),
 	]);
+	for (const cmd of ASCEND_COMMANDS) command(self, cmd);
 	self.contribute(Translations, messages.translations);
 });

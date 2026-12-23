@@ -24,6 +24,7 @@ export function serviceNames(plugin: Plugin<string>, title: string) {
 	const messages = plugin.messages({
 		en: {
 			app: title,
+			cmdOpen: `${title}: Open ${title}`,
 			kind: `${title} key`,
 			tickManage: "Manage",
 			badBase: "The address must start with https:// (http:// only for this device).",

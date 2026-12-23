@@ -15,6 +15,7 @@ import {
 	Popover,
 	SmartToyIcon,
 	useAction,
+	useCommand,
 	usePopup,
 	ValueRow,
 } from "@earendil-works/pi-roam/v1/web";
@@ -25,6 +26,7 @@ import type { ModelPickerProps } from "@earendil-works/pi-roam/v1/web/providers"
 import { useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { type AcpPickerBridge, useAcpPickerBridge } from "../shared/acp-bridge.ts";
 import { usePi } from "../shared/sessions/sessions.ts";
+import { OpenModelPickerCommand } from "./commands.web.ts";
 import styles from "./model-picker.module.css";
 import {
 	ALL_THINKING_LEVELS,
@@ -88,6 +90,7 @@ export function TabbedModelPicker({
 		}),
 		[popup],
 	);
+	useCommand(OpenModelPickerCommand, () => popup.onOpenChange(!popup.open));
 
 	if (models === undefined) {
 		return variant === "ghost" ? (

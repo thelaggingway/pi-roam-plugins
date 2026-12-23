@@ -8,6 +8,7 @@ import {
 	type AppProps,
 	AppsIcon,
 	ArrowBackIcon,
+	type Command,
 	ComputerIcon,
 	ForumIcon,
 	HomeIcon,
@@ -17,6 +18,7 @@ import {
 	Settings,
 	SmartToyIcon,
 	useAction,
+	useCommand,
 	useNarrowViewport,
 	useRegistry,
 	useSheet,
@@ -26,7 +28,9 @@ import { useChrome } from "@earendil-works/pi-roam/v1/web/chrome";
 import { SessionFrame, StartComposer } from "@earendil-works/pi-roam/v1/web/coding";
 import { usePreference } from "@earendil-works/pi-roam/v1/web/preferences";
 import { type ReactNode, useEffect, useEffectEvent, useMemo, useState } from "react";
+import { NewAcpSessionCommand } from "../acp/commands.web.ts";
 import { AcpSessionView } from "../acp/contract.ts";
+import { OpenFleetInstaboxCommand } from "../fleet-instabox/commands.web.ts";
 import type { AcpBridgeProvider, AcpLaunchPick, AcpPickerBridge } from "../shared/acp-bridge.ts";
 import { AcpPickerBridgeContext } from "../shared/acp-bridge.ts";
 import { type Sessions, usePi, useSessions } from "../shared/sessions/sessions.ts";
@@ -40,6 +44,16 @@ import {
 } from "./acp-sessions.tsx";
 import { type Agent, useAgents } from "./agents.tsx";
 import styles from "./ascend.module.css";
+import {
+	CloseTabCommand,
+	FocusSearchCommand,
+	NewSessionCommand,
+	NextTabCommand,
+	OpenHomeCommand,
+	OpenSettingsCommand,
+	PrevTabCommand,
+	ToggleZenCommand,
+} from "./commands.web.ts";
 import { type AscendView, AscendViews } from "./contract.web.ts";
 import { type Asked, Dialogs } from "./dialogs.tsx";
 import { type FleetStatus, useFleetStatus } from "./fleet-status.tsx";
@@ -61,6 +75,7 @@ const HOME_VIEW: AscendView = {
 	description: "Start a Pi or ACP session",
 	icon: HomeIcon,
 	key: "KeyH",
+	command: OpenHomeCommand,
 	order: 0,
 	primary: true,
 	component: () => null,
@@ -154,35 +169,64 @@ export function AscendShell({ route, focus }: AppProps<Spot>) {
 	useEffect(() => {
 		if (shown !== undefined) read(shown);
 	}, [shown]);
-	const pressed = useEffectEvent((event: KeyboardEvent) => {
-		if (!event.altKey || event.ctrlKey || event.metaKey) return;
-		if (event.code === "KeyZ") setZen(!zen);
-		else if (event.code === "KeyN") go({ view: "new", piece: [] });
-		else if (event.code === "KeyW") {
-			if (shown === undefined || !triage.tabs.includes(shown)) return;
-			const next = tabFrom(triage.tabs, shown, 1);
-			triage.set({ session: shown, tab: false });
-			if (next !== undefined && next !== shown) go(sessionSpot(next));
-		} else if (event.code === "BracketLeft" || event.code === "BracketRight") {
-			const next = tabFrom(triage.tabs, shown, event.code === "BracketRight" ? 1 : -1);
-			if (next === undefined) return;
-			go(sessionSpot(next));
-		} else {
-			const view = views.find((one) => one.key === event.code);
-			if (view === undefined) return;
-			go({ view: view.id, piece: [] });
-		}
-		event.preventDefault();
+	useCommand(OpenHomeCommand, () => go(HOME));
+	useCommand(NewSessionCommand, () => go({ view: "new", piece: [] }));
+	useCommand(ToggleZenCommand, () => setZen((was) => !was));
+	useCommand(
+		CloseTabCommand,
+		shown !== undefined && triage.tabs.includes(shown)
+			? () => {
+					const next = tabFrom(triage.tabs, shown, 1);
+					triage.set({ session: shown, tab: false });
+					if (next !== undefined && next !== shown) go(sessionSpot(next));
+				}
+			: undefined,
+	);
+	useCommand(
+		PrevTabCommand,
+		triage.tabs.length > 0
+			? () => {
+					const next = tabFrom(triage.tabs, shown, -1);
+					if (next !== undefined) go(sessionSpot(next));
+				}
+			: undefined,
+	);
+	useCommand(
+		NextTabCommand,
+		triage.tabs.length > 0
+			? () => {
+					const next = tabFrom(triage.tabs, shown, 1);
+					if (next !== undefined) go(sessionSpot(next));
+				}
+			: undefined,
+	);
+	useCommand(FocusSearchCommand, () => {
+		if (narrow) drawer.open("sidebar");
+		requestAnimationFrame(() => {
+			const input = document.querySelector<HTMLInputElement>('[aria-label="Search sessions"]');
+			input?.focus();
+			input?.select();
+		});
 	});
-	useEffect(() => {
-		const onKeyDown = (event: KeyboardEvent) => pressed(event);
-		window.addEventListener("keydown", onKeyDown, true);
-		return () => window.removeEventListener("keydown", onKeyDown, true);
-	}, []);
+	useCommand(OpenSettingsCommand, () => go(ALL_SETTINGS));
+	useCommand(NewAcpSessionCommand, () => setAsked({ kind: "acp" }));
+	useCommand(
+		OpenFleetInstaboxCommand,
+		fleet.controllerId !== undefined ? () => go({ view: "settings", piece: [fleet.controllerId!] }) : undefined,
+	);
+
+	const viewCommands = views.flatMap((view) =>
+		view.id !== "home" && view.command !== undefined ? (
+			<ViewCommand command={view.command} key={view.id} onRun={() => go({ view: view.id, piece: [] })} />
+		) : (
+			[]
+		),
+	);
 	const main = <Main focus={focus} route={route} shell={shell} />;
 	if (zen)
 		return (
 			<div className={styles.app} data-ascend-zen="">
+				{viewCommands}
 				<main className={styles.main}>{main}</main>
 				<button className={styles.exitZen} onClick={() => setZen(false)} type="button">
 					Exit Zen
@@ -191,6 +235,7 @@ export function AscendShell({ route, focus }: AppProps<Spot>) {
 		);
 	return (
 		<div className={styles.app} data-ascend={at.view} data-design="ridge">
+			{viewCommands}
 			{watch}
 			{acp.watch}
 			{acpProv.watch}
@@ -239,6 +284,11 @@ export function AscendShell({ route, focus }: AppProps<Spot>) {
 			</div>
 		</div>
 	);
+}
+
+function ViewCommand({ command, onRun }: { readonly command: Command; readonly onRun: () => void }) {
+	useCommand(command, onRun);
+	return null;
 }
 
 /** What shows, by its view. */

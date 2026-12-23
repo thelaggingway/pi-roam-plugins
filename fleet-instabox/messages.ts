@@ -7,6 +7,7 @@ export const messages = instaboxPlugin.messages({
 		machineTitle: "InstaBox machine",
 		controllerTitle: "InstaBox Fleet",
 		preferencesTitle: "InstaBox Fleet",
+		cmdOpenFleet: "InstaBox Fleet: Open fleet settings",
 		tickManage: "Manage",
 		ownerOnly: "Only the Pi owner may manage InstaBox machines or fleet settings.",
 		notAgent: "Only an authorized session agent with Work on this machine may connect.",

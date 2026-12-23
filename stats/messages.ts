@@ -3,5 +3,5 @@
 import { statsPlugin } from "./plugin.ts";
 
 export const messages = statsPlugin.messages({
-	en: { app: "Stats", pane: "Context breakdown" },
+	en: { app: "Stats", pane: "Context breakdown", cmdOpen: "Stats: Open usage & cost stats" },
 });

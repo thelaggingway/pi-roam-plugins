@@ -84,6 +84,25 @@ pi-roam apply
 
 > **Dependency note:** Only `feed`, `swarm`, `council`, and `canvas` require `ascend` (they render as Ascend views). All other plugins (`composer`, `stats`, `instabox-ui`, `acp`, `fleet.instabox`, `amp`, `capy`) are **100% standalone** and work cleanly on stock Pi Roam (`/?app=pi.coding.app`).
 
+### Per-Plugin Keyboard Shortcuts (Native Pi Roam Commands)
+
+Every plugin bundles its own shortcuts via Pi Roam's native `command(self, ...)` API — installing only a subset of plugins registers **only** those plugins' shortcuts, and disabling a plugin removes its shortcuts immediately. View or rebind any shortcut live in **Settings → Keybindings** (or `keybindings.json`):
+
+| Plugin | Default Shortcuts |
+| --- | --- |
+| `ascend` | `Alt+H` Home · `Alt+N` New session · `Alt+Z` Zen mode · `Alt+W` Close tab · `Alt+[` / `Alt+]` Prev/Next tab · `Alt+/` Search sessions · `Alt+,` Settings |
+| `feed` | `Alt+F` Open Feed · `Alt+←` / `Alt+→` Previous/Next card |
+| `swarm` | `Alt+T` Open Swarm |
+| `council` | `Alt+O` Open Council |
+| `canvas` | `Alt+C` Open Canvas |
+| `composer` | `Alt+M` Open Model Picker |
+| `stats` | `Alt+U` Open Stats |
+| `instabox-ui` | `Alt+I` Open InstaBox |
+| `acp` | `Alt+G` New ACP session |
+| `fleet.instabox` | `Alt+B` Open InstaBox Fleet settings |
+| `amp` | `Alt+A` Open Amp Threads |
+| `capy` | `Alt+Y` Open Capy |
+
 ---
 
 ## Documentation

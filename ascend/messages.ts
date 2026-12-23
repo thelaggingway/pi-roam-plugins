@@ -7,5 +7,13 @@ export const messages = ascendPlugin.messages({
 		btw: "Side chat (BTW)",
 		oneLevel: "Sessions nest one level deep.",
 		manyGroups: "That is as many groups as fit.",
+		cmdOpenHome: "Ascend: Open Home",
+		cmdNewSession: "Ascend: New session",
+		cmdToggleZen: "Ascend: Toggle Zen mode",
+		cmdCloseTab: "Ascend: Close current tab",
+		cmdPrevTab: "Ascend: Previous tab",
+		cmdNextTab: "Ascend: Next tab",
+		cmdFocusSearch: "Ascend: Focus session search",
+		cmdOpenSettings: "Ascend: Open settings",
 	},
 });

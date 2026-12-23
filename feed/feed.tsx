@@ -11,9 +11,10 @@ import {
 	ErrorLine,
 	OpenInFullIcon,
 	TaskAltIcon,
+	useCommand,
 } from "@earendil-works/pi-roam/v1/web";
 import { markOf, reasonOf, SessionMark, TimeAgo } from "@earendil-works/pi-roam/v1/web/sessions";
-import { useEffect, useEffectEvent, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import type { AscendViewProps } from "../ascend/contract.web.ts";
 import { isAway } from "../ascend/tree.ts";
 import { useTriage } from "../ascend/use-triage.ts";
@@ -21,6 +22,7 @@ import { useArchive } from "../shared/sessions/archive.ts";
 import pieces from "../shared/sessions/pieces.module.css";
 import { type Session, usePi, useSessions } from "../shared/sessions/sessions.ts";
 import { MainTalk } from "../shared/sessions/talk.tsx";
+import { NextFeedCardCommand, PrevFeedCardCommand } from "./commands.web.ts";
 import { actionCueOf, type Deck, dealt, FEEDS, type FeedKey } from "./deck.ts";
 import styles from "./feed.module.css";
 
@@ -58,16 +60,8 @@ export function Feed({ piece, onPiece, openSession }: AscendViewProps) {
 		if (next !== undefined) onPiece([next.id], "push");
 		else onPiece([], "replace");
 	};
-	const pressed = useEffectEvent((event: KeyboardEvent) => {
-		if (!event.altKey || (event.key !== "ArrowRight" && event.key !== "ArrowLeft")) return;
-		event.preventDefault();
-		show(at + (event.key === "ArrowRight" ? 1 : -1));
-	});
-	useEffect(() => {
-		const onKeyDown = (event: KeyboardEvent) => pressed(event);
-		window.addEventListener("keydown", onKeyDown);
-		return () => window.removeEventListener("keydown", onKeyDown);
-	}, []);
+	useCommand(NextFeedCardCommand, at < cards.length - 1 ? () => show(at + 1) : undefined);
+	useCommand(PrevFeedCardCommand, at > 0 ? () => show(at - 1) : undefined);
 	const activeCount = useMemo(() => annotated.filter((s) => !s.away).length, [annotated]);
 	const settledCount = useMemo(() => annotated.filter((s) => s.away).length, [annotated]);
 	const emptyCopy =

@@ -8,6 +8,7 @@ import {
 	AppsIcon,
 	BoltIcon,
 	CheckIcon,
+	type Command,
 	ComputerIcon,
 	HistoryIcon,
 	homePath,
@@ -24,6 +25,7 @@ import {
 	PublicIcon,
 	SettingsIcon,
 	SmartToyIcon,
+	useCommandKeys,
 	usePopup,
 	useRegistry,
 	useThings,
@@ -36,6 +38,7 @@ import { type ComponentType, type ReactNode, useState } from "react";
 import { AcpProviderKind } from "../acp/contract.ts";
 import { acpHarnessLabel } from "./acp-sessions.tsx";
 import styles from "./ascend.module.css";
+import { ToggleZenCommand } from "./commands.web.ts";
 import { ALL_SETTINGS, acpSpot, sessionSpot } from "./route.ts";
 import type { Shell } from "./shell.tsx";
 
@@ -48,9 +51,16 @@ type Entry = {
 	readonly note?: string;
 	readonly icon?: ComponentType;
 	readonly hue?: string | undefined;
+	readonly command?: Command | undefined;
 	readonly current?: boolean;
 	readonly to: (() => void) | string;
 };
+
+function ShortcutBadge({ command }: { readonly command: Command }) {
+	const label = useCommandKeys(command);
+	if (label === null) return null;
+	return <kbd className={styles.kbd}>{label}</kbd>;
+}
 
 export function ViewsMenu({ shell, side, children }: MenuProps) {
 	const popup = usePopup();
@@ -97,17 +107,25 @@ function Directory({ shell, close }: { readonly shell: Shell; readonly close: ()
 			"Workspace",
 			[
 				...views.map(
-					({ id, label, description, icon, hue }): Entry => ({
+					({ id, label, description, icon, hue, command }): Entry => ({
 						id,
 						label,
 						note: description,
 						icon,
 						hue,
+						command,
 						current: id === spot.view,
 						to: () => go({ view: id, piece: [] }),
 					}),
 				),
-				{ id: "zen", label: "Zen mode", note: "Only what you are looking at", icon: OpenInFullIcon, to: zen },
+				{
+					id: "zen",
+					label: "Zen mode",
+					note: "Only what you are looking at",
+					icon: OpenInFullIcon,
+					command: ToggleZenCommand,
+					to: zen,
+				},
 			],
 		],
 		["Sessions", recentEntries],
@@ -165,6 +183,7 @@ function Directory({ shell, close }: { readonly shell: Shell; readonly close: ()
 										<span>{label}</span>
 										{note === undefined ? null : <small>{note}</small>}
 									</span>
+									{entry.command === undefined ? null : <ShortcutBadge command={entry.command} />}
 									{current === true ? <CheckIcon /> : null}
 								</button>
 							);

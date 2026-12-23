@@ -1,7 +1,14 @@
 // The stats on the page: the live chip in every session's composer, the breakdown as a side view, the Stats app.
 
 import { defineFacet, Translations } from "@earendil-works/pi-roam/v1";
-import { appView, Components, componentOf, MonitoringIcon } from "@earendil-works/pi-roam/v1/web";
+import {
+	appView,
+	type Command,
+	Components,
+	command,
+	componentOf,
+	MonitoringIcon,
+} from "@earendil-works/pi-roam/v1/web";
 import { composerPart, SessionParts, type SidePartProps, sidePart } from "@earendil-works/pi-roam/v1/web/transcript";
 import { type AscendViewProps, AscendViews } from "../ascend/contract.web.ts";
 import { Breakdown } from "./breakdown.tsx";
@@ -12,7 +19,15 @@ import { HistoryApp } from "./history-app.tsx";
 import { messages } from "./messages.ts";
 import { statsPlugin } from "./plugin.ts";
 
+const OpenStatsCommand: Command = {
+	id: statsPlugin.id("open"),
+	title: messages.message("cmdOpen"),
+	icon: MonitoringIcon,
+	keys: ["alt+u"],
+};
+
 export default defineFacet((_host, self) => {
+	command(self, OpenStatsCommand);
 	self.contribute(Components, [componentOf(StatsChip, Chip)]);
 	composerPart(self, { slot: "footer", part: statsPlugin.id("chip"), component: ComposerChip });
 	self.contribute(SessionParts, [
@@ -26,6 +41,7 @@ export default defineFacet((_host, self) => {
 			description: "Tokens, speed and spend",
 			icon: MonitoringIcon,
 			key: "KeyU",
+			command: OpenStatsCommand,
 			order: 10,
 			component: StatsView,
 		},

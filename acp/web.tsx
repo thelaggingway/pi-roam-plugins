@@ -3,8 +3,9 @@
 
 import { defineFacet, Pi, Translations } from "@earendil-works/pi-roam/v1";
 import { CodingApp, Project } from "@earendil-works/pi-roam/v1/coding";
-import { PlugConnectIcon, Recommended, SmartToyIcon, thingPage } from "@earendil-works/pi-roam/v1/web";
+import { command, PlugConnectIcon, Recommended, SmartToyIcon, thingPage } from "@earendil-works/pi-roam/v1/web";
 import { CodingRailRows, CodingRailSections } from "@earendil-works/pi-roam/v1/web/coding";
+import { NewAcpSessionCommand } from "./commands.web.ts";
 import { AcpProviderKind, AcpProviderView, AcpSessionKind, AcpSessionView } from "./contract.ts";
 import { messages } from "./messages.ts";
 import { acpPlugin } from "./plugin.ts";
@@ -13,6 +14,7 @@ import { AcpSessionRowLine, AcpSessionRowMark, AcpSessionsRailSection } from "./
 import { AcpSessionMake, AcpSessionScreen, SESSION_READ } from "./web-session.tsx";
 
 export default defineFacet((_host, self) => {
+	command(self, NewAcpSessionCommand);
 	thingPage(self, AcpProviderKind, {
 		title: messages.message("providerTitle"),
 		icon: PlugConnectIcon,

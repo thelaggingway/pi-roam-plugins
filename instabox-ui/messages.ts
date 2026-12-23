@@ -5,6 +5,7 @@ import { instaboxPlugin } from "./plugin.ts";
 export const messages = instaboxPlugin.messages({
 	en: {
 		app: "Instabox",
+		cmdOpen: "Instabox: Open Instabox dashboard",
 		refused: (why: string) => `instabox: ${why}`,
 		unreachable: "The instabox API did not answer.",
 		notRunning: "The machine isn't running. Reading its files would resume it.",

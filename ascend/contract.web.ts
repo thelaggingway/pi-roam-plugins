@@ -2,7 +2,7 @@
 // sidebar, the icon rails, the Views directory, the phone's bar and the keyboard shortcuts.
 
 import type { SessionId } from "@earendil-works/pi-roam/v1";
-import { type OnPiece, plugin } from "@earendil-works/pi-roam/v1/web";
+import { type Command, type OnPiece, plugin } from "@earendil-works/pi-roam/v1/web";
 import type { ComponentType } from "react";
 
 const ascendWeb = plugin("ascend");
@@ -22,8 +22,10 @@ export type AscendView = {
 	readonly icon: ComponentType;
 	/** Its icon's own hue; the shown view's is always the accent. */
 	readonly hue?: string;
-	/** With Alt: a letter as `KeyboardEvent.code` names it (`KeyY`). */
+	/** Legacy physical code hint (optional when `command` is provided). */
 	readonly key?: string;
+	/** Native Pi Roam `Command` declared by this view's own plugin (`command(self, ...)`). */
+	readonly command?: Command;
 	readonly order: number;
 	/** Stands in the sidebar before "more views" is opened. */
 	readonly primary?: true;

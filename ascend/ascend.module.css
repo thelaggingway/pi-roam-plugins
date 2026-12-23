@@ -1470,6 +1470,17 @@ html:root[data-ascend-shell][data-ascend-shell] {
 	block-size: 17px;
 }
 
+.kbd {
+	flex: none;
+	padding: 1px 6px;
+	border: 1px solid var(--ascend-line);
+	border-radius: 6px;
+	background: var(--semantic-color-background-fill-secondary);
+	color: var(--semantic-color-text-secondary);
+	font: 500 10.5px / 1.4 var(--semantic-font-family-mono);
+	white-space: nowrap;
+}
+
 .directorySection button[aria-current="page"],
 .layout[aria-pressed="true"] {
 	background: var(--ascend-soft);
