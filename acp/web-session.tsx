@@ -300,12 +300,25 @@ export function AcpSessionScreen({ held }: ThingViewProps<typeof AcpSessionKind,
 					disabled={operate === undefined}
 					onChange={(e) => setPromptText(e.target.value)}
 					onKeyDown={(e) => {
-						if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+						if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+						if (e.shiftKey) return;
+						if (e.ctrlKey || e.metaKey || e.altKey) {
 							e.preventDefault();
-							handleSend();
+							const el = e.currentTarget;
+							const start = el.selectionStart ?? promptText.length;
+							const end = el.selectionEnd ?? promptText.length;
+							const next = `${promptText.slice(0, start)}\n${promptText.slice(end)}`;
+							setPromptText(next);
+							requestAnimationFrame(() => {
+								el.selectionStart = start + 1;
+								el.selectionEnd = start + 1;
+							});
+							return;
 						}
+						e.preventDefault();
+						if (canSend) handleSend();
 					}}
-					placeholder="Ask the ACP agent... (Ctrl+Enter to send)"
+					placeholder="Ask the ACP agent… (Enter to send, Shift+Enter or Ctrl+Enter for new line)"
 					rows={3}
 					value={promptText}
 				/>

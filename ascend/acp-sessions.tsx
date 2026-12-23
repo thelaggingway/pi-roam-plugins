@@ -1,8 +1,10 @@
 // Live ACP sessions & providers folded into Ascend's unified sidebar and Home model picker.
+// Discovers ACP sessions in both Global (`pi` root) and every accessible Project workspace.
 // Gracefully returns empty lists whenever `acp` is turned off.
 
 import { PI_WORKSPACE, type ThingId, type WorkspaceId } from "@earendil-works/pi-roam/v1";
-import { useThing, useThings } from "@earendil-works/pi-roam/v1/web";
+import { Project } from "@earendil-works/pi-roam/v1/coding";
+import { useRolePlaces, useThing, useThings } from "@earendil-works/pi-roam/v1/web";
 import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import {
 	type AcpHarness,
@@ -15,10 +17,12 @@ import {
 } from "../acp/contract.ts";
 import type { AcpBridgeProvider } from "../shared/acp-bridge.ts";
 import { type SessionMeta, sameSessionMeta } from "./acp-meta.ts";
+import type { Triage } from "./contract.ts";
 
 export type AcpSessionItem = {
 	readonly id: AcpSessionId;
 	readonly workspace: WorkspaceId;
+	readonly projectName: string;
 	readonly name: string;
 	readonly harness: AcpHarness;
 	readonly model: string;
@@ -26,6 +30,19 @@ export type AcpSessionItem = {
 	readonly status: AcpSessionStatus;
 	readonly updatedAt: number;
 };
+
+/** Whether an ACP session is currently tucked away (settled or snoozed). */
+export function isAcpAway(
+	item: Pick<AcpSessionItem, "status" | "updatedAt">,
+	kept: Triage | undefined,
+	now: number,
+): boolean {
+	if (kept === undefined) return false;
+	const state = acpStatusToState(item.status);
+	if (state === "working" || state === "waiting" || state === "failed") return false;
+	if (kept.snoozedUntil > now) return true;
+	return kept.settledAt > 0 && item.updatedAt <= kept.settledAt;
+}
 
 export function acpHarnessLabel(harness: AcpHarness): string {
 	switch (harness) {
@@ -54,11 +71,74 @@ export function acpStatusToState(status: AcpSessionStatus): "waiting" | "failed"
 
 const SESSION_READ = ["session"] as const;
 const PROVIDER_READ = ["info"] as const;
+const ANY_PLACE = {} as const;
 
-/** Subscribes to `AcpSessionKind` things in `pi` root and returns live items + tiny invisible watchers. */
+type WorkspaceThingRow = {
+	readonly thing: ThingId;
+	readonly name: string;
+	readonly workspace: WorkspaceId;
+	readonly projectName: string;
+};
+
+/** Subscribes to `AcpSessionKind` things across `pi` root and all accessible Projects. */
 export function useAcpSessions(pi: WorkspaceId) {
-	const things = useThings(pi, { kind: AcpSessionKind });
-	const rows = things.kind === "ready" ? things.rows : [];
+	const rootThings = useThings(pi, { kind: AcpSessionKind });
+	const rootRows = rootThings.kind === "ready" ? rootThings.rows : [];
+	const places = useRolePlaces(pi, ANY_PLACE);
+	const projects = useMemo(() => {
+		if (places.kind !== "ready" || pi === PI_WORKSPACE) return [];
+		return places.rows
+			.filter((row) => row.workspace !== pi && row.kind === Project.name)
+			.map((row) => ({
+				workspace: row.workspace,
+				name: row.path.at(-1)?.name ?? "Project",
+			}));
+	}, [places, pi]);
+
+	const [projectRowsByWs, setProjectRowsByWs] = useState<ReadonlyMap<WorkspaceId, readonly WorkspaceThingRow[]>>(
+		() => new Map(),
+	);
+	const reportWorkspaceRows = useCallback((workspace: WorkspaceId, next: readonly WorkspaceThingRow[] | undefined) => {
+		setProjectRowsByWs((current) => {
+			const prev = current.get(workspace);
+			if (
+				prev !== undefined &&
+				next !== undefined &&
+				prev.length === next.length &&
+				prev.every(
+					(r, i) =>
+						r.thing === next[i]?.thing && r.name === next[i]?.name && r.projectName === next[i]?.projectName,
+				)
+			)
+				return current;
+			if (prev === undefined && (next === undefined || next.length === 0)) return current;
+			const copy = new Map(current);
+			if (next === undefined || next.length === 0) copy.delete(workspace);
+			else copy.set(workspace, next);
+			return copy;
+		});
+	}, []);
+
+	// Clean up stale entries when a project is removed.
+	const projectIds = useMemo(() => new Set(projects.map((p) => p.workspace)), [projects]);
+	const allRows = useMemo<readonly WorkspaceThingRow[]>(() => {
+		const seen = new Set<string>();
+		const combined: WorkspaceThingRow[] = [];
+		for (const row of rootRows) {
+			seen.add(row.thing);
+			combined.push({ thing: row.thing, name: row.name, workspace: pi, projectName: "No project" });
+		}
+		for (const [ws, list] of projectRowsByWs) {
+			if (!projectIds.has(ws)) continue;
+			for (const row of list) {
+				if (seen.has(row.thing)) continue;
+				seen.add(row.thing);
+				combined.push(row);
+			}
+		}
+		return combined;
+	}, [rootRows, projectRowsByWs, projectIds, pi]);
+
 	const [meta, setMeta] = useState<ReadonlyMap<string, SessionMeta>>(() => new Map());
 
 	const report = useCallback((id: string, next: SessionMeta | undefined) => {
@@ -72,12 +152,13 @@ export function useAcpSessions(pi: WorkspaceId) {
 	}, []);
 
 	const items = useMemo<readonly AcpSessionItem[]>(() => {
-		return rows
+		return allRows
 			.map((row): AcpSessionItem => {
 				const live = meta.get(row.thing);
 				return {
 					id: row.thing as AcpSessionId,
-					workspace: pi,
+					workspace: row.workspace,
+					projectName: row.projectName,
 					name: row.name,
 					harness: live?.harness ?? "custom",
 					model: live?.model ?? "",
@@ -87,18 +168,57 @@ export function useAcpSessions(pi: WorkspaceId) {
 				};
 			})
 			.sort((a, b) => b.updatedAt - a.updatedAt);
-	}, [rows, meta, pi]);
+	}, [allRows, meta]);
 
 	const watch = useMemo(
 		() =>
-			pi === PI_WORKSPACE
-				? null
-				: rows.map((row) => <WatchAcpSession key={row.thing} onReport={report} thing={row.thing} workspace={pi} />),
-		[pi, rows, report],
+			pi === PI_WORKSPACE ? null : (
+				<>
+					{projects.map((project) => (
+						<WatchProjectAcpThings
+							key={project.workspace}
+							onReport={reportWorkspaceRows}
+							projectName={project.name}
+							workspace={project.workspace}
+						/>
+					))}
+					{allRows.map((row) => (
+						<WatchAcpSession
+							key={`${row.workspace}:${row.thing}`}
+							onReport={report}
+							thing={row.thing}
+							workspace={row.workspace}
+						/>
+					))}
+				</>
+			),
+		[pi, projects, reportWorkspaceRows, allRows, report],
 	);
 
 	return { items, watch };
 }
+
+const WatchProjectAcpThings = memo(function WatchProjectAcpThings({
+	workspace,
+	projectName,
+	onReport,
+}: {
+	readonly workspace: WorkspaceId;
+	readonly projectName: string;
+	readonly onReport: (workspace: WorkspaceId, rows: readonly WorkspaceThingRow[] | undefined) => void;
+}) {
+	const things = useThings(workspace, { kind: AcpSessionKind });
+	const rows = things.kind === "ready" ? things.rows : undefined;
+	useEffect(() => {
+		if (rows === undefined) return;
+		onReport(
+			workspace,
+			rows.map((row) => ({ thing: row.thing, name: row.name, workspace, projectName })),
+		);
+	}, [workspace, projectName, rows, onReport]);
+	useEffect(() => () => onReport(workspace, undefined), [workspace, onReport]);
+	return null;
+});
 
 const WatchAcpSession = memo(function WatchAcpSession({
 	workspace,

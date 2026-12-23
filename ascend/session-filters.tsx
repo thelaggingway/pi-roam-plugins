@@ -474,7 +474,7 @@ function MultiSelect({
 
 /** T3-fork-grade filter panel: status, Last/Older than + custom hrs + presets, 2×2 multi-selects, lenses, bulk Settle/Archive. */
 function Filters({
-	shell: { sessions, triage, agents, fleet, filter, setFilter, setLook },
+	shell: { sessions, acpSessions, triage, agents, fleet, filter, setFilter, setLook },
 	by,
 	on,
 	bulkSettle,
@@ -497,7 +497,11 @@ function Filters({
 		id,
 		label: names.things.get(id as never)?.name ?? "This device",
 	}));
-	const projectOptions: MultiOption[] = sessions.projects.map(({ id, name }) => ({ id, label: name }));
+	const projectMap = new Map<string, string>(sessions.projects.map(({ id, name }) => [id, name]));
+	for (const item of acpSessions) {
+		if (!projectMap.has(item.workspace)) projectMap.set(item.workspace, item.projectName);
+	}
+	const projectOptions: MultiOption[] = [...projectMap.entries()].map(([id, label]) => ({ id, label }));
 	const groupOptions: MultiOption[] = [
 		{ id: UNGROUPED_ID, label: "Ungrouped" },
 		...triage.groups.map(({ id, name }) => ({ id, label: name })),

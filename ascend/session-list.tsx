@@ -1,9 +1,10 @@
 // The unified sidebar list and the single set of matches shared with Ascend views.
-import type { EpochMs, SessionId, WorkspaceId } from "@earendil-works/pi-roam/v1";
+import type { EpochMs, SessionId, ThingId, WorkspaceId } from "@earendil-works/pi-roam/v1";
 import {
 	ChevronRightIcon,
 	ContextMenu,
 	ErrorLine,
+	KeepIcon,
 	SmartToyIcon,
 	useAction,
 	useArchived,
@@ -16,7 +17,7 @@ import { markOf, reasonOf, SessionMark, TimeAgo } from "@earendil-works/pi-roam/
 import { memo, type ReactNode, useEffect, useMemo, useState } from "react";
 import { prepareSession } from "../shared/sessions/ahead.ts";
 import type { Session } from "../shared/sessions/sessions.ts";
-import { type AcpSessionItem, acpHarnessLabel, acpStatusToState } from "./acp-sessions.tsx";
+import { type AcpSessionItem, acpHarnessLabel, acpStatusToState, isAcpAway } from "./acp-sessions.tsx";
 import type { Agent } from "./agents.tsx";
 import styles from "./ascend.module.css";
 import { AscendApp } from "./contract.ts";
@@ -25,7 +26,7 @@ import { leadingEmoji } from "./leading-emoji.ts";
 import { PullPills, PullProvider } from "./pull-pills.tsx";
 import { acpSpot, sessionSpot, shownAcp, shownSession } from "./route.ts";
 import { SessionFilters } from "./session-filters.tsx";
-import { QuickActions, SessionItems } from "./session-menu.tsx";
+import { AcpSessionItems, QuickActions, SessionItems } from "./session-menu.tsx";
 import type { Shell } from "./shell.tsx";
 import {
 	type Filter,
@@ -95,8 +96,10 @@ export function useSessionMatches({
 				acpSessions.map((item) => ({ ...item, state: acpStatusToState(item.status) })),
 				filter,
 				now,
+				triage.of,
+				triage.labelsOf,
 			),
-		[acpSessions, filter, now],
+		[acpSessions, filter, now, triage.of, triage.labelsOf],
 	);
 
 	return { matches, matchedSessions, visibleAcp, now };
@@ -151,6 +154,10 @@ export function SessionList({ shell }: Props) {
 	const settledRows = useMemo(
 		() => sessions.rows.filter((session) => isAway(session, triage.of.get(session.id), now)),
 		[sessions.rows, triage.of, now],
+	);
+	const settledAcp = useMemo(
+		() => acpSessions.filter((item) => isAcpAway(item, triage.of.get(item.id), now)),
+		[acpSessions, triage.of, now],
 	);
 	const loadMore = sessions.more;
 	const showBottomBuckets = on === 0 && filter.query.trim() === "";
@@ -209,7 +216,9 @@ export function SessionList({ shell }: Props) {
 									Older sessions
 								</button>
 							)}
-							{showBottomBuckets ? <SettledBucket rows={settledRows} shell={shell} /> : null}
+							{showBottomBuckets ? (
+								<SettledBucket acpRows={settledAcp} rows={settledRows} shell={shell} />
+							) : null}
 							{showBottomBuckets ? <ArchivedBucket pi={shell.pi} /> : null}
 							<ErrorLine text={sessions.error ?? triage.error ?? more.error} />
 						</div>
@@ -220,6 +229,92 @@ export function SessionList({ shell }: Props) {
 	);
 }
 
+function AcpRow({
+	item,
+	shell,
+	away = false,
+}: Props & {
+	readonly item: AcpSessionItem;
+	readonly away?: boolean;
+}) {
+	const current = shownAcp(shell.spot, shell.pi);
+	const active = current?.thing === item.id;
+	const label = acpHarnessLabel(item.harness);
+	const state = acpStatusToState(item.status);
+	const id = item.id as unknown as SessionId;
+	const { triage } = shell;
+	const kept = triage.of.get(id);
+	const until = kept?.snoozedUntil ?? 0;
+	const snoozed = until > Date.now();
+	const group = triage.groups.find((one) => one.id === kept?.group);
+	const rowLabels = triage.labelsOf.get(id) ?? [];
+	const project = item.workspace !== shell.pi ? leadingEmoji(item.projectName) : undefined;
+	return (
+		<div className={styles.line}>
+			<button
+				aria-current={active ? "page" : undefined}
+				className={styles.session}
+				data-ascend-acp={item.id}
+				data-away={away ? "" : undefined}
+				data-state={state}
+				onClick={() => shell.go(acpSpot(item.id, item.workspace))}
+				type="button"
+			>
+				<span className={styles.mark}>
+					<i className={styles.acpDot} data-status={item.status} />
+				</span>
+				<span className={styles.names}>
+					<span>
+						{kept?.pinned === true ? <KeepIcon /> : null} {item.name}
+					</span>
+					<small>
+						{group === undefined ? null : (
+							<>
+								<i className={styles.groupDot} data-color={group.color} /> {group.name} ·{" "}
+							</>
+						)}
+						{project === undefined ? null : (
+							<>
+								{project.badge ? `${project.badge} ` : ""}
+								{project.label} ·{" "}
+							</>
+						)}
+						<span className={styles.acpTag}>
+							<SmartToyIcon />
+							{label}
+						</span>
+						{item.model === "" ? "" : ` · ${item.model}`}
+					</small>
+					{rowLabels.length > 0 ? (
+						<span className={styles.labelPills}>
+							{rowLabels.slice(0, 3).map((tag) => (
+								<span className={styles.labelChip} key={tag}>
+									#{tag}
+								</span>
+							))}
+							{rowLabels.length > 3 ? <span className={styles.labelChip}>+{rowLabels.length - 3}</span> : null}
+						</span>
+					) : null}
+				</span>
+				{snoozed ? (
+					<time>{`till ${CLOCK.format(until)}`}</time>
+				) : item.updatedAt > 0 ? (
+					<time>
+						<TimeAgo at={item.updatedAt as EpochMs} />
+					</time>
+				) : null}
+			</button>
+			<QuickActions
+				id={id}
+				set={triage.set}
+				settled={away && !snoozed}
+				snoozed={snoozed}
+				working={state === "working"}
+			/>
+		</div>
+	);
+}
+
 function AcpSection({
 	items,
 	shell,
@@ -227,68 +322,44 @@ function AcpSection({
 	readonly items: readonly (AcpSessionItem & { readonly state: "waiting" | "failed" | "working" | "quiet" })[];
 }) {
 	const [open, setOpen] = usePageSlot(SectionOpen, "acp");
-	const current = shownAcp(shell.spot, shell.pi);
 	return (
 		<>
 			<button aria-expanded={open} className={styles.group} onClick={() => setOpen(!open)} type="button">
 				<ChevronRightIcon />
 				<span className={styles.grow}>ACP Agents</span>
-				{items.length}
+				<span className={styles.groupCount}>{items.length}</span>
 			</button>
-			{open
-				? items.map((item) => {
-						const active = current?.thing === item.id;
-						const label = acpHarnessLabel(item.harness);
-						return (
-							<div className={styles.line} key={item.id}>
-								<button
-									aria-current={active ? "page" : undefined}
-									className={styles.session}
-									data-ascend-acp={item.id}
-									data-state={item.state}
-									onClick={() => shell.go(acpSpot(item.id, item.workspace))}
-									type="button"
-								>
-									<span className={styles.mark}>
-										<i className={styles.acpDot} data-status={item.status} />
-									</span>
-									<span className={styles.names}>
-										<span>{item.name}</span>
-										<small>
-											<span className={styles.acpTag}>
-												<SmartToyIcon />
-												{label}
-											</span>
-											{item.model === "" ? "" : ` · ${item.model}`}
-										</small>
-									</span>
-									{item.updatedAt > 0 ? (
-										<time>
-											<TimeAgo at={item.updatedAt as EpochMs} />
-										</time>
-									) : null}
-								</button>
-							</div>
-						);
-					})
-				: null}
+			{open ? items.map((item) => <AcpRow item={item} key={item.id} shell={shell} />) : null}
 		</>
 	);
 }
 
-/** One menu for every Pi session row in `children`. */
+/** One menu for every Pi and ACP session row in `children`. */
 export function WithMenu({ shell, children }: Props & { readonly children: ReactNode }) {
 	const popup = usePopup();
-	const [target, setTarget] = useState<SessionId>();
-	const session = shell.sessions.rows.find(({ id }) => id === target);
+	const [target, setTarget] = useState<
+		{ readonly kind: "pi"; readonly id: SessionId } | { readonly kind: "acp"; readonly id: ThingId }
+	>();
+	const session = target?.kind === "pi" ? shell.sessions.rows.find(({ id }) => id === target.id) : undefined;
+	const acpItem = target?.kind === "acp" ? shell.acpSessions.find(({ id }) => id === target.id) : undefined;
 	return (
 		<ContextMenu.Root popup={popup}>
 			<ContextMenu.Trigger
 				className={styles.menuArea}
 				onContextMenuCapture={(event) => {
-					const row = (event.target as Element).closest<HTMLElement>("[data-ascend-session]");
-					setTarget(row?.dataset.ascendSession as SessionId | undefined);
-					if (row === null) event.stopPropagation();
+					const el = event.target as Element;
+					const piRow = el.closest<HTMLElement>("[data-ascend-session]");
+					if (piRow?.dataset.ascendSession) {
+						setTarget({ kind: "pi", id: piRow.dataset.ascendSession as SessionId });
+						return;
+					}
+					const acpRow = el.closest<HTMLElement>("[data-ascend-acp]");
+					if (acpRow?.dataset.ascendAcp) {
+						setTarget({ kind: "acp", id: acpRow.dataset.ascendAcp as ThingId });
+						return;
+					}
+					setTarget(undefined);
+					event.stopPropagation();
 				}}
 				render={<div />}
 			>
@@ -296,8 +367,12 @@ export function WithMenu({ shell, children }: Props & { readonly children: React
 			</ContextMenu.Trigger>
 			<ContextMenu.Portal>
 				<ContextMenu.Positioner>
-					<ContextMenu.Popup data-ascend-menu={target}>
-						{session === undefined ? null : <SessionItems key={session.id} session={session} shell={shell} />}
+					<ContextMenu.Popup data-ascend-menu={target?.id}>
+						{session !== undefined ? (
+							<SessionItems key={session.id} session={session} shell={shell} />
+						) : acpItem !== undefined ? (
+							<AcpSessionItems item={acpItem} key={acpItem.id} shell={shell} />
+						) : null}
 					</ContextMenu.Popup>
 				</ContextMenu.Positioner>
 			</ContextMenu.Portal>
@@ -521,9 +596,14 @@ const RowContents = memo(function RowContents({
 const CLOCK = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit" });
 
 /** Collapsible Settled category right in the sidebar (collapsed by default, with one-click Unsettle). */
-function SettledBucket({ rows, shell }: Props & { readonly rows: readonly Session[] }) {
+function SettledBucket({
+	rows,
+	acpRows = [],
+	shell,
+}: Props & { readonly rows: readonly Session[]; readonly acpRows?: readonly AcpSessionItem[] }) {
 	const [open, setOpen] = usePageSlot(BucketOpen, "settled");
-	if (rows.length === 0) return null;
+	const total = rows.length + acpRows.length;
+	if (total === 0) return null;
 	return (
 		<div className={styles.sidebarBucket} data-ascend-settled-bucket="">
 			<button
@@ -535,9 +615,18 @@ function SettledBucket({ rows, shell }: Props & { readonly rows: readonly Sessio
 			>
 				<ChevronRightIcon />
 				<span className={styles.grow}>Settled</span>
-				<span className={styles.groupCount}>{rows.length}</span>
+				<span className={styles.groupCount}>{total}</span>
 			</button>
-			{open ? rows.map((session) => <Row away key={session.id} session={session} shell={shell} />) : null}
+			{open ? (
+				<>
+					{rows.map((session) => (
+						<Row away key={session.id} session={session} shell={shell} />
+					))}
+					{acpRows.map((item) => (
+						<AcpRow away item={item} key={item.id} shell={shell} />
+					))}
+				</>
+			) : null}
 		</div>
 	);
 }

@@ -95,7 +95,7 @@ import {
 	spotAt,
 } from "./route.ts";
 import { useSessionMatches, viewThreads } from "./session-list.tsx";
-import { SessionMenu } from "./session-menu.tsx";
+import { AcpSessionMenu, SessionMenu } from "./session-menu.tsx";
 import { Sidebar } from "./sidebar.tsx";
 import { useSnoozeWake } from "./snooze.ts";
 import { Tabs } from "./tabs.tsx";
@@ -193,7 +193,7 @@ export function AscendShell({ route, focus, path }: AppProps<Spot>) {
 	const { agents, watch } = useAgents(sessions.rows);
 	const [filter, setFilter] = useState(NO_FILTER);
 	const matched = useSessionMatches({ sessions, triage, agents, fleet, filter, acpSessions: acp.items });
-	useSnoozeWake(rawSessions.rows, triage, matched.now);
+	useSnoozeWake(rawSessions.rows, triage, matched.now, acp.items);
 	const [asked, setAsked] = useState<Asked>();
 	const [look, saveLook] = usePreference(LookPreference);
 	const save = useAction();
@@ -261,6 +261,12 @@ export function AscendShell({ route, focus, path }: AppProps<Spot>) {
 		ask: setAsked,
 	};
 	const shown = shownSession(at);
+	const shownAcpItem = shownAcp(at, pi);
+	const activeTabId = shown ?? (shownAcpItem?.thing as unknown as SessionId | undefined);
+	const tabSpot = (id: SessionId): Spot => {
+		const acpMatch = acp.items.find((item) => item.id === (id as unknown as ThingId));
+		return acpMatch === undefined ? sessionSpot(id) : acpSpot(acpMatch.id, acpMatch.workspace);
+	};
 	const read = useEffectEvent((session: SessionId) => {
 		if (triage.of.get(session)?.unread === true) triage.set({ session, unread: false });
 	});
@@ -273,11 +279,11 @@ export function AscendShell({ route, focus, path }: AppProps<Spot>) {
 	useCommand(ToggleZenCommand, () => setZen((was) => !was));
 	useCommand(
 		CloseTabCommand,
-		shown !== undefined && triage.tabs.includes(shown)
+		activeTabId !== undefined && triage.tabs.includes(activeTabId)
 			? () => {
-					const next = tabFrom(triage.tabs, shown, 1);
-					triage.set({ session: shown, tab: false });
-					if (next !== undefined && next !== shown) go(sessionSpot(next));
+					const next = tabFrom(triage.tabs, activeTabId, 1);
+					triage.set({ session: activeTabId, tab: false });
+					if (next !== undefined && next !== activeTabId) go(tabSpot(next));
 				}
 			: undefined,
 	);
@@ -285,8 +291,8 @@ export function AscendShell({ route, focus, path }: AppProps<Spot>) {
 		PrevTabCommand,
 		triage.tabs.length > 0
 			? () => {
-					const next = tabFrom(triage.tabs, shown, -1);
-					if (next !== undefined) go(sessionSpot(next));
+					const next = tabFrom(triage.tabs, activeTabId, -1);
+					if (next !== undefined) go(tabSpot(next));
 				}
 			: undefined,
 	);
@@ -294,8 +300,8 @@ export function AscendShell({ route, focus, path }: AppProps<Spot>) {
 		NextTabCommand,
 		triage.tabs.length > 0
 			? () => {
-					const next = tabFrom(triage.tabs, shown, 1);
-					if (next !== undefined) go(sessionSpot(next));
+					const next = tabFrom(triage.tabs, activeTabId, 1);
+					if (next !== undefined) go(tabSpot(next));
 				}
 			: undefined,
 	);
@@ -497,22 +503,25 @@ const RegisteredView = memo(function RegisteredView({
 	);
 });
 
-/** Settings: of a workspace (`/settings/workspace/<id>`), a thing (`/settings/<thing>`), else focused or Pi's own. */
+/** Settings: of a workspace (`/settings/workspace/<id>`), a thing (`/settings/thing/<ws>/<thing>` or `/settings/<thing>`), else focused or Pi's own. */
 const SettingsView = memo(function SettingsView({
 	pi,
 	spot,
 	go,
 	focus,
 }: Pick<AppProps<Spot>, "focus"> & Pick<Shell, "pi" | "spot" | "go">) {
-	const [at, second] = spot.piece;
+	const [at, second, third] = spot.piece;
+	const uuid = /^[0-9a-f-]{36}$/;
 	const target: Parameters<typeof Settings>[0]["target"] =
-		at === "workspace" && second !== undefined && /^[0-9a-f-]{36}$/.test(second)
+		at === "workspace" && second !== undefined && uuid.test(second)
 			? { kind: "workspace", workspace: second as WorkspaceId }
-			: at !== undefined && /^[0-9a-f-]{36}$/.test(at)
-				? { kind: "thing", workspace: pi, thing: at as ThingId }
-				: at === undefined && (focus?.kind === "thing" || focus?.kind === "workspace")
-					? focus
-					: { kind: "workspace", workspace: pi };
+			: at === "thing" && second !== undefined && third !== undefined && uuid.test(second) && uuid.test(third)
+				? { kind: "thing", workspace: second as WorkspaceId, thing: third as ThingId }
+				: at !== undefined && uuid.test(at)
+					? { kind: "thing", workspace: pi, thing: at as ThingId }
+					: at === undefined && (focus?.kind === "thing" || focus?.kind === "workspace")
+						? focus
+						: { kind: "workspace", workspace: pi };
 	const id = target.kind === "thing" ? target.thing : target.workspace;
 	return (
 		<div className={styles.scroll}>
@@ -602,6 +611,7 @@ function Title({ shell }: { readonly shell: Shell }) {
 					<SessionHere session={row.id} />
 				</>
 			)}
+			{acpRow === undefined ? null : <AcpSessionMenu item={acpRow} shell={shell} />}
 		</>
 	);
 }

@@ -229,12 +229,24 @@ export function BtwSidePane({ session, conversation }: SidePartProps<undefined>)
 							className={styles.acpTextarea}
 							onChange={(event) => setQuestion(event.currentTarget.value)}
 							onKeyDown={(event) => {
-								if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+								if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+								if (event.shiftKey) return;
+								if (event.ctrlKey || event.metaKey || event.altKey) {
 									event.preventDefault();
-									void startBtw(chosen);
+									const el = event.currentTarget;
+									const start = el.selectionStart ?? question.length;
+									const end = el.selectionEnd ?? question.length;
+									setQuestion(`${question.slice(0, start)}\n${question.slice(end)}`);
+									requestAnimationFrame(() => {
+										el.selectionStart = start + 1;
+										el.selectionEnd = start + 1;
+									});
+									return;
 								}
+								event.preventDefault();
+								void startBtw(chosen);
 							}}
-							placeholder="Quick question about this session or codebase… (Ctrl/Cmd+Enter)"
+							placeholder="Quick question about this session or codebase… (Enter to ask, Shift+Enter for new line)"
 							rows={4}
 							value={question}
 						/>

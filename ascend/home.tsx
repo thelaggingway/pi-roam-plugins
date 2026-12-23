@@ -4,6 +4,7 @@
 
 import { Button } from "@earendil-works/elanor-react";
 import { type EpochMs, PI_WORKSPACE, type SessionId, type ThingId, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { Project } from "@earendil-works/pi-roam/v1/coding";
 import {
 	AutoAwesomeIcon,
 	CheckIcon,
@@ -13,6 +14,7 @@ import {
 	SmartToyIcon,
 	useAction,
 	usePreHold,
+	useRolePlaces,
 	useTargetNames,
 	useWorkspace,
 } from "@earendil-works/pi-roam/v1/web";
@@ -23,7 +25,7 @@ import { AcpSessionKind } from "../acp/contract.ts";
 import { type AcpLaunchPick, type AcpPickerBridge, AcpPickerBridgeContext } from "../shared/acp-bridge.ts";
 import { prepareSession } from "../shared/sessions/ahead.ts";
 import type { Session } from "../shared/sessions/sessions.ts";
-import { type AcpSessionItem, acpHarnessLabel, acpStatusToState } from "./acp-sessions.tsx";
+import { type AcpSessionItem, acpHarnessLabel, acpStatusToState, isAcpAway } from "./acp-sessions.tsx";
 import styles from "./ascend.module.css";
 import type { SessionGroup } from "./contract.ts";
 import { leadingEmoji } from "./leading-emoji.ts";
@@ -129,16 +131,20 @@ export function Home({ shell }: { readonly shell: Shell }) {
 		() => sessions.rows.filter((session) => !isAway(session, triage.of.get(session.id), now)),
 		[sessions.rows, triage.of, now],
 	);
+	const activeAcp = useMemo(
+		() => acpSessions.filter((item) => !isAcpAway(item, triage.of.get(item.id), now)),
+		[acpSessions, triage.of, now],
+	);
 
 	const waiting =
 		activePi.filter(({ state }) => state === "waiting" || state === "failed").length +
-		acpSessions.filter(({ status }) => {
+		activeAcp.filter(({ status }) => {
 			const s = acpStatusToState(status);
 			return s === "waiting" || s === "failed";
 		}).length;
 	const working =
 		activePi.filter(({ state }) => state === "working").length +
-		acpSessions.filter(({ status }) => status === "running").length;
+		activeAcp.filter(({ status }) => status === "running").length;
 	const hasFeed = views.some((v) => v.id === "feed");
 
 	const windowMs = HOME_WINDOWS.find((w) => w.value === homeWindow)?.ms ?? null;
@@ -168,13 +174,15 @@ export function Home({ shell }: { readonly shell: Shell }) {
 				session,
 			});
 		}
-		for (const item of acpSessions) {
+		for (const item of activeAcp) {
 			const state = acpStatusToState(item.status);
+			const metaParts = [acpHarnessLabel(item.harness), item.model || "ACP"];
+			if (item.workspace !== pi) metaParts.push(item.projectName);
 			list.push({
 				kind: "acp",
 				key: `acp:${item.id}`,
 				title: item.name,
-				meta: `${acpHarnessLabel(item.harness)} · ${item.model || "ACP"}`,
+				meta: metaParts.join(" · "),
 				at: item.updatedAt,
 				state,
 				unread: false,
@@ -183,7 +191,7 @@ export function Home({ shell }: { readonly shell: Shell }) {
 		}
 		list.sort((a, b) => b.at - a.at);
 		return list;
-	}, [activePi, acpSessions, triage.of, agents, targetNames.things]);
+	}, [activePi, activeAcp, triage.of, agents, targetNames.things, pi]);
 
 	const recentRows = useMemo(
 		() => allActivity.filter((row) => windowMs === null || row.state === "working" || now - row.at <= windowMs),
@@ -214,6 +222,13 @@ export function Home({ shell }: { readonly shell: Shell }) {
 					totalCount++;
 					if (session.state === "working") workingCount++;
 					if (session.state === "waiting" || session.state === "failed") needsCount++;
+				}
+				for (const item of activeAcp) {
+					if (triage.of.get(item.id)?.group !== group.id) continue;
+					const state = acpStatusToState(item.status);
+					totalCount++;
+					if (state === "working") workingCount++;
+					if (state === "waiting" || state === "failed") needsCount++;
 				}
 				return {
 					kind: "group",
@@ -247,6 +262,19 @@ export function Home({ shell }: { readonly shell: Shell }) {
 			if (session.state === "waiting" || session.state === "failed") entry.needs++;
 			byProject.set(session.project, entry);
 		}
+		for (const item of activeAcp) {
+			const state = acpStatusToState(item.status);
+			const entry = byProject.get(item.workspace) ?? {
+				name: item.projectName,
+				needs: 0,
+				working: 0,
+				total: 0,
+			};
+			entry.total++;
+			if (state === "working") entry.working++;
+			if (state === "waiting" || state === "failed") entry.needs++;
+			byProject.set(item.workspace, entry);
+		}
 		return [...byProject.entries()]
 			.map(
 				([id, s]): SpaceTile => ({
@@ -266,7 +294,7 @@ export function Home({ shell }: { readonly shell: Shell }) {
 					b.totalCount - a.totalCount ||
 					a.name.localeCompare(b.name),
 			);
-	}, [triage.groups, triage.of, activePi]);
+	}, [triage.groups, triage.of, activePi, activeAcp]);
 
 	const activeSpaces = useMemo(
 		() => spaceStats.filter((s) => s.workingCount > 0 || s.needsCount > 0 || s.totalCount > 0),
@@ -568,10 +596,11 @@ function SpaceRidge({ color }: { readonly color: string }) {
 }
 
 const NO_READ = [] as const;
+const ANY_PLACE = {} as const;
 
 /**
  * Architecture-C ACP launch composer shown on Home when the user picks an Antigravity or Mistral Vibe tab
- * in the Model Picker: creates a genuine `acp.session` thing and opens it inside Ascend.
+ * in the Model Picker: creates a genuine `acp.session` thing in Global or a chosen Project and opens it inside Ascend.
  */
 export function AcpStartComposer({
 	pi,
@@ -586,8 +615,21 @@ export function AcpStartComposer({
 	readonly onBack: () => void;
 	readonly onStarted: (thing: ThingId, workspace: WorkspaceId) => void;
 }) {
-	const root = useWorkspace(pi, NO_READ);
-	const make = root.kind === "ready" ? root.held.can.make : undefined;
+	const places = useRolePlaces(pi, ANY_PLACE);
+	const projects = useMemo(
+		() =>
+			places.kind === "ready"
+				? places.rows
+						.filter((row) => row.workspace !== pi && row.kind === Project.name)
+						.map((row) => ({ workspace: row.workspace, name: row.path.at(-1)?.name ?? "Project" }))
+				: [],
+		[places, pi],
+	);
+	const [targetWorkspace, setTargetWorkspace] = useState<WorkspaceId>(pi);
+	const effectiveWorkspace =
+		targetWorkspace === pi || projects.some((p) => p.workspace === targetWorkspace) ? targetWorkspace : pi;
+	const target = useWorkspace(effectiveWorkspace, NO_READ);
+	const make = target.kind === "ready" ? target.held.can.make : undefined;
 	const action = useAction();
 	const [folder, setFolder] = useState("/home");
 	const [prompt, setPrompt] = useState("");
@@ -614,7 +656,7 @@ export function AcpStartComposer({
 			),
 		);
 		if (result.kind === "done") {
-			onStarted(result.value.thing, pi);
+			onStarted(result.value.thing, effectiveWorkspace);
 		}
 	};
 
@@ -656,16 +698,45 @@ export function AcpStartComposer({
 				className={styles.acpTextarea}
 				onChange={(event) => setPrompt(event.currentTarget.value)}
 				onKeyDown={(event) => {
-					if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+					if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+					if (event.shiftKey) return;
+					if (event.ctrlKey || event.metaKey || event.altKey) {
 						event.preventDefault();
-						void launch();
+						const el = event.currentTarget;
+						const start = el.selectionStart ?? prompt.length;
+						const end = el.selectionEnd ?? prompt.length;
+						setPrompt(`${prompt.slice(0, start)}\n${prompt.slice(end)}`);
+						requestAnimationFrame(() => {
+							el.selectionStart = start + 1;
+							el.selectionEnd = start + 1;
+						});
+						return;
 					}
+					event.preventDefault();
+					void launch();
 				}}
-				placeholder={`Start an ACP session with ${pick.providerName} (optional title)…`}
+				placeholder={`Start an ACP session with ${pick.providerName} (Enter to start, Shift+Enter for new line)…`}
 				rows={3}
 				value={prompt}
 			/>
 			<div className={styles.acpComposerFoot}>
+				{projects.length > 0 ? (
+					<label className={styles.acpFolderField}>
+						<span>Project</span>
+						<select
+							aria-label="Project"
+							onChange={(event) => setTargetWorkspace(event.currentTarget.value as WorkspaceId)}
+							value={effectiveWorkspace}
+						>
+							<option value={pi}>No project</option>
+							{projects.map((p) => (
+								<option key={p.workspace} value={p.workspace}>
+									{p.name}
+								</option>
+							))}
+						</select>
+					</label>
+				) : null}
 				<label className={styles.acpFolderField}>
 					<span>Folder</span>
 					<input

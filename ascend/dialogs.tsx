@@ -1,7 +1,7 @@
 // The questions a session's menu and the top-left `+` menu ask: rename, move, delete, group, new project, new ACP session.
 
 import { Button, Input } from "@earendil-works/elanor-react";
-import type { SessionId } from "@earendil-works/pi-roam/v1";
+import type { SessionId, ThingId } from "@earendil-works/pi-roam/v1";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
 import {
 	AddThing,
@@ -17,10 +17,11 @@ import { SessionLocation, usePlaceActs } from "@earendil-works/pi-roam/v1/web/se
 import { useState } from "react";
 import { AcpSessionKind } from "../acp/contract.ts";
 import type { Session } from "../shared/sessions/sessions.ts";
+import type { AcpSessionItem } from "./acp-sessions.tsx";
 import styles from "./ascend.module.css";
 import { COLORS, type SessionGroup } from "./contract.ts";
 import { HandoffSheet } from "./handoff.tsx";
-import { acpSpot, HOME, shownSession } from "./route.ts";
+import { acpSpot, HOME, shownAcp, shownSession } from "./route.ts";
 import type { Shell } from "./shell.tsx";
 
 /** `group`: `id` one to change, else a new one, for `session` if one was meant. `project`/`acp`: create upfront at Pi. */
@@ -28,6 +29,10 @@ export type Asked =
 	| {
 			readonly kind: "rename" | "move" | "move-project" | "share" | "delete" | "labels" | "handoff";
 			readonly session: SessionId;
+	  }
+	| {
+			readonly kind: "acp-rename" | "acp-move-project" | "acp-share" | "acp-delete" | "acp-labels";
+			readonly acp: ThingId;
 	  }
 	| { readonly kind: "group"; readonly id?: string; readonly session?: SessionId }
 	| { readonly kind: "project" }
@@ -67,6 +72,36 @@ export function Dialogs({
 		const group = shell.triage.groups.find(({ id }) => id === asked.id);
 		return <GroupSheet group={group} onClose={onClose} session={asked.session} shell={shell} />;
 	}
+	if ("acp" in asked) {
+		const item = shell.acpSessions.find(({ id }) => id === asked.acp);
+		if (item === undefined) return null;
+		switch (asked.kind) {
+			case "acp-rename":
+				return <AcpRenameSheet item={item} onClose={onClose} />;
+			case "acp-share":
+				return <ManageDialog onClose={onClose} thing={item.id} workspace={item.workspace} />;
+			case "acp-move-project":
+				return (
+					<MoveDialog
+						from={item.workspace}
+						kind={AcpSessionKind.name}
+						moving="thing"
+						name={item.name}
+						onClose={onClose}
+						onMoved={(to) => {
+							if (shownAcp(shell.spot, shell.pi)?.thing === item.id) shell.go(acpSpot(item.id, to));
+						}}
+						thing={item.id}
+					/>
+				);
+			case "acp-delete":
+				return <AcpDeleteSheet item={item} onClose={onClose} shell={shell} />;
+			case "acp-labels":
+				return (
+					<LabelsSheet id={item.id as unknown as SessionId} name={item.name} onClose={onClose} shell={shell} />
+				);
+		}
+	}
 	const session = shell.sessions.rows.find(({ id }) => id === asked.session);
 	if (session === undefined) return null;
 	switch (asked.kind) {
@@ -91,7 +126,7 @@ export function Dialogs({
 		case "delete":
 			return <DeleteSheet onClose={onClose} session={session} shell={shell} />;
 		case "labels":
-			return <LabelsSheet onClose={onClose} session={session} shell={shell} />;
+			return <LabelsSheet id={session.id} name={session.name} onClose={onClose} shell={shell} />;
 		case "handoff":
 			return <HandoffSheet onClose={onClose} session={session} shell={shell} />;
 	}
@@ -106,15 +141,17 @@ function MoveProjectSheet({ session, onClose }: { readonly session: Session; rea
 }
 
 function LabelsSheet({
-	session,
+	id,
+	name,
 	shell: { triage },
 	onClose,
 }: {
-	readonly session: Session;
+	readonly id: SessionId;
+	readonly name: string;
 	readonly shell: Shell;
 	readonly onClose: () => void;
 }) {
-	const [selected, setSelected] = useState<string[]>(() => [...(triage.labelsOf.get(session.id) ?? [])]);
+	const [selected, setSelected] = useState<string[]>(() => [...(triage.labelsOf.get(id) ?? [])]);
 	const [draft, setDraft] = useState("");
 	const known = [...new Set([...triage.allLabels, ...selected])].sort((a, b) => a.localeCompare(b));
 	const toggle = (label: string) =>
@@ -146,11 +183,11 @@ function LabelsSheet({
 			.map((part) => part.trim().replace(/^#+/, "").slice(0, 32))
 			.filter(Boolean);
 		const combined = [...selected, ...pending];
-		triage.setLabels(session.id, combined);
+		triage.setLabels(id, combined);
 		onClose();
 	};
 	return (
-		<SheetFrame onClose={onClose} title={`Labels · ${session.name}`}>
+		<SheetFrame onClose={onClose} title={`Labels · ${name}`}>
 			<form
 				className={styles.sheet}
 				data-ascend-labels=""
@@ -249,6 +286,71 @@ function RenameSheet({ session, onClose }: { readonly session: Session; readonly
 				<ErrorLine text={action.error} />
 			</form>
 		</SheetFrame>
+	);
+}
+
+function AcpRenameSheet({ item, onClose }: { readonly item: AcpSessionItem; readonly onClose: () => void }) {
+	const own = useWorkspace(item.workspace, NO_READ);
+	const rename = own.kind === "ready" ? own.held.can.rename : undefined;
+	const action = useAction();
+	const [name, setName] = useState(item.name);
+	const save = async () => {
+		if (rename === undefined) return;
+		const result = await action.run((ctx) => rename.renameThing({ thing: item.id, name: name.trim() }, ctx));
+		if (result.kind === "done") onClose();
+	};
+	return (
+		<SheetFrame onClose={onClose} title="Rename ACP session">
+			<form
+				className={styles.sheet}
+				onSubmit={(event) => {
+					event.preventDefault();
+					void save();
+				}}
+			>
+				<Input
+					aria-label="The ACP session's name"
+					autoFocus
+					onChange={(event) => setName(event.currentTarget.value)}
+					value={name}
+				/>
+				<Button
+					disabled={rename === undefined || name.trim() === "" || name.trim() === item.name}
+					pending={action.pending}
+					type="submit"
+				>
+					Rename
+				</Button>
+				<ErrorLine text={action.error} />
+			</form>
+		</SheetFrame>
+	);
+}
+
+function AcpDeleteSheet({
+	item,
+	shell,
+	onClose,
+}: {
+	readonly item: AcpSessionItem;
+	readonly shell: Shell;
+	readonly onClose: () => void;
+}) {
+	const above = useWorkspace(item.workspace, NO_READ);
+	const move = above.kind === "ready" ? above.held.can.move : undefined;
+	if (move === undefined) return null;
+	return (
+		<ConfirmSheet
+			act="Delete"
+			data={{ "data-ascend-acp-delete": item.id }}
+			onClose={onClose}
+			onConfirm={async (ctx) => {
+				await move.removeThing({ thing: item.id }, ctx);
+				if (shownAcp(shell.spot, shell.pi)?.thing === item.id) shell.go(HOME);
+			}}
+			text="Its ACP transcript and state go for good. Files changed in the working folder stay."
+			title={`Delete “${item.name}”?`}
+		/>
 	);
 }
 

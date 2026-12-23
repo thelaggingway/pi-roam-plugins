@@ -181,24 +181,83 @@ describe("the sidebar's list", () => {
 		);
 	});
 
-	it("filters folded ACP sessions by query and status", () => {
+	it("filters folded ACP sessions by query, status, project, group, labels, pin, and settled state", () => {
 		const acp = [
 			{
+				id: "acp-1",
+				workspace: "proj-a",
+				projectName: "Alpha",
 				name: "Fix auth",
 				harness: "antigravity",
 				model: "gemini-4-neon",
 				folder: "/work",
+				updatedAt: 500,
 				state: "working" as const,
 			},
-			{ name: "Audit CSS", harness: "mistral-vibe", model: "devstral-2", folder: "/app", state: "waiting" as const },
+			{
+				id: "acp-2",
+				workspace: "proj-b",
+				projectName: "Beta",
+				name: "Audit CSS",
+				harness: "mistral-vibe",
+				model: "devstral-2",
+				folder: "/app",
+				updatedAt: 400,
+				state: "waiting" as const,
+			},
+			{
+				id: "acp-3",
+				workspace: "proj-a",
+				projectName: "Alpha",
+				name: "Done cleanup",
+				harness: "mistral-vibe",
+				model: "devstral-2",
+				folder: "/app",
+				updatedAt: 100,
+				state: "quiet" as const,
+			},
 		];
-		assert.equal(filterAcpSessions(acp, NO_FILTER).length, 2);
+		const triage = new Map<string, Triage>([
+			kept("acp-2", { pinned: true, group: "g1" }),
+			kept("acp-3", { settledAt: 200, group: "g1" }),
+		]);
+		const labelsOf = new Map<string, readonly string[]>([
+			["acp-1", ["backend"]],
+			["acp-2", ["ui"]],
+		]);
+		// Without triage map (legacy callers)
+		assert.equal(filterAcpSessions(acp, NO_FILTER).length, 3);
 		assert.equal(filterAcpSessions(acp, { ...NO_FILTER, statuses: ["working"] }).length, 1);
 		assert.equal(filterAcpSessions(acp, { ...NO_FILTER, statuses: ["needs"] }).length, 1);
 		assert.equal(filterAcpSessions(acp, { ...NO_FILTER, statuses: ["working", "needs"] }).length, 2);
 		assert.equal(filterAcpSessions(acp, { ...NO_FILTER, statuses: ["settled", "archived"] }).length, 0);
 		assert.equal(filterAcpSessions(acp, { ...NO_FILTER, query: "mistral" })[0]?.name, "Audit CSS");
 		assert.equal(filterAcpSessions(acp, { ...NO_FILTER, vmOnly: true }).length, 0);
+
+		// With triage + labels: settled hidden by default, pinned sorted first
+		const active = filterAcpSessions(acp, NO_FILTER, 1000, triage, labelsOf);
+		assert.deepEqual(
+			active.map((x) => x.id),
+			["acp-2", "acp-1"],
+		);
+		// Settled filter reveals settled ACP session
+		assert.deepEqual(
+			filterAcpSessions(acp, { ...NO_FILTER, statuses: ["settled"] }, 1000, triage, labelsOf).map((x) => x.id),
+			["acp-3"],
+		);
+		// Project, group, and label filters match ACP sessions
+		assert.deepEqual(
+			filterAcpSessions(acp, { ...NO_FILTER, projects: ["proj-a"] }, 1000, triage, labelsOf).map((x) => x.id),
+			["acp-1"],
+		);
+		assert.deepEqual(
+			filterAcpSessions(acp, { ...NO_FILTER, groups: ["g1"] }, 1000, triage, labelsOf).map((x) => x.id),
+			["acp-2"],
+		);
+		assert.deepEqual(
+			filterAcpSessions(acp, { ...NO_FILTER, labels: ["ui"] }, 1000, triage, labelsOf).map((x) => x.id),
+			["acp-2"],
+		);
 	});
 
 	it("supports Last / Older than + custom duration parsing + working-session protection + labels", () => {

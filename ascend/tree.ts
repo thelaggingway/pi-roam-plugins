@@ -343,9 +343,12 @@ export function filterBulkEligibleSessions<S extends Listed>(
 	return { eligible, skippedPinned, skippedWorking, skippedAlready };
 }
 
-/** Filters ACP sessions by query, status, and time window (`Last` / `Older than`). */
+/** Filters ACP sessions by query, status, time window, project, group, labels, and triage away state. */
 export function filterAcpSessions<
 	T extends {
+		readonly id?: string;
+		readonly workspace?: string;
+		readonly projectName?: string;
 		readonly name: string;
 		readonly harness: string;
 		readonly model: string;
@@ -353,12 +356,30 @@ export function filterAcpSessions<
 		readonly updatedAt?: number;
 		readonly state: "waiting" | "failed" | "working" | "quiet";
 	},
->(items: readonly T[], filter: Filter, now = Date.now()): T[] {
-	if (filter.vmOnly === true) return [];
-	if (filter.projects.length > 0 || filter.groups.length > 0 || filter.labels.length > 0 || filter.machines.length > 0)
-		return [];
+>(
+	items: readonly T[],
+	filter: Filter,
+	now = Date.now(),
+	triage?: ReadonlyMap<string, Triage>,
+	labelsOf?: ReadonlyMap<string, readonly string[]>,
+): T[] {
+	if (filter.vmOnly === true || filter.machines.length > 0) return [];
 	const words = filter.query.toLowerCase().split(/\s+/).filter(Boolean);
-	return items.filter((item) => {
+	const wantsSettled = filter.statuses.includes("settled");
+	const matched = items.filter((item) => {
+		const kept = item.id === undefined ? undefined : triage?.get(item.id);
+		const away =
+			kept !== undefined &&
+			item.state === "quiet" &&
+			(kept.snoozedUntil > now || (kept.settledAt > 0 && (item.updatedAt ?? 0) <= kept.settledAt));
+		if (away && !wantsSettled) return false;
+		if (filter.projects.length > 0 && (item.workspace === undefined || !filter.projects.includes(item.workspace)))
+			return false;
+		if (filter.groups.length > 0 && !filter.groups.includes(kept?.group ?? "")) return false;
+		if (filter.labels.length > 0) {
+			const rowLabels = item.id === undefined ? [] : (labelsOf?.get(item.id) ?? []);
+			if (!filter.labels.some((wanted) => rowLabels.includes(wanted))) return false;
+		}
 		if (
 			!matchesTimeWindow(
 				item.updatedAt ?? 0,
@@ -370,17 +391,31 @@ export function filterAcpSessions<
 			)
 		)
 			return false;
-		const itemStatus: Exclude<Status, "settled" | "archived"> =
-			item.state === "working" ? "working" : item.state === "waiting" || item.state === "failed" ? "needs" : "idle";
+		const itemStatus: Exclude<Status, "archived"> = away
+			? "settled"
+			: item.state === "working"
+				? "working"
+				: item.state === "waiting" || item.state === "failed"
+					? "needs"
+					: "idle";
 		if (
 			filter.statuses.length > 0 &&
 			!filter.statuses.includes(itemStatus) &&
-			!(filter.statuses.includes("you") && itemStatus !== "idle")
+			!(filter.statuses.includes("you") && itemStatus !== "idle" && itemStatus !== "settled")
 		)
 			return false;
 		if (words.length === 0) return true;
-		const hay = `${item.name} ${item.harness} ${item.model} ${item.folder} acp`.toLowerCase();
+		const rowLabels = item.id === undefined ? [] : (labelsOf?.get(item.id) ?? []);
+		const hay =
+			`${item.name} ${item.projectName ?? ""} ${item.harness} ${item.model} ${item.folder} ${rowLabels.join(" ")} acp`.toLowerCase();
 		return words.every((word) => hay.includes(word));
+	});
+	if (triage === undefined) return matched;
+	return [...matched].sort((a, b) => {
+		const aPin = a.id !== undefined && triage.get(a.id)?.pinned === true ? 1 : 0;
+		const bPin = b.id !== undefined && triage.get(b.id)?.pinned === true ? 1 : 0;
+		if (aPin !== bPin) return bPin - aPin;
+		return (b.updatedAt ?? 0) - (a.updatedAt ?? 0);
 	});
 }
 
