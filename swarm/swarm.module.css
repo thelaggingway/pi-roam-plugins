@@ -39,6 +39,13 @@
 	display: inline-flex;
 	align-items: center;
 	gap: 6px;
+	min-inline-size: 0;
+	max-inline-size: 100%;
+}
+
+.inline > * {
+	min-inline-size: 0;
+	max-inline-size: 100%;
 }
 
 .kind {
@@ -66,10 +73,15 @@
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
-	gap: 8px 16px;
+	gap: 8px 12px;
+	min-inline-size: 0;
 }
 
 .form > header {
+	justify-content: space-between;
+}
+
+.foot {
 	justify-content: space-between;
 }
 

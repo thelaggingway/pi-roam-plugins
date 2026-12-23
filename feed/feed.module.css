@@ -133,9 +133,11 @@
 }
 
 .count {
+	flex: none;
 	color: var(--semantic-color-text-secondary);
 	font-size: 12px;
 	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
 }
 
 .actionCue {
@@ -224,5 +226,24 @@
 @media (width < 48rem) {
 	.feed {
 		padding: 8px;
+	}
+
+	.feedHead {
+		flex-wrap: wrap;
+		gap: 6px;
+	}
+
+	.feedCard > header {
+		flex-wrap: wrap;
+		gap: 6px 8px;
+		padding: 10px 12px;
+	}
+
+	.feedCard > header .names {
+		flex: 1 1 200px;
+	}
+
+	.feedCard > header .gap {
+		display: none;
 	}
 }

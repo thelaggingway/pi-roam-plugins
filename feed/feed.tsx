@@ -34,7 +34,14 @@ export function Feed({ piece, onPiece, openSession }: AscendViewProps) {
 		() =>
 			sessions.rows
 				.filter((session) => !triage.btwSessionIds.has(session.id))
-				.map((session) => ({ ...session, away: isAway(session, triage.of.get(session.id), now) })),
+				.map((session) => {
+					const keptTriage = triage.of.get(session.id);
+					return {
+						...session,
+						away: isAway(session, keptTriage, now),
+						unread: keptTriage?.unread === true,
+					};
+				}),
 		[sessions.rows, triage.of, triage.btwSessionIds, now],
 	);
 	const deck = dealt(kept, feed, annotated);
@@ -190,6 +197,7 @@ export function Feed({ piece, onPiece, openSession }: AscendViewProps) {
 							show(at + 1 < cards.length ? at + 1 : at - 1);
 						}}
 						session={shown}
+						unread={shown.unread}
 					/>
 					<button
 						aria-label="Next session"
@@ -211,19 +219,21 @@ export function Feed({ piece, onPiece, openSession }: AscendViewProps) {
 function Card({
 	session,
 	away,
+	unread,
 	onOpen,
 	onDone,
 	onToggleSettle,
 }: {
 	readonly session: Session;
 	readonly away: boolean;
+	readonly unread: boolean;
 	readonly onOpen: (session: SessionId) => void;
 	readonly onDone: () => void;
 	readonly onToggleSettle: () => void;
 }) {
 	const { archive, action } = useArchive(session);
 	const canSettle = away || (session.state !== "working" && session.state !== "waiting");
-	const cue = actionCueOf(session.state, away);
+	const cue = actionCueOf(session.state, away, unread);
 	const reason = reasonOf(session.row);
 	return (
 		<article className={styles.feedCard} data-ascend-feed-card={session.id}>

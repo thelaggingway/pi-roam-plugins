@@ -5,7 +5,7 @@ import { Button, Input, SegmentedControl } from "@earendil-works/elanor-react";
 import { ErrorLine, useAction } from "@earendil-works/pi-roam/v1/web";
 import { Theme } from "@earendil-works/pi-roam/v1/web/chrome";
 import { usePreference } from "@earendil-works/pi-roam/v1/web/preferences";
-import { type ChangeEvent, useRef, useState } from "react";
+import { type ChangeEvent, useEffect, useRef, useState } from "react";
 import styles from "./ascend.module.css";
 import {
 	DEFAULT_LOOK,
@@ -337,6 +337,9 @@ function ColorField({
 	readonly onChange: (next: string) => void;
 }) {
 	const [draft, setDraft] = useState(value);
+	useEffect(() => {
+		setDraft(value);
+	}, [value]);
 	const clean = sanitizeHexColor(value);
 	const commit = (raw: string) => {
 		const trimmed = raw.trim();

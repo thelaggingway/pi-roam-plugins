@@ -31,12 +31,15 @@ describe("the feed's deck", () => {
 		assert.deepEqual(settledFeed.ids, ["a"]);
 	});
 
-	it("maps every session state to an explicit next-action cue", () => {
+	it("maps every session state to an explicit next-action cue and includes manually unread sessions in For you", () => {
 		assert.deepEqual(actionCueOf("waiting", false), { label: "Needs your answer", tone: "wait" });
 		assert.deepEqual(actionCueOf("failed", false), { label: "Review failure", tone: "fail" });
 		assert.deepEqual(actionCueOf("ready", false), { label: "Review result", tone: "ready" });
+		assert.deepEqual(actionCueOf("quiet", false, true), { label: "Review result", tone: "ready" });
 		assert.deepEqual(actionCueOf("working", false), { label: "Running", tone: "live" });
 		assert.deepEqual(actionCueOf("quiet", true), { label: "Settled", tone: "muted" });
 		assert.deepEqual(actionCueOf("quiet", false), { label: "No action", tone: "muted" });
+		const unreadRow: Listed = { id: "u" as Listed["id"], state: "quiet", away: false, unread: true };
+		assert.deepEqual(dealt({ feed: "you", ids: [] }, "you", [row("a", "working"), unreadRow]).ids, ["u", "a"]);
 	});
 });

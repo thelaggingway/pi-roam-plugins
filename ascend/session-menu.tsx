@@ -42,8 +42,8 @@ const SNOOZES = [
 	["3 hours", 3 * HOUR],
 	["1 day", 24 * HOUR],
 ] as const;
-/** The sessions offered to nest under: the newest. */
-const PARENTS = 10;
+/** The sessions offered to nest under: the newest active (non-settled) top-level sessions. */
+const PARENTS = 25;
 
 /** `session`'s items, in a menu that is open; `close` for an act that opens something itself. */
 export function SessionItems({ shell, session }: { readonly shell: Shell; readonly session: Session }) {
@@ -135,7 +135,12 @@ export function SessionItems({ shell, session }: { readonly shell: Shell; readon
 				{back}
 				<Menu.Separator />
 				{sessions.rows
-					.filter((one) => one.id !== id && (triage.of.get(one.id)?.parent ?? "") === "")
+					.filter(
+						(one) =>
+							one.id !== id &&
+							(triage.of.get(one.id)?.parent ?? "") === "" &&
+							!isAway(one, triage.of.get(one.id), Date.now()),
+					)
 					.slice(0, PARENTS)
 					.map((one) => (
 						<Item

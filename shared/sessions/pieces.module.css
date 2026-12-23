@@ -201,3 +201,10 @@
 		animation: none;
 	}
 }
+
+@media (width < 48rem) {
+	.modes button {
+		min-block-size: 36px;
+		padding: 6px 10px;
+	}
+}

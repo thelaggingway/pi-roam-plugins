@@ -18,12 +18,18 @@ import { KINDS } from "./kinds.ts";
 import styles from "./stats.module.css";
 import { totalsOf, turnsOf } from "./turns.ts";
 
-const READ = ["responses", "toolSpans", "live"] as const;
+const READ_CHIP = ["responses", "live"] as const;
+const READ_BREAKDOWN = ["responses", "toolSpans", "live"] as const;
 
-/** A session's figures as its hold answers them. */
+/** A session's figures as its chip needs them (avoids subscribing to unused `toolSpans`). */
 export function useSessionStats(session: SessionId) {
 	const params = useMemo(() => ({ session }), [session]);
-	return useHeld(SessionStats, params, READ);
+	return useHeld(SessionStats, params, READ_CHIP);
+}
+
+function useSessionBreakdown(session: SessionId) {
+	const params = useMemo(() => ({ session }), [session]);
+	return useHeld(SessionStats, params, READ_BREAKDOWN);
 }
 
 /** Of `conversation` (left out: the one that answered first, the session's main one), the rows. */
@@ -39,7 +45,7 @@ export function Breakdown({
 	readonly session: SessionId;
 	readonly conversation: string | undefined;
 }) {
-	const hold = useSessionStats(session);
+	const hold = useSessionBreakdown(session);
 	switch (hold.kind) {
 		case "loading":
 			return null;

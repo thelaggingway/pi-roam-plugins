@@ -4,6 +4,10 @@ A modular, zero-fork plugin suite for **Pi Roam `1.10.0`** (build `202612211633`
 
 **One repository, 12 independent plugins:** install the repository once, then **pick and choose** whichever plugins you want directly from Pi Roam's **Settings → Plugins** page (live toggle, zero server restart) or via `pi-roam plugin on/off <name>`. Every standalone plugin works on its own even if you keep Ascend disabled.
 
+![Ascend Home](docs/screenshots/ascend-home-desktop.png)
+
+> See all 39 Desktop & Smartphone screenshots across every plugin in [**`docs/SCREENSHOTS.md`**](docs/SCREENSHOTS.md).
+
 ## Plugins (12 total)
 
 ### Core Shell & Daily Workflow (Default On)
@@ -88,6 +92,7 @@ pi-roam apply
 - [**Testing & Independent Audit Ledger (`docs/TESTING.md`)**](docs/TESTING.md) — Complete record of static checks, unit/integration suites, live CLI handshakes, Playwright Firefox E2E walkthroughs, and independent Codex Astra security/OpenAPI audits and fixes.
 - [**Production Deployment & Operations (`docs/DEPLOYMENT.md`)**](docs/DEPLOYMENT.md) — Step-by-step setup on a Pi Roam `1.10.0` host, native vs. ACP vs. CLI authentication flows, multi-machine linking via Tailscale SSH (`pi.ssh`) + `fleet.instabox`, SSH canary verification, and upgrade checklist.
 - [**Starter Prompt Templates (`docs/PROMPT-TEMPLATES.md`)**](docs/PROMPT-TEMPLATES.md) — Four reusable native `pi.prompt` `/` templates (`/audit`, `/parallel-review`, `/handoff`, `/release-check`) ready to copy into `~/.config/pi/prompts/`.
+- [**Screenshots Gallery (`docs/SCREENSHOTS.md`)**](docs/SCREENSHOTS.md) — All 39 Desktop (`1440×900`) and Smartphone (`390×844`) screenshots covering all 12 plugins.
 
 ---
 

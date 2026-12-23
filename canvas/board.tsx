@@ -6,10 +6,20 @@ import type { ConversationKey } from "@earendil-works/pi-roam/v1/harness";
 import { AddIcon, CloseIcon, ErrorLine, useAction } from "@earendil-works/pi-roam/v1/web";
 import { usePreference } from "@earendil-works/pi-roam/v1/web/preferences";
 import { markOf, reasonOf, SessionMark, TimeAgo, useSessionAgent } from "@earendil-works/pi-roam/v1/web/sessions";
-import { type PointerEvent as Press, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
+import {
+	type PointerEvent as Press,
+	useEffect,
+	useEffectEvent,
+	useLayoutEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import type { AscendViewProps } from "../ascend/contract.web.ts";
+import { isAway } from "../ascend/tree.ts";
+import { useTriage } from "../ascend/use-triage.ts";
 import pieces from "../shared/sessions/pieces.module.css";
-import { type Session, type Sessions, usePi, useSessions } from "../shared/sessions/sessions.ts";
+import { type Session, usePi, useSessions } from "../shared/sessions/sessions.ts";
 import { MainTalk, Talk } from "../shared/sessions/talk.tsx";
 import { BoardPreference } from "./board.ts";
 import styles from "./canvas.module.css";
@@ -29,25 +39,31 @@ const STATES = [
 	["Quiet", ["quiet"]],
 ] as const;
 
-function islandsOf(sessions: Sessions, by: "project" | "state"): Island[] {
-	const rows = sessions.rows.slice(0, MOST);
+function islandsOf(
+	rows: readonly Session[],
+	projects: readonly { readonly id: string; readonly name: string }[],
+	by: "project" | "state",
+): Island[] {
+	const capped = rows.slice(0, MOST);
 	const made =
 		by === "state"
 			? STATES.map(([name, states]) => ({
 					id: name,
 					name,
-					sessions: rows.filter(({ state }) => (states as readonly string[]).includes(state)),
+					sessions: capped.filter(({ state }) => (states as readonly string[]).includes(state)),
 				}))
-			: sessions.projects.map(({ id, name }) => ({
-					id: id as string,
+			: projects.map(({ id, name }) => ({
+					id,
 					name,
-					sessions: rows.filter(({ project }) => project === id),
+					sessions: capped.filter(({ project }) => project === id),
 				}));
 	return made.filter((island) => island.sessions.length > 0);
 }
 
 export function Canvas({ openSession }: AscendViewProps) {
 	const sessions = useSessions(usePi());
+	const triage = useTriage();
+	const [now] = useState(() => Date.now());
 	const [kept, keep] = usePreference(BoardPreference);
 	const saving = useAction();
 	const frame = useRef<HTMLDivElement>(null);
@@ -56,7 +72,14 @@ export function Canvas({ openSession }: AscendViewProps) {
 	const [dragged, setDragged] = useState<{ readonly id: string; readonly x: number; readonly y: number }>();
 	const [peeked, setPeeked] = useState<Peeked>();
 	const { by } = kept;
-	const islands = islandsOf(sessions, by);
+	const visibleRows = useMemo(
+		() =>
+			sessions.rows.filter(
+				(session) => !triage.btwSessionIds.has(session.id) && !isAway(session, triage.of.get(session.id), now),
+			),
+		[sessions.rows, triage.btwSessionIds, triage.of, now],
+	);
+	const islands = useMemo(() => islandsOf(visibleRows, sessions.projects, by), [visibleRows, sessions.projects, by]);
 	const placeOf = (id: string) => (dragged?.id === id ? dragged : kept.moved.find(({ island }) => island === id));
 
 	const fit = useEffectEvent(() => {
@@ -70,13 +93,18 @@ export function Canvas({ openSession }: AscendViewProps) {
 		const top = (Math.min(...boxes.map((box) => box.top)) - around.top) / zoom;
 		const width = (Math.max(...boxes.map((box) => box.right)) - around.left) / zoom - left;
 		const height = (Math.max(...boxes.map((box) => box.bottom)) - around.top) / zoom - top;
+		const narrow = outer.clientWidth < 640;
+		const minZoom = narrow ? 0.65 : FARTHEST;
 		const next = Math.min(
 			1,
-			Math.max(FARTHEST, Math.min((outer.clientWidth - 64) / width, (outer.clientHeight - 56) / height)),
+			Math.max(
+				minZoom,
+				Math.min((outer.clientWidth - (narrow ? 24 : 64)) / width, (outer.clientHeight - 56) / height),
+			),
 		);
 		setView({
-			x: Math.max(32, (outer.clientWidth - width * next) / 2) - left * next,
-			y: 28 - top * next,
+			x: narrow ? 12 - left * next : Math.max(32, (outer.clientWidth - width * next) / 2) - left * next,
+			y: (narrow ? 16 : 28) - top * next,
 			zoom: next,
 		});
 	});
@@ -115,7 +143,9 @@ export function Canvas({ openSession }: AscendViewProps) {
 	};
 	const step = (by: number) => {
 		const box = frame.current;
-		if (box !== null) zoomTo(view.zoom * by, box.clientWidth / 2, box.clientHeight / 2);
+		if (box === null) return;
+		const anchorY = Math.min(box.clientHeight / 2, Math.max(48, view.y + 80));
+		zoomTo(view.zoom * by, box.clientWidth / 2, anchorY);
 	};
 	const wheeled = useEffectEvent((event: WheelEvent) => {
 		event.preventDefault();
