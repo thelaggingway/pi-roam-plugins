@@ -14,7 +14,16 @@ import {
 	SessionId,
 	union,
 } from "@earendil-works/pi-roam/v1";
-import { LiveResponse, RESPONSE_FIELDS, Report, ReportRequest, ResponseRow, ToolRound } from "./contract.ts";
+import {
+	LiveResponse,
+	RESPONSE_FIELDS,
+	Report,
+	ReportRequest,
+	ResponseRow,
+	TOOL_SPAN_FIELDS,
+	ToolRound,
+	ToolSpanRow,
+} from "./contract.ts";
 import { reportOf } from "./figures.ts";
 import { statsPlugin } from "./plugin.ts";
 
@@ -23,6 +32,7 @@ export const StatsStore = statsPlugin.local("store", {
 	params: {},
 	members: {
 		responses: queries(ResponseRow, { ofSession: obj({ session: SessionId }) }),
+		toolSpans: queries(ToolSpanRow, { ofSession: obj({ session: SessionId }) }),
 		/** Moves with each recorded response or tool round. */
 		revision: int(),
 		record: method(ResponseRow),
@@ -51,9 +61,20 @@ const Responses = statsPlugin.table("responses", {
 
 const EVERY = Object.keys(RESPONSE_FIELDS) as (keyof ResponseRow)[];
 
+/** Slowest tool spans per response (no args/outputs/secrets). Separate table keeps `responses` migration-free. */
+const ToolSpans = statsPlugin.table("tool-spans", {
+	version: 1,
+	columns: TOOL_SPAN_FIELDS,
+	key: ["id"],
+	indexes: { by_session: ["session", "at"] },
+});
+
+const EVERY_SPAN = Object.keys(TOOL_SPAN_FIELDS) as (keyof ToolSpanRow)[];
+
 export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 	host.serve(StatsStore, (_params, self) => {
 		const responses = self.table(Responses);
+		const toolSpans = self.table(ToolSpans);
 		const revision = self.writable(0);
 		const moved = () => revision.set(revision.value + 1);
 		return {
@@ -63,6 +84,16 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 				{
 					ofSession: ({ session }: { session: SessionId }) =>
 						query(Responses)
+							.where((row) => eq(row.session, session))
+							.orderBy((row) => row.at, "asc"),
+				},
+			),
+			toolSpans: self.queries(
+				toolSpans,
+				{ map: (row) => row, reads: EVERY_SPAN },
+				{
+					ofSession: ({ session }: { session: SessionId }) =>
+						query(ToolSpans)
 							.where((row) => eq(row.session, session))
 							.orderBy((row) => row.at, "asc"),
 				},
@@ -77,10 +108,30 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 				moved();
 				return null;
 			},
-			tools: async ({ session, round: { id, toolMs, toolCalls } }, ctx) => {
+			tools: async ({ session, round: { id, conversation, toolMs, toolCalls, spans } }, ctx) => {
 				await self.tx(async (tx) => {
 					const row = await tx.get(responses, { id });
-					if (row?.session === session) tx.update(responses, { id }, { toolMs, toolCalls });
+					if (row?.session === session) {
+						tx.update(responses, { id }, { toolMs, toolCalls });
+						if (spans !== undefined && spans.length > 0) {
+							const conv = conversation ?? row.conversation;
+							for (const [idx, span] of spans.entries()) {
+								const spanId = `${id}:t${idx}`;
+								if ((await tx.get(toolSpans, { id: spanId })) === undefined) {
+									tx.put(toolSpans, {
+										id: spanId,
+										session,
+										responseId: id,
+										conversation: conv,
+										at: span.at,
+										toolName: span.toolName.slice(0, 64),
+										durationMs: Math.max(0, Math.round(span.durationMs)),
+										isError: span.isError,
+									});
+								}
+							}
+						}
+					}
 				}, ctx);
 				moved();
 				return null;

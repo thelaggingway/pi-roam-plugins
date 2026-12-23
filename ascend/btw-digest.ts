@@ -156,3 +156,25 @@ ${intro}
 ${header}${lines.length > 0 ? `Recent main conversation excerpt:\n${lines.join("\n")}` : ""}
 </btw-side-chat-context>${trimmed === "" ? "" : `\n\n${trimmed}`}`;
 }
+
+/** Builds an editable cross-model / cross-machine handoff draft from recent transcript entries. */
+export function buildHandoffDraft({
+	sessionName,
+	folder,
+	entries,
+}: {
+	readonly sessionName: string;
+	readonly folder?: string;
+	readonly entries: readonly unknown[];
+}): string {
+	const lines = extractBtwDigestLines(entries);
+	const header = [
+		`Continuing work from session "${sessionName.trim() || "previous session"}"`,
+		folder && folder.trim() !== "" ? `Source folder: ${folder.trim()}` : undefined,
+	]
+		.filter(Boolean)
+		.join("\n");
+	const excerpt =
+		lines.length > 0 ? `\n\nRecent context:\n${lines.join("\n")}` : "\n\n(No prior transcript excerpt found.)";
+	return `${header}${excerpt}\n\nNext objective:\nContinue from the state above. Summarize your understanding in 2 lines and proceed.`;
+}

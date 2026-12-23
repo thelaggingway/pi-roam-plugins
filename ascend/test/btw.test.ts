@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { buildBtwPrompt, extractBtwDigestLines } from "../btw-digest.ts";
+import { buildBtwPrompt, buildHandoffDraft, extractBtwDigestLines } from "../btw-digest.ts";
 
 describe("side chat (BTW) context digest", () => {
 	it("returns raw question when includeContext is false", () => {
@@ -89,5 +89,21 @@ describe("side chat (BTW) context digest", () => {
 		const total = lines.join("\n").length;
 		assert.ok(total <= 8_000, `Expected <= 8000 chars, got ${total}`);
 		assert.ok(lines.length > 0);
+	});
+
+	it("builds an editable cross-model handoff draft reusing the bounded digest", () => {
+		const draft = buildHandoffDraft({
+			sessionName: "Payment webhooks",
+			folder: "/work/api",
+			entries: [
+				{ kind: "pi.input", model: [{ role: "user", content: "Add idempotency keys" }] },
+				{ kind: "pi.assistant", model: [{ role: "assistant", content: "Updated handler.ts" }] },
+			],
+		});
+		assert.match(draft, /Continuing work from session "Payment webhooks"/);
+		assert.match(draft, /Source folder: \/work\/api/);
+		assert.match(draft, /\[User\]: Add idempotency keys/);
+		assert.match(draft, /\[Assistant\]: Updated handler\.ts/);
+		assert.match(draft, /Next objective:/);
 	});
 });

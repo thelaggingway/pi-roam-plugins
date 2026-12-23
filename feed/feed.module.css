@@ -88,6 +88,40 @@
 	font-variant-numeric: tabular-nums;
 }
 
+.actionCue {
+	flex: none;
+	padding: 2px 9px;
+	border-radius: 999px;
+	font-size: 11.5px;
+	font-weight: 600;
+	white-space: nowrap;
+}
+
+.actionCue[data-tone="wait"] {
+	background: color-mix(in srgb, var(--ascend-wait) 16%, transparent);
+	color: var(--ascend-wait);
+}
+
+.actionCue[data-tone="fail"] {
+	background: color-mix(in srgb, var(--semantic-color-background-fill-primary-negative) 14%, transparent);
+	color: var(--semantic-color-background-fill-primary-negative);
+}
+
+.actionCue[data-tone="ready"] {
+	background: var(--ascend-soft);
+	color: var(--ascend-accent);
+}
+
+.actionCue[data-tone="live"] {
+	background: color-mix(in srgb, var(--ascend-live) 14%, transparent);
+	color: var(--ascend-live);
+}
+
+.actionCue[data-tone="muted"] {
+	background: var(--semantic-color-background-fill-secondary);
+	color: var(--semantic-color-text-secondary);
+}
+
 .feedCard {
 	display: flex;
 	flex: 1;

@@ -12,6 +12,7 @@ import {
 	num,
 	obj,
 	oneOf,
+	opt,
 	Server,
 	SessionId,
 	type Static,
@@ -63,8 +64,36 @@ export const RESPONSE_FIELDS = {
 export const ResponseRow = obj(RESPONSE_FIELDS);
 export type ResponseRow = Static<typeof ResponseRow>;
 
-/** A tool round's time, told once its tools ended. */
-export const ToolRound = obj({ id: str({ max: 400 }), toolMs: int({ min: 0 }), toolCalls: int({ min: 0 }) });
+/** One bounded tool execution span (name + duration + error flag only; never stores args, output, or secrets). */
+export const TOOL_SPAN_FIELDS = {
+	id: str(),
+	session: SessionId,
+	responseId: str(),
+	conversation: str(),
+	at: EpochMs,
+	toolName: str(),
+	durationMs: int(),
+	isError: bool(),
+};
+export const ToolSpanRow = obj(TOOL_SPAN_FIELDS);
+export type ToolSpanRow = Static<typeof ToolSpanRow>;
+
+export const ToolSpanInput = obj({
+	toolName: str({ min: 1, max: 64 }),
+	durationMs: int({ min: 0 }),
+	isError: bool(),
+	at: EpochMs,
+});
+export type ToolSpanInput = Static<typeof ToolSpanInput>;
+
+/** A tool round's time, told once its tools ended (plus up to 8 slowest tool spans in that round). */
+export const ToolRound = obj({
+	id: str({ max: 400 }),
+	conversation: opt(str({ max: 200 })),
+	toolMs: int({ min: 0 }),
+	toolCalls: int({ min: 0 }),
+	spans: opt(arr(ToolSpanInput, { max: 8 })),
+});
 export type ToolRound = Static<typeof ToolRound>;
 
 /** The request under way: when it began, its first token, and an estimate of the tokens streamed so far. */
@@ -97,7 +126,11 @@ export const SessionStats = statsPlugin.remote("session", {
 	params: { session: SessionId },
 	hostAddress: () => Server(),
 	admission: obj({}),
-	state: { responses: listOf(ResponseRow), live: union([LiveResponse, nul()]) },
+	state: {
+		responses: listOf(ResponseRow),
+		toolSpans: listOf(ToolSpanRow),
+		live: union([LiveResponse, nul()]),
+	},
 });
 
 /** Summed figures of a group of responses. `speedTokens`/`speedMs` and `ttftMs`/`ttftCount` cover measured ones only. */

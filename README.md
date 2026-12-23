@@ -87,6 +87,7 @@ pi-roam apply
 - [**ACP & Terms of Service Posture (`docs/ACP-TOS-COMPLIANCE.md`)**](docs/ACP-TOS-COMPLIANCE.md) — Why `acp` uses Architecture C (unmodified official ACP subprocesses, never `ModelProvider`), technical safeguards against credential sharing/extraction, and principles for adding future ACP clients.
 - [**Testing & Independent Audit Ledger (`docs/TESTING.md`)**](docs/TESTING.md) — Complete record of static checks, unit/integration suites, live CLI handshakes, Playwright Firefox E2E walkthroughs, and independent Codex Astra security/OpenAPI audits and fixes.
 - [**Production Deployment & Operations (`docs/DEPLOYMENT.md`)**](docs/DEPLOYMENT.md) — Step-by-step setup on a Pi Roam `1.10.0` host, native vs. ACP vs. CLI authentication flows, multi-machine linking via Tailscale SSH (`pi.ssh`) + `fleet.instabox`, SSH canary verification, and upgrade checklist.
+- [**Starter Prompt Templates (`docs/PROMPT-TEMPLATES.md`)**](docs/PROMPT-TEMPLATES.md) — Four reusable native `pi.prompt` `/` templates (`/audit`, `/parallel-review`, `/handoff`, `/release-check`) ready to copy into `~/.config/pi/prompts/`.
 
 ---
 

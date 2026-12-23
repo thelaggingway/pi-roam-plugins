@@ -3049,6 +3049,26 @@ html:not([data-ascend-shell]) .appearance {
 	color: var(--ascend-accent);
 }
 
+.field {
+	display: flex;
+	flex-direction: column;
+	gap: 5px;
+	font-size: 12.5px;
+}
+
+.field > span {
+	color: var(--semantic-color-text-secondary);
+	font-weight: 500;
+}
+
+.sheetActions {
+	display: flex;
+	align-items: center;
+	justify-content: flex-end;
+	gap: 8px;
+	margin-block-start: 4px;
+}
+
 @media (width < 48rem) {
 	.spaceGrid {
 		grid-template-columns: repeat(2, minmax(0, 1fr));

@@ -18,7 +18,7 @@ import {
 	WorkerRuntime,
 } from "@earendil-works/pi-roam/v1/worker";
 import { HarnessPlugins, SessionHarness } from "@earendil-works/pi-roam/v1/worker/harness";
-import { type LiveResponse, type ResponseRow, StatsRecorder, UNKNOWN } from "./contract.ts";
+import { type LiveResponse, type ResponseRow, StatsRecorder, type ToolSpanInput, UNKNOWN } from "./contract.ts";
 import { covered } from "./figures.ts";
 import { statsPlugin } from "./plugin.ts";
 
@@ -248,17 +248,33 @@ export default defineFacet((host) => {
 				const id = conversations.get(api.conversationId)?.last;
 				if (id === undefined) return undefined;
 				const spans: { start: number; end: number }[] = [];
+				const captured: ToolSpanInput[] = [];
 				let toolCalls = 0;
 				for (const result of results) {
 					const entry = await api.entry(result, context);
 					for (const message of entry?.model ?? []) {
 						if (message.role !== "toolResult") continue;
 						toolCalls += 1;
-						const took = message.durationMs ?? 0;
+						const took = Math.max(0, Math.round(message.durationMs ?? 0));
 						spans.push({ start: message.timestamp - took, end: message.timestamp });
+						const name = (message.toolName || "tool").slice(0, 64);
+						captured.push({
+							toolName: name,
+							durationMs: took,
+							isError: message.isError === true,
+							at: message.timestamp > 0 ? epochOf(message.timestamp) : epochNow(),
+						});
 					}
 				}
-				const round = { id, toolMs: Math.round(covered(spans)), toolCalls };
+				// Keep only the top 8 slowest tool spans per round (name + duration + error flag only).
+				captured.sort((a, b) => b.durationMs - a.durationMs);
+				const round = {
+					id,
+					conversation: String(api.conversationId),
+					toolMs: Math.round(covered(spans)),
+					toolCalls,
+					spans: captured.slice(0, 8),
+				};
 				send((ctx) => recorder.tools(round, ctx));
 				return undefined;
 			},

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { dealt } from "../deck.ts";
+import { actionCueOf, dealt } from "../deck.ts";
 
 type Listed = Parameters<typeof dealt>[2][number];
 const row = (id: string, state: Listed["state"], away = false): Listed => ({ id: id as Listed["id"], state, away });
@@ -29,5 +29,14 @@ describe("the feed's deck", () => {
 			row("b", "waiting", false),
 		]);
 		assert.deepEqual(settledFeed.ids, ["a"]);
+	});
+
+	it("maps every session state to an explicit next-action cue", () => {
+		assert.deepEqual(actionCueOf("waiting", false), { label: "Needs your answer", tone: "wait" });
+		assert.deepEqual(actionCueOf("failed", false), { label: "Review failure", tone: "fail" });
+		assert.deepEqual(actionCueOf("ready", false), { label: "Review result", tone: "ready" });
+		assert.deepEqual(actionCueOf("working", false), { label: "Running", tone: "live" });
+		assert.deepEqual(actionCueOf("quiet", true), { label: "Settled", tone: "muted" });
+		assert.deepEqual(actionCueOf("quiet", false), { label: "No action", tone: "muted" });
 	});
 });

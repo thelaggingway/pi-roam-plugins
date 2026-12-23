@@ -12,7 +12,7 @@ import {
 	testServer,
 	within,
 } from "@earendil-works/pi-roam/v1/testing";
-import { type ResponseRow, StatsHistory, StatsRecorder, UNKNOWN } from "../contract.ts";
+import { HostResources, type ResponseRow, StatsHistory, StatsRecorder, UNKNOWN } from "../contract.ts";
 import { bucketStart, cacheHitRate, covered, meanTtft, niceTop, tokensPerSecond } from "../figures.ts";
 import { duration, money, percent, tokens } from "../format.ts";
 import { totalsOf, turnsOf } from "../turns.ts";
@@ -105,7 +105,19 @@ describe("the recorder", () => {
 		await worker.root(async (ctx) => {
 			const recorder = await ctx.get(StatsRecorder, { session });
 			await recorder.record(row("a"), ctx);
-			await recorder.tools({ id: "a", toolMs: 70, toolCalls: 2 }, ctx);
+			await recorder.tools(
+				{
+					id: "a",
+					conversation: "main",
+					toolMs: 70,
+					toolCalls: 2,
+					spans: [
+						{ toolName: "bash", durationMs: 55, isError: false, at: epochOf(at + 55) },
+						{ toolName: "read", durationMs: 15, isError: false, at: epochOf(at + 70) },
+					],
+				},
+				ctx,
+			);
 			await recorder.record(row("a"), ctx);
 			await recorder.record(row("b", { at: epochOf(at + 1000) }), ctx);
 			await assert.rejects(recorder.record(row("c", { session: other }), ctx));
@@ -123,10 +135,14 @@ describe("the recorder", () => {
 				["2026-12-22T10:00:00.000Z"],
 			);
 			assert.equal(report.sessionCount, 1);
+			const host = await ctx.get(HostResources, {});
+			const snap = await host.sample({}, ctx);
+			assert.ok(snap.memTotalBytes > 0 && snap.cpuCores >= 1);
 		}, context);
 		const ann = await t.client(await person(t, { name: "Ann" }, context), context);
 		await ann.root(async (ctx) => {
 			await assert.rejects(ctx.get(StatsHistory, {}));
+			await assert.rejects(ctx.get(HostResources, {}));
 		}, context);
 	});
 });

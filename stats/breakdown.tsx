@@ -4,14 +4,21 @@
 import type { SessionId } from "@earendil-works/pi-roam/v1";
 import { ErrorLine, NotAvailable, useHeld } from "@earendil-works/pi-roam/v1/web";
 import { useMemo } from "react";
-import { type LiveResponse, type ResponseRow, SessionStats, type Totals, UNKNOWN } from "./contract.ts";
+import {
+	type LiveResponse,
+	type ResponseRow,
+	SessionStats,
+	type ToolSpanRow,
+	type Totals,
+	UNKNOWN,
+} from "./contract.ts";
 import { cacheHitRate, meanTtft, tokensPerSecond } from "./figures.ts";
 import { duration, money, orDash, percent, speed, tokens } from "./format.ts";
 import { KINDS } from "./kinds.ts";
 import styles from "./stats.module.css";
 import { totalsOf, turnsOf } from "./turns.ts";
 
-const READ = ["responses", "live"] as const;
+const READ = ["responses", "toolSpans", "live"] as const;
 
 /** A session's figures as its hold answers them. */
 export function useSessionStats(session: SessionId) {
@@ -41,22 +48,29 @@ export function Breakdown({
 		case "failed":
 			return <ErrorLine text={hold.error} />;
 		case "ready": {
-			const { responses, live } = hold.held.data;
-			return <Shown all={responses.rows} conversation={conversation} live={live} />;
+			const { responses, toolSpans, live } = hold.held.data;
+			return <Shown all={responses.rows} allSpans={toolSpans.rows} conversation={conversation} live={live} />;
 		}
 	}
 }
 
 function Shown({
 	all,
+	allSpans,
 	conversation,
 	live,
 }: {
 	readonly all: readonly ResponseRow[];
+	readonly allSpans: readonly ToolSpanRow[];
 	readonly conversation: string | undefined;
 	readonly live: LiveResponse | null;
 }) {
 	const rows = useMemo(() => rowsOf(all, conversation), [all, conversation]);
+	const convId = conversation ?? all[0]?.conversation;
+	const spans = useMemo(
+		() => allSpans.filter((span) => convId === undefined || span.conversation === convId),
+		[allSpans, convId],
+	);
 	const totals = useMemo(() => totalsOf(rows), [rows]);
 	const last = rows.at(-1);
 	if (last === undefined)
@@ -71,7 +85,7 @@ function Shown({
 		<div className={`${styles.root} ${styles.breakdown}`} data-selectable="" data-stats-breakdown="">
 			<Context last={last} />
 			<Tokens totals={totals} />
-			<Speed last={last} live={live} rows={rows} totals={totals} />
+			<Speed last={last} live={live} rows={rows} spans={spans} totals={totals} />
 			<Turns rows={rows} />
 			{all.length === rows.length ? null : (
 				<p className={styles.note}>
@@ -151,11 +165,13 @@ function Tokens({ totals }: { readonly totals: Totals }) {
 
 function Speed({
 	rows,
+	spans,
 	last,
 	totals,
 	live,
 }: {
 	readonly rows: readonly ResponseRow[];
+	readonly spans: readonly ToolSpanRow[];
 	readonly last: ResponseRow;
 	readonly totals: Totals;
 	readonly live: LiveResponse | null;
@@ -164,6 +180,9 @@ function Speed({
 	const now = answering ? liveSpeed(live) : lastSpeed(last);
 	const first = answering ? live.ttftMs : last.ttftMs;
 	const responseMs = rows.reduce((sum, row) => sum + row.durationMs, 0);
+	const totalActiveMs = responseMs + totals.toolMs;
+	const slowest = useMemo(() => [...spans].sort((a, b) => b.durationMs - a.durationMs).slice(0, 12), [spans]);
+	const maxSpanMs = slowest[0]?.durationMs ?? 0;
 	const billed = rows.every((row) => row.costBilled);
 	const catalog = rows.every((row) => !row.costBilled);
 	return (
@@ -192,6 +211,44 @@ function Speed({
 					value={money(totals.cost)}
 				/>
 			</div>
+			{totalActiveMs > 0 && totals.toolMs > 0 ? (
+				<div className={styles.splitWrap} data-stats-time-split="">
+					<div className={styles.splitLegend}>
+						<span>Model {percent(responseMs / totalActiveMs)}</span>
+						<span>Tools {percent(totals.toolMs / totalActiveMs)}</span>
+					</div>
+					<span aria-hidden className={styles.stack}>
+						<span data-kind="input" style={{ flexGrow: responseMs / totalActiveMs }} />
+						<span data-kind="output" style={{ flexGrow: totals.toolMs / totalActiveMs }} />
+					</span>
+				</div>
+			) : null}
+			{slowest.length > 0 ? (
+				<details className={styles.slowOps} data-stats-slow-ops="">
+					<summary>Slowest operations ({slowest.length})</summary>
+					<ul className={styles.slowOpsList}>
+						{slowest.map((span) => (
+							<li key={span.id}>
+								<span className={styles.slowOpName} data-error={span.isError ? "" : undefined}>
+									{span.toolName}
+									{span.isError ? " (error)" : ""}
+								</span>
+								<span aria-hidden className={styles.meter}>
+									<span
+										className={styles.fill}
+										data-level={span.isError ? "negative" : "neutral"}
+										style={{
+											display: "block",
+											inlineSize: `${maxSpanMs > 0 ? Math.max(4, (span.durationMs / maxSpanMs) * 100) : 0}%`,
+										}}
+									/>
+								</span>
+								<span className={styles.slowOpDur}>{duration(span.durationMs)}</span>
+							</li>
+						))}
+					</ul>
+				</details>
+			) : null}
 		</section>
 	);
 }

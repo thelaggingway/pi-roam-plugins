@@ -10,12 +10,13 @@ import { AcpSessionKind } from "../acp/contract.ts";
 import type { Session } from "../shared/sessions/sessions.ts";
 import styles from "./ascend.module.css";
 import { COLORS, type SessionGroup } from "./contract.ts";
+import { HandoffSheet } from "./handoff.tsx";
 import { acpSpot, HOME, shownSession } from "./route.ts";
 import type { Shell } from "./shell.tsx";
 
 /** `group`: `id` one to change, else a new one, for `session` if one was meant. `project`/`acp`: create upfront at Pi. */
 export type Asked =
-	| { readonly kind: "rename" | "move" | "delete" | "labels"; readonly session: SessionId }
+	| { readonly kind: "rename" | "move" | "delete" | "labels" | "handoff"; readonly session: SessionId }
 	| { readonly kind: "group"; readonly id?: string; readonly session?: SessionId }
 	| { readonly kind: "project" }
 	| { readonly kind: "acp" };
@@ -75,6 +76,8 @@ export function Dialogs({
 			return <DeleteSheet onClose={onClose} session={session} shell={shell} />;
 		case "labels":
 			return <LabelsSheet onClose={onClose} session={session} shell={shell} />;
+		case "handoff":
+			return <HandoffSheet onClose={onClose} session={session} shell={shell} />;
 	}
 }
 

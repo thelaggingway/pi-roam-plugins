@@ -18,6 +18,21 @@ export const FEEDS = [
 export type FeedKey = (typeof FEEDS)[number]["key"];
 export type Deck = { readonly feed: FeedKey; readonly ids: readonly string[] };
 
+export type ActionCue = {
+	readonly label: string;
+	readonly tone: "wait" | "fail" | "ready" | "live" | "muted";
+};
+
+/** Explicit next-action label for a Feed card so human triage responsibility is obvious at a glance. */
+export function actionCueOf(state: Session["state"], away: boolean): ActionCue {
+	if (state === "waiting") return { label: "Needs your answer", tone: "wait" };
+	if (state === "failed") return { label: "Review failure", tone: "fail" };
+	if (state === "ready") return { label: "Review result", tone: "ready" };
+	if (state === "working") return { label: "Running", tone: "live" };
+	if (away) return { label: "Settled", tone: "muted" };
+	return { label: "No action", tone: "muted" };
+}
+
 /** `deck` with what `rows` adds (and drops cards whose away/settled state no longer fits); same object if unchanged. */
 export function dealt(deck: Deck, feed: FeedKey, rows: readonly Listed[]): Deck {
 	const holds = FEEDS.find(({ key }) => key === feed)!.holds;

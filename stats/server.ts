@@ -53,6 +53,7 @@ export default defineFacet((host) => {
 			const store = self.get(StatsStore, {});
 			return {
 				responses: self.list("responses", [[store.responses.ofSession, { session }]]).value,
+				toolSpans: self.list("toolSpans", [[store.toolSpans.ofSession, { session }]]).value,
 				live: self.get(LiveBoard, { session }).live,
 			};
 		},

@@ -474,6 +474,70 @@
 	text-align: center;
 }
 
+.splitWrap {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	margin-block-start: 4px;
+}
+
+.splitLegend {
+	display: flex;
+	justify-content: space-between;
+	color: var(--semantic-color-text-secondary);
+	font-size: 11.5px;
+}
+
+.slowOps {
+	margin-block-start: 4px;
+	padding: 8px 10px;
+	border: 1px solid var(--semantic-color-border-secondary);
+	border-radius: 10px;
+	background: var(--semantic-color-background-surface);
+}
+
+.slowOps summary {
+	color: var(--semantic-color-text-secondary);
+	font-size: 12px;
+	font-weight: 600;
+	cursor: pointer;
+}
+
+.slowOpsList {
+	display: flex;
+	flex-direction: column;
+	gap: 7px;
+	margin: 10px 0 0;
+	padding: 0;
+	list-style: none;
+}
+
+.slowOpsList li {
+	display: grid;
+	grid-template-columns: minmax(90px, 140px) minmax(60px, 1fr) auto;
+	align-items: center;
+	gap: 10px;
+	font-size: 12px;
+}
+
+.slowOpName {
+	overflow: hidden;
+	color: var(--semantic-color-text-primary);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.slowOpName[data-error] {
+	color: var(--semantic-color-background-fill-primary-negative);
+}
+
+.slowOpDur {
+	color: var(--semantic-color-text-secondary);
+	font-variant-numeric: tabular-nums;
+	text-align: end;
+	white-space: nowrap;
+}
+
 @media (width < 48rem) {
 	.app {
 		padding: 16px 16px 40px;

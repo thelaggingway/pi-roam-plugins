@@ -4,6 +4,7 @@
 import {
 	AddIcon,
 	ArchiveIcon,
+	CallSplitIcon,
 	CheckIcon,
 	ChevronLeftIcon,
 	ChevronRightIcon,
@@ -233,6 +234,9 @@ export function SessionItems({ shell, session }: { readonly shell: Shell; readon
 			) : null}
 			<Item icon={ComputerIcon} onPress={() => ask({ kind: "move", session: id })}>
 				Machine and folder…
+			</Item>
+			<Item icon={CallSplitIcon} onPress={() => ask({ kind: "handoff", session: id })}>
+				Continue with…
 			</Item>
 			{archive === undefined ? null : (
 				<Item

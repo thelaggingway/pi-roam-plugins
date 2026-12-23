@@ -21,7 +21,7 @@ import { useArchive } from "../shared/sessions/archive.ts";
 import pieces from "../shared/sessions/pieces.module.css";
 import { type Session, usePi, useSessions } from "../shared/sessions/sessions.ts";
 import { MainTalk } from "../shared/sessions/talk.tsx";
-import { type Deck, dealt, FEEDS, type FeedKey } from "./deck.ts";
+import { actionCueOf, type Deck, dealt, FEEDS, type FeedKey } from "./deck.ts";
 import styles from "./feed.module.css";
 
 export function Feed({ piece, onPiece, openSession }: AscendViewProps) {
@@ -199,17 +199,27 @@ function Card({
 }) {
 	const { archive, action } = useArchive(session);
 	const canSettle = away || (session.state !== "working" && session.state !== "waiting");
+	const cue = actionCueOf(session.state, away);
+	const reason = reasonOf(session.row);
 	return (
 		<article className={styles.feedCard} data-ascend-feed-card={session.id}>
 			<header>
 				<span className={pieces.mark}>
-					<SessionMark reason={reasonOf(session.row)} status={markOf(session.row)} />
+					<SessionMark reason={reason} status={markOf(session.row)} />
 				</span>
 				<span className={pieces.names}>
 					<span>{session.name}</span>
 					<small>
 						{session.projectName}, <TimeAgo at={session.at} />
 					</small>
+				</span>
+				<span
+					className={styles.actionCue}
+					data-ascend-feed-cue={cue.tone}
+					data-tone={cue.tone}
+					title={reason || undefined}
+				>
+					{cue.label}
 				</span>
 				<span className={pieces.gap} />
 				{canSettle ? (
