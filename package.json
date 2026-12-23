@@ -22,7 +22,8 @@
 			"checkpoints",
 			"auto-continue",
 			"guardrails",
-			"automations"
+			"automations",
+			"roam-api"
 		]
 	},
 	"engines": {
@@ -59,6 +60,7 @@
 		"./checkpoints/contract": "./checkpoints/contract.ts",
 		"./auto-continue/contract": "./auto-continue/contract.ts",
 		"./guardrails/contract": "./guardrails/contract.ts",
-		"./automations/contract": "./automations/contract.ts"
+		"./automations/contract": "./automations/contract.ts",
+		"./roam-api/contract": "./roam-api/contract.ts"
 	}
 }

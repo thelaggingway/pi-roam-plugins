@@ -1,0 +1,7 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "roam-api",
+	"version": "0.1.0",
+	"title": "Roam API",
+	"description": "Authenticated v1 REST orchestration API (/x/roam-api/v1) for threads (Pi & ACP), groups/labels/triage, automations, InstaBox fleet, guardrails, checkpoints, and stats — with owner-only key management UI, CLI, and stdio MCP client."
+}

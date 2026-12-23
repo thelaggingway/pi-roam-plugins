@@ -159,9 +159,30 @@ function PiExportSheet({ session, onClose }: { readonly session: Session; readon
 
 	const loadEntries = useEffectEvent(async () => {
 		if (readEntries === undefined) return;
-		const res = await action.run((ctx) => readEntries({ order: "ascending", limit: 500 }, ctx));
+		const res = await action.run(async (ctx) => {
+			const all: unknown[] = [];
+			let minEntry: number | undefined;
+			for (let p = 0; p < 10; p++) {
+				const page = await readEntries(
+					{ order: "ascending", limit: 100, ...(minEntry !== undefined ? { minEntry: minEntry as never } : {}) },
+					ctx,
+				);
+				all.push(...page.items);
+				if (!page.more || page.items.length === 0) break;
+				const last = page.items.at(-1) as { id?: number; entry?: number } | undefined;
+				const nextId =
+					typeof last?.id === "number"
+						? last.id + 1
+						: typeof last?.entry === "number"
+							? last.entry + 1
+							: undefined;
+				if (nextId === undefined) break;
+				minEntry = nextId;
+			}
+			return all;
+		});
 		if (res.kind === "done") {
-			setMessages(extractPiExportMessages(res.value.items));
+			setMessages(extractPiExportMessages(res.value));
 		}
 	});
 
