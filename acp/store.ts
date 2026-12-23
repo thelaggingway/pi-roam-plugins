@@ -10,6 +10,7 @@ import {
 	bool,
 	type Context,
 	eq,
+	evolveTable,
 	type FacetHost,
 	int,
 	invalid,
@@ -120,6 +121,18 @@ const StoredToolCallItem = obj({
 	diffs: arr(StoredToolDiff),
 });
 
+const StoredTranscriptItemV1 = obj({
+	id: str(),
+	role: str(),
+	text: str(),
+	thought: str(),
+	tools: arr(StoredToolCallItem),
+	status: str(),
+	error: str(),
+	createdAt: int(),
+	updatedAt: int(),
+});
+
 const StoredTranscriptItem = obj({
 	id: str(),
 	role: str(),
@@ -180,6 +193,24 @@ const StoredPendingElicitation = obj({
 	createdAt: int(),
 });
 
+const StoredSessionDataV1 = obj({
+	harness: AcpHarness,
+	retryMessage: str(),
+	error: str(),
+	model: str(),
+	thoughtLevel: str(),
+	mode: str(),
+	models: arr(StoredModelInfo),
+	modes: arr(StoredModeInfo),
+	configOptions: arr(StoredConfigOption),
+	usage: StoredUsageMetrics,
+	capabilities: StoredCapabilities,
+	pendingPermission: union([StoredPendingPermission, nul()]),
+	pendingElicitation: union([StoredPendingElicitation, nul()]),
+	transcript: arr(StoredTranscriptItemV1),
+	updatedAt: int(),
+});
+
 const StoredSessionData = obj({
 	harness: AcpHarness,
 	retryMessage: str(),
@@ -218,8 +249,8 @@ export const ProvidersTable = acpPlugin.table("providers", {
 	indexes: { by_machine: ["machine", "thing"] },
 });
 
-/** SQL table storing ACP sessions and their persisted transcripts/metadata. */
-export const SessionsTable = acpPlugin.table("sessions", {
+/** SQL table storing ACP sessions and their persisted transcripts/metadata (v1 base preserved for Chord history). */
+const SessionsTableV1 = acpPlugin.table("sessions", {
 	version: 1,
 	columns: {
 		thing: str(),
@@ -228,11 +259,21 @@ export const SessionsTable = acpPlugin.table("sessions", {
 		folder: str(),
 		acpSessionId: str(),
 		status: str(),
-		data: json(StoredSessionData, { version: 1 }),
+		data: json(StoredSessionDataV1, { version: 1 }),
 	},
 	key: ["thing"],
 	indexes: { by_provider: ["providerId", "thing"] },
 });
+
+export const SessionsTable = evolveTable(SessionsTableV1, (t) =>
+	t.json(
+		"data",
+		json(StoredSessionData, {
+			version: 2,
+			migrate: (old) => old as StoredSessionData,
+		}),
+	),
+);
 
 /** Server-internal provider record including opaque Secrets token (never exposed to web/worker). */
 export const StoredProviderRecord = obj({
