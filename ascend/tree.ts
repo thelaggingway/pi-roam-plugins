@@ -257,10 +257,17 @@ export function sectionsOf<S extends Listed>({
 		const children = (below.get(session.id) ?? []).filter(fits);
 		return fits(session) || children.length > 0 ? [{ session, children }] : [];
 	});
+	const isWorkingNode = ({ session, children }: Node<S>) =>
+		session.state === "working" || children.some((child) => child.state === "working");
 	const pinned = nodes.filter(({ session }) => triage.get(session.id)?.pinned === true);
-	const rest = nodes.filter(({ session }) => triage.get(session.id)?.pinned !== true);
-	const sections: Section<S>[] = pinned.length === 0 ? [] : [{ key: "pinned", title: "Pinned", nodes: pinned }];
-	if (by === "none") sections.push({ key: "rest", title: pinned.length === 0 ? "" : "Recent", nodes: rest });
+	const unpinned = nodes.filter(({ session }) => triage.get(session.id)?.pinned !== true);
+	const working = unpinned.filter(isWorkingNode);
+	const rest = unpinned.filter((node) => !isWorkingNode(node));
+	const sections: Section<S>[] = [];
+	if (pinned.length > 0) sections.push({ key: "pinned", title: "Pinned", nodes: pinned });
+	if (working.length > 0) sections.push({ key: "working", title: "Working", nodes: working });
+	if (by === "none")
+		sections.push({ key: "rest", title: pinned.length === 0 && working.length === 0 ? "" : "Recent", nodes: rest });
 	else {
 		const held = new Map<string, { title: string; nodes: Node<S>[] }>();
 		if (by === "group") for (const { id, name } of groups) held.set(id, { title: name, nodes: [] });

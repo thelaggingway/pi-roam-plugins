@@ -102,13 +102,22 @@ describe("the sidebar's list", () => {
 		assert.equal(filtersOn({ ...NO_FILTER, query: "x", groups: ["g"], machines: ["n"] }), 2);
 	});
 
-	it("has pinned ones first, then the groups in their order, the ones in none last", () => {
-		const rows = [session("a"), session("b"), session("c"), session("d")];
+	it("has pinned ones first, then actively working parent threads, then groups in their order", () => {
+		const rows = [
+			session("a"),
+			session("b"),
+			session("c"),
+			session("d"),
+			session("e", { state: "working" }),
+			session("p"),
+			session("p-child", { state: "working" }),
+		];
 		const triage = [
 			kept("a", { group: "g2" }),
 			kept("b", { group: "g1" }),
 			kept("d", { pinned: true }),
 			kept("c", { group: "dropped" }),
+			kept("p-child", { parent: "p" }),
 		];
 		const groups = [
 			{ id: "g1", name: "One", color: "red" as const },
@@ -116,6 +125,7 @@ describe("the sidebar's list", () => {
 		];
 		assert.deepEqual(show(rows, triage, { groups, by: "group" }), [
 			["Pinned", "d"],
+			["Working", "e p>p-child"],
 			["One", "b"],
 			["Two", "a"],
 			["No group", "c"],
@@ -183,7 +193,10 @@ describe("the sidebar's list", () => {
 		]);
 		assert.deepEqual(
 			show(rows, [], { now, labelsOf, filter: { ...NO_FILTER, timeWindow: "1h", timeDirection: "within" } }),
-			[["", "recent active-old"]],
+			[
+				["Working", "active-old"],
+				["Recent", "recent"],
+			],
 		);
 		// Older than 24h must exclude actively working sessions!
 		assert.deepEqual(
