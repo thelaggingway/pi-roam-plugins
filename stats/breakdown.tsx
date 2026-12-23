@@ -29,7 +29,7 @@ import { resolveContextWindow, usageFromViewEntries, type ViewUsageSummary } fro
 
 const READ_CHIP = ["responses", "live"] as const;
 const READ_BREAKDOWN = ["responses", "toolSpans", "live"] as const;
-const AGENT_READ = ["settings", "main", "model"] as const;
+const AGENT_READ = ["settings", "model"] as const;
 const CONV_READ = ["view"] as const;
 const DEFAULTS_READ = ["value"] as const;
 const EMPTY_PARAMS = {} as const;
@@ -67,7 +67,7 @@ export function Breakdown({
 		(hold.kind === "ready"
 			? (hold.held.data.responses.rows[0]?.conversation as ConversationKey | undefined)
 			: undefined) ??
-		(agent.kind === "ready" ? (agent.held.data.main ?? ROOT_MAIN) : ROOT_MAIN);
+		ROOT_MAIN;
 	const convParams = useMemo(() => ({ session, conversation: resolvedConv }), [session, resolvedConv]);
 	const convHold = useHeld(AgentConversation, convParams, CONV_READ);
 	const convView = convHold.kind === "ready" ? convHold.held.data.view : undefined;

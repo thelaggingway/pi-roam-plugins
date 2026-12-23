@@ -18,6 +18,7 @@ import {
 	LayersIcon,
 	LinkIcon,
 	NeurologyIcon,
+	navigate,
 	OpenInFullIcon,
 	OpenInNewIcon,
 	PersonIcon,
@@ -145,7 +146,7 @@ function Directory({ shell, close }: { readonly shell: Shell; readonly close: ()
 	);
 	const open = ({ to }: Entry) => {
 		close();
-		if (typeof to === "string") location.assign(to);
+		if (typeof to === "string") navigate(to);
 		else to();
 	};
 	return (
@@ -209,7 +210,24 @@ function Directory({ shell, close }: { readonly shell: Shell; readonly close: ()
 								title: note,
 							};
 							return typeof to === "string" ? (
-								<a {...same} href={to} key={id} onClick={close}>
+								<a
+									{...same}
+									href={to}
+									key={id}
+									onClick={(event) => {
+										if (
+											event.metaKey ||
+											event.ctrlKey ||
+											event.shiftKey ||
+											event.altKey ||
+											event.button !== 0
+										)
+											return;
+										event.preventDefault();
+										close();
+										navigate(to);
+									}}
+								>
 									{inner}
 								</a>
 							) : (

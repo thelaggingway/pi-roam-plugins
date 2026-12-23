@@ -14,6 +14,7 @@ import {
 	CloseIcon,
 	CompressIcon,
 	ErrorLine,
+	navigate,
 	Popover,
 	useAction,
 	useHeld,
@@ -42,7 +43,7 @@ import styles from "./stats.module.css";
 import { totalsOf } from "./turns.ts";
 import { resolveContextWindow, usageFromViewEntries } from "./view-usage.ts";
 
-const AGENT_READ = ["settings", "main", "model"] as const;
+const AGENT_READ = ["settings", "model"] as const;
 const CONV_READ = ["view"] as const;
 const DEFAULTS_READ = ["value"] as const;
 const EMPTY_PARAMS = {} as const;
@@ -68,7 +69,7 @@ export function Chip({ session, conversation }: StatsChipProps) {
 	const convKey: ConversationKey =
 		(conversation as ConversationKey | undefined) ??
 		(rows?.[0]?.conversation as ConversationKey | undefined) ??
-		(agent.kind === "ready" ? (agent.held.data.main ?? ROOT_MAIN) : ROOT_MAIN);
+		ROOT_MAIN;
 
 	const convParams = useMemo(() => ({ session, conversation: convKey }), [session, convKey]);
 	const convHold = useHeld(AgentConversation, convParams, CONV_READ);
@@ -478,7 +479,16 @@ function ContextPopoverBody({
 			<ErrorLine text={action.error} />
 
 			<div className={styles.ctxFoot}>
-				<a className={styles.linkBtn} href={modalHref(MeModalRoute, ["compaction"])} onClick={onClosePopover}>
+				<a
+					className={styles.linkBtn}
+					href={modalHref(MeModalRoute, ["compaction"])}
+					onClick={(event) => {
+						if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+						event.preventDefault();
+						onClosePopover();
+						navigate(modalHref(MeModalRoute, ["compaction"]));
+					}}
+				>
 					Global default…
 				</a>
 				<button className={styles.linkBtn} onClick={onOpenDashboard} type="button">

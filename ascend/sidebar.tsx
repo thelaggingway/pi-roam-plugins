@@ -21,7 +21,8 @@ import { useState } from "react";
 import { AcpSessionKind } from "../acp/contract.ts";
 import { acpStatusToState } from "./acp-sessions.tsx";
 import styles from "./ascend.module.css";
-import { ALL_SETTINGS } from "./route.ts";
+import { AscendApp } from "./contract.ts";
+import { ALL_SETTINGS, HOME } from "./route.ts";
 import { SessionList } from "./session-list.tsx";
 import type { Shell } from "./shell.tsx";
 
@@ -46,7 +47,15 @@ const MAKES = ["makes"] as const;
 function Brand({ shell }: Props) {
 	return (
 		<div className={styles.brandRow}>
-			<a className={styles.brand} href={homePath([])}>
+			<a
+				className={styles.brand}
+				href={homePath([], AscendApp)}
+				onClick={(event) => {
+					if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+					event.preventDefault();
+					shell.go(HOME);
+				}}
+			>
 				<PiMark size={20} />
 				<strong>Pi</strong> Ascend
 			</a>

@@ -12,6 +12,7 @@ import {
 	AddIcon,
 	AddThing,
 	CheckIcon,
+	navigate,
 	Popover,
 	SmartToyIcon,
 	useAction,
@@ -590,7 +591,16 @@ function PickerPanel({
 							: "Star any model to save a preset"}
 					</span>
 				)}
-				<a className={styles.editPresetsLink} href={settingsHref(MeModalRoute, ["presets"])} onClick={onClose}>
+				<a
+					className={styles.editPresetsLink}
+					href={settingsHref(MeModalRoute, ["presets"])}
+					onClick={(event) => {
+						if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+						event.preventDefault();
+						onClose();
+						navigate(settingsHref(MeModalRoute, ["presets"]));
+					}}
+				>
 					Edit @aliases
 				</a>
 			</div>

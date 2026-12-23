@@ -3,6 +3,7 @@
 // saved lenses, bulk Settle N / Archive N with confirmation), and collapsible Settled & Archived buckets.
 
 import { type EpochMs, type SessionId, uuidv7, Workspace, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { ROOT_MAIN } from "@earendil-works/pi-roam/v1/sessions";
 import {
 	ArchiveIcon,
 	CheckIcon,
@@ -18,11 +19,13 @@ import {
 	useArchived,
 	useHeldEach,
 	usePopup,
+	usePreHold,
 	useTargetNames,
 	useWorkspace,
 } from "@earendil-works/pi-roam/v1/web";
 import { usePreference } from "@earendil-works/pi-roam/v1/web/preferences";
 import { markOf, reasonOf, SessionMark, TimeAgo } from "@earendil-works/pi-roam/v1/web/sessions";
+import { preHoldSessionComposer } from "@earendil-works/pi-roam/v1/web/transcript";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import type { Session } from "../shared/sessions/sessions.ts";
 import { type AcpSessionItem, acpHarnessLabel, acpStatusToState } from "./acp-sessions.tsx";
@@ -996,6 +999,7 @@ export function Row({
 }) {
 	const { id, name, projectName, at, row } = session;
 	const { triage } = shell;
+	const preHold = usePreHold();
 	const kept = triage.of.get(id);
 	const group = triage.groups.find((one) => one.id === kept?.group);
 	const rowLabels = triage.labelsOf.get(id) ?? [];
@@ -1009,6 +1013,7 @@ export function Row({
 				data-state={kept?.unread === true ? "ready" : session.state}
 				data-ascend-session={id}
 				onClick={() => shell.go(sessionSpot(id))}
+				onPointerDown={() => preHoldSessionComposer(preHold, id, ROOT_MAIN)}
 				type="button"
 			>
 				<span className={styles.mark}>

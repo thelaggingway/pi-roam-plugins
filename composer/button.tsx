@@ -3,7 +3,7 @@
 
 import type { SessionId } from "@earendil-works/pi-roam/v1";
 import type { ConversationKey } from "@earendil-works/pi-roam/v1/harness";
-import { ErrorLine, Menu, useAction, usePopup } from "@earendil-works/pi-roam/v1/web";
+import { ErrorLine, Menu, navigate, useAction, usePopup } from "@earendil-works/pi-roam/v1/web";
 import { MeModalRoute } from "@earendil-works/pi-roam/v1/web/chrome";
 import { useModalRouteHref } from "@earendil-works/pi-roam/v1/web/kit";
 import { usePreference } from "@earendil-works/pi-roam/v1/web/preferences";
@@ -91,9 +91,9 @@ function Button({
 								);
 							})}
 							<Menu.Separator />
-							<Menu.LinkItem href={settings(MeModalRoute, ["presets"])}>
+							<Menu.Item onClick={() => navigate(settings(MeModalRoute, ["presets"]))}>
 								<span className={styles.item}>Edit presets…</span>
-							</Menu.LinkItem>
+							</Menu.Item>
 						</Menu.Popup>
 					</Menu.Positioner>
 				</Menu.Portal>
