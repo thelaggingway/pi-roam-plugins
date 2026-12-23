@@ -80,6 +80,14 @@ describe("the sidebar's list", () => {
 		assert.deepEqual(matches(["you"]), ["manual", "ready", "running"]);
 		assert.deepEqual(matches(["you", "settled"]), ["manual", "ready", "running", "done"]);
 	});
+	it("keeps busy sessions and normal completions snoozed until an actionable request, failure or expiry", () => {
+		const snooze = kept("a", { snoozedUntil: 200 })[1];
+		for (const state of ["ready", "quiet", "working"] as const)
+			assert.equal(isAway(session("a", { state, answeredAt: 150 }), snooze, 160), true);
+		for (const state of ["waiting", "failed"] as const)
+			assert.equal(isAway(session("a", { state }), snooze, 160), false);
+		assert.equal(isAway(session("a"), snooze, 200), false);
+	});
 	it("puts a settled session away until it answers again, and never hides one that works or asks", () => {
 		const settled = kept("a", { settledAt: 50 })[1];
 		assert.ok(isAway(session("a"), settled, 100));

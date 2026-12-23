@@ -17,6 +17,7 @@ import { usePreference } from "@earendil-works/pi-roam/v1/web/preferences";
 import { startTransition, useMemo, useOptimistic, useState } from "react";
 import type { Session } from "../shared/sessions/sessions.ts";
 import styles from "./ascend.module.css";
+import { leadingEmoji } from "./leading-emoji.ts";
 import { LENSES_MAX, LensesPreference, type SavedLens } from "./lenses.ts";
 import type { Look } from "./look.ts";
 import { HOME, shownSession } from "./route.ts";
@@ -392,6 +393,16 @@ function FilterMark() {
 	);
 }
 
+function badgeLabel(name: string) {
+	const { badge, label } = leadingEmoji(name);
+	return badge ? (
+		<>
+			<span aria-hidden="true">{badge}</span> {label}
+		</>
+	) : (
+		name
+	);
+}
 type MultiOption = { readonly id: string; readonly label: string };
 
 /** Compact multi-select popover matching the T3 fork's 2×2 filter grid. */
@@ -425,7 +436,7 @@ function MultiSelect({
 				data-active={selected.length > 0 ? "" : undefined}
 				disabled={options.length === 0}
 			>
-				<span>{buttonLabel}</span>
+				<span>{badgeLabel(buttonLabel)}</span>
 				<span aria-hidden="true" className={styles.caret}>
 					▾
 				</span>
@@ -450,7 +461,7 @@ function MultiSelect({
 									type="button"
 								>
 									<span className={styles.multiCheck}>{checked ? <CheckIcon /> : null}</span>
-									<span>{opt.label}</span>
+									<span>{badgeLabel(opt.label)}</span>
 								</button>
 							);
 						})}

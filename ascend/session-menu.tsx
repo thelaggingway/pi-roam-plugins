@@ -25,12 +25,13 @@ import {
 	SettingsIcon,
 	SubdirectoryArrowRightIcon,
 	TaskAltIcon,
+	UndoIcon,
 	usePopup,
 	ViewAgendaIcon,
 	VisibilityOffIcon,
 } from "@earendil-works/pi-roam/v1/web";
 import { usePlaceActs } from "@earendil-works/pi-roam/v1/web/sessions";
-import { type ComponentType, type ReactNode, useState } from "react";
+import { type ComponentType, memo, type ReactNode, useState } from "react";
 import { useArchive } from "../shared/sessions/archive.ts";
 import type { Session } from "../shared/sessions/sessions.ts";
 import styles from "./ascend.module.css";
@@ -72,15 +73,7 @@ export function SessionItems({ shell, session }: { readonly shell: Shell; readon
 			<>
 				{back}
 				<Menu.Separator />
-				{SNOOZES.map(([label, ms]) => (
-					<Item
-						icon={HistoryIcon}
-						key={label}
-						onPress={() => triage.set({ session: id, snoozedUntil: Date.now() + ms })}
-					>
-						{label}
-					</Item>
-				))}
+				<SnoozeItems id={id} set={triage.set} />
 			</>
 		);
 	if (page === "group")
@@ -191,9 +184,11 @@ export function SessionItems({ shell, session }: { readonly shell: Shell; readon
 				</Item>
 			) : (
 				<>
-					<Item icon={TaskAltIcon} onPress={() => triage.set({ session: id, settled: true })}>
-						Settle
-					</Item>
+					{session.state !== "working" ? (
+						<Item icon={TaskAltIcon} onPress={() => triage.set({ session: id, settled: true })}>
+							Settle
+						</Item>
+					) : null}
 					<Item icon={HistoryIcon} more onPress={() => setPage("snooze")} stays>
 						Snooze
 					</Item>
@@ -337,3 +332,71 @@ export function SessionMenu({ shell, session }: { readonly shell: Shell; readonl
 		</Menu.Root>
 	);
 }
+
+type QuickProps = { id: Session["id"]; set: Shell["triage"]["set"] };
+function SnoozeItems({ id, set }: QuickProps) {
+	return (
+		<>
+			{SNOOZES.map(([label, ms]) => (
+				<Item
+					icon={HistoryIcon}
+					key={label}
+					onPress={() => set({ session: id, settled: false, snoozedUntil: Date.now() + ms })}
+				>
+					{label}
+				</Item>
+			))}
+		</>
+	);
+}
+
+export const QuickActions = memo(function QuickActions({
+	id,
+	set,
+	working,
+	snoozed,
+	settled,
+}: QuickProps & { working: boolean; snoozed: boolean; settled: boolean }) {
+	const label = settled ? "Unsettle" : "Settle";
+	return (
+		<span className={styles.quick}>
+			{snoozed ? (
+				<button
+					type="button"
+					aria-label="Wake"
+					title="Wake now"
+					onClick={() => set({ session: id, snoozedUntil: 0, settled: false })}
+				>
+					<UndoIcon />
+				</button>
+			) : (
+				<Menu.Root>
+					<Menu.Trigger
+						render={
+							<button aria-label="Snooze" title="Snooze" type="button">
+								<HistoryIcon />
+							</button>
+						}
+					/>
+					<Menu.Portal>
+						<Menu.Positioner align="end" sideOffset={4}>
+							<Menu.Popup data-ascend-snooze={id}>
+								<SnoozeItems id={id} set={set} />
+							</Menu.Popup>
+						</Menu.Positioner>
+					</Menu.Portal>
+				</Menu.Root>
+			)}
+			{working ? null : (
+				<button
+					aria-label={label}
+					title={label}
+					type="button"
+					onClick={() => set({ session: id, settled: !settled, snoozedUntil: 0 })}
+				>
+					{settled ? <UndoIcon /> : <TaskAltIcon />}
+				</button>
+			)}
+		</span>
+	);
+});

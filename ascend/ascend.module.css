@@ -2115,23 +2115,6 @@ html:not([data-ascend-shell]) .appearance {
 	border-block-start: 1px solid color-mix(in srgb, var(--ascend-line) 65%, transparent);
 }
 
-.inlineRestore {
-	flex: none;
-	padding: 1px 6px;
-	border: 1px solid var(--ascend-line);
-	border-radius: 6px;
-	background: none;
-	color: var(--semantic-color-text-secondary);
-	font-size: 10.5px;
-	font-weight: 500;
-	cursor: pointer;
-}
-
-.inlineRestore:hover {
-	background: var(--ascend-hover);
-	color: var(--semantic-color-text-primary);
-}
-
 .timeWindows {
 	display: flex;
 	flex-wrap: wrap;
@@ -3316,4 +3299,87 @@ html:not([data-ascend-shell]) .appearance {
 	max-block-size: 26dvh;
 	overflow: auto;
 	background: var(--semantic-color-background-surface);
+}
+
+.line > .session {
+	min-inline-size: 0;
+}
+.session[data-state="quiet"] .mark[data-badge]::before {
+	display: none;
+}
+.quick {
+	display: none;
+}
+@media (hover: hover) and (pointer: fine) {
+	.line:is(:hover, :focus-within, :has(.quick [aria-expanded="true"])) .quick {
+		display: flex;
+		flex: none;
+	}
+	.line:is(:hover, :focus-within, :has(.quick [aria-expanded="true"])) .session time {
+		display: none;
+	}
+}
+.quick button {
+	display: grid;
+	place-items: center;
+	inline-size: 26px;
+	block-size: 26px;
+	border: none;
+	border-radius: 6px;
+	color: var(--semantic-color-text-secondary);
+	background: none;
+	cursor: pointer;
+}
+.quick button:is(:hover, :focus-visible, [aria-expanded="true"]) {
+	background: color-mix(in srgb, currentColor 9%, transparent);
+	color: var(--semantic-color-text-primary);
+}
+.quick svg {
+	inline-size: 16px;
+	block-size: 16px;
+}
+.pullPills {
+	display: flex;
+	gap: 3px;
+	flex: none;
+	max-inline-size: 36%;
+	overflow-x: auto;
+	scrollbar-width: none;
+}
+.pullPills a {
+	display: inline-flex;
+	align-items: center;
+	gap: 3px;
+	flex: none;
+	padding: 2px 5px;
+	border-radius: 999px;
+	color: var(--semantic-color-text-secondary);
+	background: color-mix(in srgb, currentColor 10%, transparent);
+	font-size: 11px;
+	font-variant-numeric: tabular-nums;
+	text-decoration: none;
+}
+.pullPills a::before {
+	content: "";
+	inline-size: 6px;
+	block-size: 6px;
+	border-radius: 50%;
+	background: currentColor;
+}
+.pullPills a[data-ascend-pull="open"]::before {
+	background: #2da45b;
+}
+.pullPills a[data-ascend-pull="merged"]::before {
+	background: #a071ef;
+}
+.pullPills a[data-ascend-pull="closed"]::before {
+	background: #de5451;
+}
+.pullPills a[data-ascend-pull="draft"]::before {
+	box-sizing: border-box;
+	border: 1px solid currentColor;
+	background: none;
+}
+.pullPills a:is(:hover, :focus-visible) {
+	text-decoration: underline;
 }

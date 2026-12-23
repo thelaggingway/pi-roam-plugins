@@ -26,6 +26,7 @@ import type { Session } from "../shared/sessions/sessions.ts";
 import { type AcpSessionItem, acpHarnessLabel, acpStatusToState } from "./acp-sessions.tsx";
 import styles from "./ascend.module.css";
 import type { SessionGroup } from "./contract.ts";
+import { leadingEmoji } from "./leading-emoji.ts";
 import { type Look, sanitizeWallpaperUrl } from "./look.ts";
 import { acpSpot, sessionSpot } from "./route.ts";
 import type { Shell } from "./shell.tsx";
@@ -500,10 +501,7 @@ export function Home({ shell }: { readonly shell: Shell }) {
 									type="button"
 								>
 									<SpaceRidge color={tile.color} />
-									<span className={styles.spaceCardTitle}>
-										<i style={{ background: tile.color }} />
-										<span>{tile.name}</span>
-									</span>
+									<SpaceTitle tile={tile} />
 									<span className={styles.spaceCardMeta}>
 										{tile.needsCount > 0 ? (
 											<b className={styles.spaceCardWait}>{tile.needsCount} need you · </b>
@@ -695,4 +693,14 @@ export function AcpStartComposer({
 function greeting(): string {
 	const hour = new Date().getHours();
 	return hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
+}
+
+function SpaceTitle({ tile }: { tile: SpaceTile }) {
+	const project = tile.kind === "project" ? leadingEmoji(tile.name) : undefined;
+	return (
+		<span className={styles.spaceCardTitle}>
+			{project?.badge ?? <i style={{ background: tile.color }} />}
+			<span>{project?.label ?? tile.name}</span>
+		</span>
+	);
 }

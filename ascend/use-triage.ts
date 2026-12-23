@@ -25,6 +25,7 @@ export type TriageDesk = {
 	/** The sessions with a tab, in their order. */
 	readonly tabs: readonly SessionId[];
 	readonly set: (change: Parameters<Plain["set"]>[0]) => void;
+	readonly wake: (session: SessionId, until: number) => void;
 	readonly setLabels: (session: SessionId, labels: readonly string[]) => void;
 	readonly saveGroup: (group: Parameters<Plain["saveGroup"]>[0]) => Promise<string | undefined>;
 	readonly dropGroup: (id: string) => void;
@@ -77,6 +78,7 @@ export function useTriage(): TriageDesk {
 				.sort((a, b) => a.tab - b.tab)
 				.map(({ session }) => session),
 			set: (change) => void run((plain, ctx) => plain.set(change, ctx)),
+			wake: (session, until) => void run((plain, ctx) => plain.wake({ session, until }, ctx)),
 			setLabels: (session, nextLabels) =>
 				void run((plain, ctx) => plain.setLabels({ session, labels: [...nextLabels] }, ctx)),
 			saveGroup: async (group) => {

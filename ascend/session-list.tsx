@@ -21,9 +21,11 @@ import type { Agent } from "./agents.tsx";
 import styles from "./ascend.module.css";
 import { AscendApp } from "./contract.ts";
 import { BucketOpen, SectionOpen, type Threads } from "./contract.web.ts";
+import { leadingEmoji } from "./leading-emoji.ts";
+import { PullPills, PullProvider } from "./pull-pills.tsx";
 import { acpSpot, sessionSpot, shownAcp, shownSession } from "./route.ts";
 import { SessionFilters } from "./session-filters.tsx";
-import { SessionItems } from "./session-menu.tsx";
+import { QuickActions, SessionItems } from "./session-menu.tsx";
 import type { Shell } from "./shell.tsx";
 import {
 	type Filter,
@@ -161,49 +163,58 @@ export function SessionList({ shell }: Props) {
 			{filter.statuses.length === 1 && filter.statuses[0] === "archived" ? (
 				<Archived filter={filter} pi={shell.pi} />
 			) : (
-				<WithMenu shell={shell}>
-					<div className={styles.rows}>
-						{sections.map(({ key, title, nodes }) => (
-							<SessionSection key={key} nodes={nodes} now={now} sectionKey={key} shell={shell} title={title} />
-						))}
-						{visibleAcp.length > 0 ? <AcpSection items={visibleAcp} shell={shell} /> : null}
-						{filter.statuses.includes("archived") ? (
-							<div className={styles.sidebarBucket}>
-								<div className={styles.group}>Archived</div>
-								<Archived filter={filter} pi={shell.pi} />
-							</div>
-						) : null}
-						{totalVisible === 0 && !filter.statuses.includes("archived") && !sessions.loading ? (
-							<p className={styles.quiet}>
-								{totalAll === 0 ? (
-									"No sessions yet."
-								) : (
-									<>
-										No session matches.{" "}
-										{on === 0 && filter.query === "" ? null : (
-											<button className={styles.more} onClick={() => setFilter(NO_FILTER)} type="button">
-												Clear filters
-											</button>
-										)}
-									</>
-								)}
-							</p>
-						) : null}
-						{loadMore === undefined ? null : (
-							<button
-								className={styles.more}
-								disabled={more.pending}
-								onClick={() => more.run(loadMore)}
-								type="button"
-							>
-								Older sessions
-							</button>
-						)}
-						{showBottomBuckets ? <SettledBucket rows={settledRows} shell={shell} /> : null}
-						{showBottomBuckets ? <ArchivedBucket pi={shell.pi} /> : null}
-						<ErrorLine text={sessions.error ?? triage.error ?? more.error} />
-					</div>
-				</WithMenu>
+				<PullProvider sessions={sessions.rows}>
+					<WithMenu shell={shell}>
+						<div className={styles.rows}>
+							{sections.map(({ key, title, nodes }) => (
+								<SessionSection
+									key={key}
+									nodes={nodes}
+									now={now}
+									sectionKey={key}
+									shell={shell}
+									title={title}
+								/>
+							))}
+							{visibleAcp.length > 0 ? <AcpSection items={visibleAcp} shell={shell} /> : null}
+							{filter.statuses.includes("archived") ? (
+								<div className={styles.sidebarBucket}>
+									<div className={styles.group}>Archived</div>
+									<Archived filter={filter} pi={shell.pi} />
+								</div>
+							) : null}
+							{totalVisible === 0 && !filter.statuses.includes("archived") && !sessions.loading ? (
+								<p className={styles.quiet}>
+									{totalAll === 0 ? (
+										"No sessions yet."
+									) : (
+										<>
+											No session matches.{" "}
+											{on === 0 && filter.query === "" ? null : (
+												<button className={styles.more} onClick={() => setFilter(NO_FILTER)} type="button">
+													Clear filters
+												</button>
+											)}
+										</>
+									)}
+								</p>
+							) : null}
+							{loadMore === undefined ? null : (
+								<button
+									className={styles.more}
+									disabled={more.pending}
+									onClick={() => more.run(loadMore)}
+									type="button"
+								>
+									Older sessions
+								</button>
+							)}
+							{showBottomBuckets ? <SettledBucket rows={settledRows} shell={shell} /> : null}
+							{showBottomBuckets ? <ArchivedBucket pi={shell.pi} /> : null}
+							<ErrorLine text={sessions.error ?? triage.error ?? more.error} />
+						</div>
+					</WithMenu>
+				</PullProvider>
 			)}
 		</section>
 	);
@@ -307,6 +318,7 @@ function SessionSection({
 	readonly now: number;
 }) {
 	const [open, setOpen] = usePageSlot(SectionOpen, sectionKey);
+	const project = sectionKey.startsWith("project:") ? leadingEmoji(title) : undefined;
 	const category = sectionKey === "pinned" || sectionKey === "working" ? sectionKey : "group";
 	return (
 		<>
@@ -319,7 +331,8 @@ function SessionSection({
 					type="button"
 				>
 					<ChevronRightIcon />
-					<span className={styles.grow}>{title}</span>
+					{project?.badge ? <span>{project.badge}</span> : null}
+					<span className={styles.grow}>{project?.label ?? title}</span>
 					<span className={styles.groupCount}>{nodes.length}</span>
 				</button>
 			)}
@@ -410,14 +423,11 @@ export function Row({
 	session,
 	shell,
 	end,
-	action,
 	fold,
 	away = false,
 }: Props & {
 	readonly session: Session;
 	readonly end?: ReactNode;
-	/** Sibling button placed after the row button (never nested inside `<button>`). */
-	readonly action?: ReactNode;
 	readonly fold?: ReactNode;
 	readonly away?: boolean;
 }) {
@@ -426,6 +436,7 @@ export function Row({
 	const preHold = usePreHold();
 	const kept = triage.of.get(id);
 	const until = kept?.snoozedUntil ?? 0;
+	const snoozed = until > Date.now();
 	return (
 		<div className={styles.line}>
 			{fold}
@@ -441,9 +452,16 @@ export function Row({
 				}}
 				type="button"
 			>
-				<RowContents session={session} triage={triage} until={until > Date.now() ? until : 0} end={end} />
+				<RowContents session={session} triage={triage} until={snoozed ? until : 0} end={end} />
 			</button>
-			{action}
+			<QuickActions
+				id={id}
+				set={triage.set}
+				working={session.state === "working"}
+				snoozed={snoozed}
+				settled={away && !snoozed}
+			/>
+			<PullPills session={id} />
 		</div>
 	);
 }
@@ -456,16 +474,22 @@ const RowContents = memo(function RowContents({
 	end,
 }: Pick<Shell, "triage"> & { readonly session: Session; readonly until: number; readonly end: ReactNode }) {
 	const { id, name, projectName, at, row } = session;
+	const project = leadingEmoji(projectName);
 	const kept = triage.of.get(id);
+	const badge = session.state === "quiet" && !kept?.unread ? project.badge : undefined;
 	const group = triage.groups.find((one) => one.id === kept?.group);
 	const rowLabels = triage.labelsOf.get(id) ?? [];
 	return (
 		<>
-			<span className={styles.mark}>
-				<SessionMark
-					reason={reasonOf(row)}
-					status={kept?.unread === true && session.state === "quiet" ? "unread" : markOf(row)}
-				/>
+			<span className={styles.mark} data-badge={badge ? "" : undefined}>
+				{badge ? (
+					badge
+				) : (
+					<SessionMark
+						reason={reasonOf(row)}
+						status={kept?.unread === true && session.state === "quiet" ? "unread" : markOf(row)}
+					/>
+				)}
 			</span>
 			<span className={styles.names}>
 				<span>{name}</span>
@@ -475,7 +499,7 @@ const RowContents = memo(function RowContents({
 							<i className={styles.groupDot} data-color={group.color} /> {group.name} ·{" "}
 						</>
 					)}
-					{projectName}
+					{badge ? project.label : projectName}
 				</small>
 				{rowLabels.length > 0 ? (
 					<span className={styles.labelPills}>
@@ -513,27 +537,7 @@ function SettledBucket({ rows, shell }: Props & { readonly rows: readonly Sessio
 				<span className={styles.grow}>Settled</span>
 				<span className={styles.groupCount}>{rows.length}</span>
 			</button>
-			{open
-				? rows.map((session) => (
-						<Row
-							action={
-								<button
-									aria-label={`Unsettle ${session.name}`}
-									className={styles.inlineRestore}
-									onClick={() => shell.triage.set({ session: session.id, settled: false, snoozedUntil: 0 })}
-									title="Move back to Open"
-									type="button"
-								>
-									Unsettle
-								</button>
-							}
-							away
-							key={session.id}
-							session={session}
-							shell={shell}
-						/>
-					))
-				: null}
+			{open ? rows.map((session) => <Row away key={session.id} session={session} shell={shell} />) : null}
 		</div>
 	);
 }

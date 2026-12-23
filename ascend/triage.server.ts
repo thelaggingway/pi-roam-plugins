@@ -81,7 +81,7 @@ export const TriageStore = ascendPlugin.local("triage-store", {
 		groups: queries(SessionGroup, { of: obj({ person: PersonId }) }),
 		labels: queries(SessionLabel, { of: obj({ person: PersonId }) }),
 		btwLinks: queries(BtwLink, { of: obj({ person: PersonId }) }),
-		set: method(obj({ person: PersonId, ...TRIAGE_CHANGE })),
+		set: method(obj({ person: PersonId, expectedSnooze: opt(int()), ...TRIAGE_CHANGE })),
 		hasSideChat: method(obj({ person: PersonId, sessions: arr(SessionId, { max: 2 }) }), bool()),
 		snapshot: method(
 			obj({ person: PersonId, groupsOnly: opt(bool()) }),
@@ -165,9 +165,10 @@ export function serveTriage(host: FacetHost<PiRoamPrincipal>): void {
 				{ reads: ["parent", "btw"], map: ({ parent, btw }): BtwLink => ({ parent, btw }) },
 				{ of: ({ person }: { person: PersonId }) => query(BtwLinks).where((row) => eq(row.person, person)) },
 			),
-			set: ({ person, session, settled, tab, ...change }, ctx) =>
+			set: ({ person, session, settled, tab, expectedSnooze, ...change }, ctx) =>
 				self.tx(async (tx) => {
 					const old = await tx.get(rows, { person, session });
+					if (expectedSnooze !== undefined && old?.snoozedUntil !== expectedSnooze) return null;
 					const mine: Triage[] = [];
 					// Only a nest and a tab look at the person's other sessions.
 					if (change.parent || tab === true)
@@ -193,7 +194,11 @@ export function serveTriage(host: FacetHost<PiRoamPrincipal>): void {
 						...nothing(session),
 						...old,
 						...Object.fromEntries(Object.entries(change).filter(([, value]) => value !== undefined)),
-						...(settled === undefined ? {} : { settledAt: settled ? Date.now() : 0 }),
+						...(settled === undefined
+							? {}
+							: settled
+								? { settledAt: Date.now(), pinned: false }
+								: { settledAt: 0 }),
 						...(tab === undefined
 							? {}
 							: { tab: tab ? old?.tab || Math.max(0, ...mine.map((row) => row.tab)) + 1 : 0 }),
@@ -331,6 +336,8 @@ export function serveTriage(host: FacetHost<PiRoamPrincipal>): void {
 				labels: self.derive([labels], ([now]) => now.rows),
 				btwLinks: self.derive([btwLinks], ([now]) => now.rows),
 				set: (change, ctx) => store.set({ person, ...change }, ctx),
+				wake: ({ session, until }, ctx) =>
+					store.set({ person, session, expectedSnooze: until, snoozedUntil: 0, settled: false }, ctx),
 				setLabels: (change, ctx) => store.setLabels({ person, ...change }, ctx),
 				setBtw: (change, ctx) => store.setBtw({ person, ...change }, ctx),
 				saveGroup: (change, ctx) => store.saveGroup({ person, ...change }, ctx),

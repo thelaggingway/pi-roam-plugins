@@ -129,10 +129,11 @@ type Listed = Pick<Session, "id" | "name" | "project" | "projectName" | "state" 
 	readonly at?: number;
 };
 
-/** Out of the way: settled with no answer since, or snoozed; never while it works or asks for someone. */
+/** An answer breaks a settlement. Only a failure or a request interrupts a snooze. */
 export function isAway({ state, answeredAt }: Listed, triage: Triage | undefined, now: number): boolean {
-	if (triage === undefined || state === "waiting" || state === "working") return false;
-	return (triage.settledAt > 0 && answeredAt <= triage.settledAt) || triage.snoozedUntil > now;
+	if (triage === undefined || state === "waiting") return false;
+	if (triage.snoozedUntil > now) return state !== "failed";
+	return state !== "working" && triage.settledAt > 0 && answeredAt <= triage.settledAt;
 }
 
 /** Classifies a non-archived session into its multi-select status bucket. */
@@ -141,9 +142,9 @@ export function sessionStatusOf(
 	kept: Triage | undefined,
 	now: number,
 ): Exclude<Status, "archived" | "you"> {
+	if (isAway(session, kept, now)) return "settled";
 	if (session.state === "working") return "working";
 	if (session.state === "waiting" || session.state === "failed") return "needs";
-	if (isAway(session, kept, now)) return "settled";
 	return "idle";
 }
 

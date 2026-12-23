@@ -97,6 +97,7 @@ import {
 import { useSessionMatches, viewThreads } from "./session-list.tsx";
 import { SessionMenu } from "./session-menu.tsx";
 import { Sidebar } from "./sidebar.tsx";
+import { useSnoozeWake } from "./snooze.ts";
 import { Tabs } from "./tabs.tsx";
 import { type Filter, NO_FILTER, tabFrom } from "./tree.ts";
 import { type TriageDesk, useTriage } from "./use-triage.ts";
@@ -192,6 +193,7 @@ export function AscendShell({ route, focus, path }: AppProps<Spot>) {
 	const { agents, watch } = useAgents(sessions.rows);
 	const [filter, setFilter] = useState(NO_FILTER);
 	const matched = useSessionMatches({ sessions, triage, agents, fleet, filter, acpSessions: acp.items });
+	useSnoozeWake(rawSessions.rows, triage, matched.now);
 	const [asked, setAsked] = useState<Asked>();
 	const [look, saveLook] = usePreference(LookPreference);
 	const save = useAction();

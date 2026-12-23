@@ -162,7 +162,7 @@ it("executes the eight tools as the calling worker and checks current access to 
 		assert.deepEqual(found.labels.sort(), ["Existing", "Urgent"]);
 		assert.deepEqual(
 			[found.session, found.parent, found.groupName, found.pinned, found.settled, found.snoozedUntil],
-			[child, parent, "Roadmap", true, true, until],
+			[child, parent, "Roadmap", false, true, until],
 		);
 		assert.deepEqual((await list(ctx, { search: "plan" }))[0]?.children, [child]);
 		assert.deepEqual(await list(ctx, { project: secret }), []);

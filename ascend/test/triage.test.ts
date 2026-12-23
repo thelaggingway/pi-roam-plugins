@@ -34,9 +34,11 @@ const until = async (done: () => boolean) => {
 it("keeps each person's own, and nothing of a row that says nothing", async () => {
 	await (await t.client(owner, context)).root(async (ctx) => {
 		const mine = await ctx.get(MyTriage, {});
-		await mine.set({ session: a, pinned: true, settled: true }, ctx);
-		await until(() => mine.rows.value.length === 1);
-		assert.equal(mine.rows.value[0]?.pinned, true);
+		await mine.set({ session: a, pinned: true }, ctx);
+		await until(() => mine.rows.value[0]?.pinned === true);
+		await mine.set({ session: a, settled: true }, ctx);
+		await until(() => (mine.rows.value[0]?.settledAt ?? 0) > 0);
+		assert.equal(mine.rows.value[0]?.pinned, false);
 		assert.ok((mine.rows.value[0]?.settledAt ?? 0) > 0);
 		await (await t.client(ann, context)).root(async (hers) => {
 			assert.deepEqual((await hers.get(MyTriage, {})).rows.value, []);
@@ -109,5 +111,17 @@ it("links and clears per-person BTW side chat sessions cleanly", async () => {
 		}, context);
 		await mine.setBtw({ parent: a }, ctx);
 		await until(() => mine.btwLinks.value.length === 0);
+	}, context);
+});
+
+it("persists an early wake without erasing a new snooze", async () => {
+	await (await t.client(owner, context)).root(async (ctx) => {
+		const mine = await ctx.get(MyTriage, {});
+		const until = Date.now() + 60000;
+		await mine.set({ session: c, snoozedUntil: until }, ctx);
+		await mine.wake({ session: c, until: until - 1 }, ctx);
+		assert.equal(mine.rows.value.find((r) => r.session === c)?.snoozedUntil, until);
+		await mine.wake({ session: c, until }, ctx);
+		assert.ok(!mine.rows.value.find((r) => r.session === c)?.snoozedUntil);
 	}, context);
 });

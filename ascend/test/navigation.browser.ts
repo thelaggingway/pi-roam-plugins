@@ -1,9 +1,18 @@
 // npm run test:navigation starts a disposable Pi and browser profile. No account, model, or existing data needed.
 import assert from "node:assert/strict";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { it } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
-import { BACKGROUND_CONTEXT as context, type PluginName, type SessionId, until } from "@earendil-works/pi-roam/v1";
+import {
+	BACKGROUND_CONTEXT as context,
+	type PluginName,
+	type SessionId,
+	sessionOf,
+	until,
+} from "@earendil-works/pi-roam/v1";
 import { ControlPlugins } from "@earendil-works/pi-roam/v1/control";
+import { setRowFacts, Things } from "@earendil-works/pi-roam/v1/server";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import {
 	type Browser,
@@ -19,6 +28,7 @@ import { SessionStats, StatsRecorder } from "../../stats/contract.ts";
 import { speed } from "../../stats/format.ts";
 import { recordedRow } from "../../stats/test/response.ts";
 import { AscendApp, MyTriage } from "../contract.ts";
+import { PullList, PullRecorder } from "../pulls-contract.ts";
 
 const home = "[data-ascend-home-button]";
 const rows = "aside [data-ascend-session]";
@@ -376,6 +386,151 @@ it("creates a private BTW, syncs context, clears the link and restores Feed sele
 		assert.deepEqual(server.errors, []);
 		assert.deepEqual(server.pageErrors, []);
 	} finally {
+		await page.close(context);
+	}
+});
+
+it("launches Ascend in the free Home tile slot and triages a row without navigating or starting a worker", async () => {
+	const page = await openPage(
+		{ plugins: [".", TEST_MODEL_PROVIDER], as: owner, viewport: DESKTOP, idleMs: 60000 },
+		context,
+	);
+	const { browser, server } = page;
+	const path = process.env.PATH;
+	const bin = await mkdtemp(join(process.cwd(), ".test-gh-"));
+	try {
+		const client = await server.client(page.as, context);
+		// Pi 1.10 has just one external tile. Its built-in onboarding takes precedence when enabled.
+		await client.root(async (root) => {
+			const c = await root.get(ControlPlugins, {});
+			assert.equal(
+				(await c.switch({ plugins: ["pi.onboarding" as PluginName], on: false }, root)).kind,
+				"delivered",
+			);
+		}, context);
+		const store = await thingsStore(server.host, context);
+		await testModelProvider(server, { workspace: store.pi, by: page.as }, context);
+		const session = sessionOf(
+			await store.makeWorkspace(
+				{
+					kind: SessionWorkspace.name,
+					workspace: store.pi,
+					name: "Triage",
+					input: { model: null },
+					by: { kind: "person", person: page.as.person },
+				},
+				context,
+			),
+		);
+		const target = row(session);
+		const action = (name: string) => `${target} ~ span button[aria-label="${name}"]`;
+		const hover = async () => {
+			await browser.wait(`document.querySelector('${target}')`);
+			const box = await browser.box(target);
+			await browser.call("Input.dispatchMouseEvent", {
+				type: "mouseMoved",
+				x: box.x + 12,
+				y: box.y + box.height / 2,
+			});
+		};
+		await page.open("/?app=pi.home.app");
+		await browser.wait('document.body.innerText.includes("Ascend")');
+		await browser.evaluate(
+			`[...document.querySelectorAll("button")].find(b=>b.innerText.includes("Ascend")).click()`,
+		);
+		await browser.wait(`document.querySelector('${target}')`);
+		const start = (await browser.history()).index;
+		assert.equal(await browser.evaluate(`document.querySelector('${action("Settle")}').checkVisibility()`), false);
+		await browser.evaluate(`document.querySelector('${target}').focus()`);
+		assert.equal(await browser.evaluate(`document.querySelector('${action("Snooze")}').checkVisibility()`), true);
+		await browser.evaluate(`document.querySelector('${target}').blur()`);
+		await hover();
+		await browser.click(action("Settle"));
+		await browser.click("aside [data-category=settled]");
+		await hover();
+		await browser.click(action("Unsettle"));
+		await browser.wait('!document.querySelector("aside [data-category=settled]")');
+		await hover();
+		await browser.click(action("Snooze"));
+		await browser.click("[data-ascend-snooze] [role=menuitem]");
+		await browser.wait(`document.querySelector("aside [data-category=settled]")`);
+		await hover();
+		await browser.click(action("Wake"));
+		await browser.wait('!document.querySelector("aside [data-category=settled]")');
+		const attention = (attention: "working" | "failed" | "none") =>
+			server.host.root(
+				async (ctx) => setRowFacts(await ctx.get(Things, {}), SessionWorkspace, { row: session, attention }, ctx),
+				context,
+			);
+		await attention("working");
+		await browser.wait(`document.querySelector('${target}[data-state=working]')`);
+		await hover();
+		assert.equal(await browser.evaluate(`document.querySelector('${action("Settle")}')===null`), true);
+		await browser.click(action("Snooze"));
+		await browser.click("[data-ascend-snooze] [role=menuitem]");
+		await browser.wait('document.querySelector("aside [data-category=settled]")');
+		await attention("none");
+		await attention("failed");
+		await browser.wait(
+			`!document.querySelector("aside [data-category=settled]") && document.querySelector('${target}[data-state=failed]')`,
+		);
+		await attention("none");
+		await browser.wait(`document.querySelector('${target}[data-state=quiet]')`);
+		assert.deepEqual(Object.keys(await server.workers(context)), []);
+		// A disposable local gh. No credentials, requests to GitHub or VM machine lookups.
+		await writeFile(
+			join(bin, "gh"),
+			`#!/bin/sh
+if [ "$1" = auth ]; then exit 0; fi
+echo '{"state":"OPEN","title":"Test pull","isDraft":false}'
+`,
+			{ mode: 0o755 },
+		);
+		process.env.PATH = bin;
+		const url = "https://github.com/example-org/demo/pull/142";
+		const worker = await server.client({ kind: "worker", session }, context);
+		const record = (changed: boolean) =>
+			worker.root(async (ctx) => (await ctx.get(PullRecorder, {})).record({ urls: [url], changed }, ctx), context);
+		const cached = () =>
+			client.root(
+				async (ctx) => (await (await ctx.get(PullList, {})).list({ sessions: [session] }, ctx)).rows[0]!,
+				context,
+			);
+		await shortcut(browser, "b");
+		await browser.wait("document.querySelector('aside').hidden");
+		await record(false);
+		await browser.wait('document.querySelector("aside [data-ascend-pull]")');
+		assert.equal((await cached()).checkedAt, 0);
+		await shortcut(browser, "b");
+		await browser.wait(`document.querySelector('aside a[data-ascend-pull=open]')?.title.includes("Test pull")`);
+		const link = await browser.evaluate(
+			`(()=>{const a=document.querySelector("aside a[data-ascend-pull]");return [a.href,a.rel,a.target,a.textContent]})()`,
+		);
+		assert.deepEqual(link, [url, "noopener noreferrer", "_blank", "#142"]);
+		await writeFile(
+			join(bin, "gh"),
+			`#!/bin/sh
+echo '{"state":"MERGED","title":"Shipped","isDraft":false}'
+`,
+		);
+		// An unqualified merge can be silent. Only invalidate this already-linked PR.
+		await worker.root(
+			async (ctx) => (await ctx.get(PullRecorder, {})).record({ urls: [], number: 142, changed: true }, ctx),
+			context,
+		);
+		await browser.wait(`document.querySelector("aside [data-ascend-pull=merged]")`);
+		const merged = await cached();
+		await record(true);
+		await client.root(async (ctx) => (await ctx.get(PullList, {})).refresh({ session, url }, ctx), context);
+		assert.deepEqual(await cached(), merged);
+		assert.equal((await browser.history()).index, start);
+		await browser.leave();
+		assert.deepEqual(browser.errors, []);
+		assert.deepEqual(server.errors, []);
+		assert.deepEqual(server.pageErrors, []);
+	} finally {
+		process.env.PATH = path;
+		await rm(bin, { recursive: true, force: true });
 		await page.close(context);
 	}
 });

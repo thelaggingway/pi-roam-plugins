@@ -101,6 +101,7 @@ export const MyTriage = ascendPlugin.remote("my-triage", {
 	state: { rows: arr(Triage), groups: arr(SessionGroup), labels: arr(SessionLabel), btwLinks: arr(BtwLink) },
 	methods: {
 		set: method(obj(TRIAGE_CHANGE)),
+		wake: method(obj({ session: SessionId, until: int() })),
 		/** Replaces the manual labels attached to one session. */
 		setLabels: method(obj(LABELS_CHANGE)),
 		/** Associates or clears a private Side chat (BTW) session for a parent session. */
