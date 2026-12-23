@@ -14,11 +14,11 @@ A modular, zero-fork plugin suite for **Pi Roam `1.10.0`** (build `202612211633`
 
 | Folder | Plugin ID | Role | Depends on |
 | --- | --- | --- | --- |
-| [`ascend/`](ascend/README.md) | `ascend` | Streamlined ADE shell: single Ridge sidebar (highlighted category headers, `Pinned` / `Working` / `Recent` / `Settled` / `Archived`), clean Home composer (Pi + ACP launch) + Activity strip & Spaces cards, unified Pi + ACP session list (multi-select status pills, `Last` / `Older than` + custom time filters, multi-select projects/groups/`#labels`/machines, Saved Lenses, bulk Settle/Archive), native per-thread `Share…` / `Move to project…` / `Session settings…` + `<SessionHere>` presence chip, **Side chat (BTW)** & **Live Preview (`pi.ports`)** side panes, top-left `+` Create menu, 12 adaptive Light/Dark presets + custom colors & wallpaper, live Fleet VM & Host Resources footer chips, searchable Views + Settings grid | `pi.coding` |
-| [`feed/`](feed/README.md) | `feed` | Single action-first triage queue (`For you` / `Working` / `All` / `Settled`) with next-action cues, flanking desktop navigation arrows, and Settle/Unsettle & Archive integration | `ascend` |
+| [`ascend/`](ascend/README.md) | `ascend` | Streamlined ADE shell: single Ridge sidebar (highlighted category headers, `Pinned` / `Working` / `Recent` / `Settled` / `Archived`, auto-collapsing on custom views & `≤ 1024 px` half-screen with `Alt+Shift+B` pop-out), always-visible top-left `Home` button, 1-click **Stock Pi ↔ Ascend** switch preserving the active session, clean Home composer (Pi + ACP launch) + Activity strip & Spaces cards, unified Pi + ACP session list & synchronized filters shared across Sidebar / Feed / Canvas (multi-select status pills, `Last` / `Older than` + custom time filters, multi-select projects/groups/`#labels`/machines, Saved Lenses, bulk Settle/Archive), 8 non-destructive native agent code-mode triage tools (`ascend__triage__*`), native per-thread `Share…` / `Move to project…` / `Session settings…` + `<SessionHere>` presence chip, **Side chat (BTW)** & **Live Preview (`pi.ports`)** side panes, top-left `+` Create menu, 12 adaptive Light/Dark presets + custom colors & wallpaper, live Fleet VM & Host Resources footer chips, searchable Views + Settings grid | `pi.coding` |
+| [`feed/`](feed/README.md) | `feed` | Single action-first triage queue (`All` / `For you` / `Working` / `Settled`) synchronized with Ascend's shared Filter dropdown, next-action cues, flanking desktop navigation arrows, mobile-fit layout, and Settle/Unsettle & Archive integration | `ascend` |
 | [`swarm/`](swarm/README.md) | `swarm` | Spaces-inspired Lead + parallel workers orchestration with per-worker model, reasoning, machine/VM, tool scope (`All` / `Read-only` / `Chat only`), `Fresh`/`Fork` context, **Shared box + parallel git worktrees** (incl. 1-click sized InstaBox VM provisioning), and **ACP Brains-on-Host / Hands-in-InstaBox VM** lanes | `ascend` |
-| [`composer/`](composer/README.md) | `composer` | Horizontal provider-tabbed `ModelPicker` (★ Favorites, native/Bifrost provider tabs, `+` Add Model Provider trigger, ACP launch tabs on Home, cross-provider search, inline reasoning levels) + `@alias` quick presets | — (standalone) |
-| [`stats/`](stats/README.md) | `stats` | Radial **Context & Compaction** composer popover (`Compact at` threshold controls + 1-click `Compact now`), **Session Telemetry Dashboard** side pane (Model vs. Tools split, slowest operations, per-turn trace), cross-session usage & cost history charts, and on-demand host CPU/memory/disk monitor | — (standalone) |
+| [`composer/`](composer/README.md) | `composer` | Horizontal provider-tabbed `ModelPicker` with incremental batch rendering for large catalogs (★ Favorites, native/Bifrost provider tabs, `+` Add Model Provider trigger, ACP launch tabs on Home, cross-provider search, inline reasoning levels) + `@alias` quick presets (model + thinking + compaction) | — (standalone) |
+| [`stats/`](stats/README.md) | `stats` | Per-turn **`TTFT · tok/s`** inline readout under every finished assistant answer (`AnswerFoot`), radial **Context & Compaction** composer popover (`Compact at` threshold controls, global default compaction via `HarnessSettings`, session TTFT/TPS averages, 1-click `Compact now`), **Session Telemetry Dashboard** side pane (Model vs. Tools split, slowest operations, per-turn trace), cross-session usage & cost history charts, and on-demand host CPU/memory/disk monitor | — (standalone) |
 | [`instabox-ui/`](instabox-ui/README.md) | `instabox-ui` | InstaBox fleet management UI backed by the local authenticated `instabox` CLI (sandboxes, snapshots, ports, secrets, read-only `instabox help` command catalogue with secret redaction) | — (standalone) |
 | [`acp/`](acp/README.md) | `acp` | Standalone **Agent Client Protocol (ACP v1)** plugin supervising unmodified `agy acp` (Google Antigravity) and `vibe-acp` (Mistral Vibe) subprocesses, folded into Ascend's sidebar and Home picker tabs while preserving strict single-owner Antigravity TOS enforcement | — (standalone) |
 | [`fleet-instabox/`](fleet-instabox/README.md) | `fleet.instabox` | Native Pi Roam `Machine` v1 execution provider for ephemeral InstaBox cloud sandboxes (non-waking passive reads, `beforeTool` wake + periodic activity leases, `0600` SSH launcher with `hostTrust` `known_hosts`, fail-closed 48h deletion gate in audit-only default) | — (standalone) |
@@ -90,7 +90,7 @@ Every plugin bundles its own shortcuts via Pi Roam's native `command(self, ...)`
 
 | Plugin | Default Shortcuts |
 | --- | --- |
-| `ascend` | `Alt+H` Home · `Alt+N` New session · `Alt+Z` Zen mode · `Alt+W` Close tab · `Alt+[` / `Alt+]` Prev/Next tab · `Alt+/` Search sessions · `Alt+,` Settings |
+| `ascend` | `Alt+H` Home · `Alt+N` New session · `Alt+Shift+B` Toggle sidebar · `Alt+Z` Zen mode · `Alt+W` Close tab · `Alt+[` / `Alt+]` Prev/Next tab · `Alt+/` Search sessions · `Alt+,` Settings |
 | `feed` | `Alt+F` Open Feed · `Alt+←` / `Alt+→` Previous/Next card |
 | `swarm` | `Alt+T` Open Swarm |
 | `council` | `Alt+O` Open Council |
@@ -130,8 +130,11 @@ npm run link
 # 2. Run strict TypeScript, Biome lint/format, and Pi Roam manifest checks across all 12 plugins
 npm run check
 
-# 3. Run all server, supervisor, security, pagination, CLI, UI logic, and pi-env tests
+# 3. Run all server, supervisor, security, pagination, CLI, UI logic, worker, and pi-env tests
 npm test
+
+# 4. Run real-browser navigation, filter-parity, and warm-switch regression checks
+npm run test:navigation
 ```
 
 Run `npm run link` again after every Pi Roam upgrade.
