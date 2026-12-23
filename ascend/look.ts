@@ -61,6 +61,31 @@ export const DEFAULT_LOOK: Look = {
 	wallpaperBlur: 4,
 };
 
+export const MOBILE_DEFAULTS = {
+	header: true,
+	tabs: true,
+	tasks: true,
+	navigation: true,
+	adaptive: true,
+	reading: true,
+	restore: true,
+	usage: true,
+};
+export const MobileLayout = ascendPlugin.preference<typeof MOBILE_DEFAULTS>("mobile-layout", {
+	version: 1,
+	schema: obj({
+		header: bool(),
+		tabs: bool(),
+		tasks: bool(),
+		navigation: bool(),
+		adaptive: bool(),
+		reading: bool(),
+		restore: bool(),
+		usage: bool(),
+	}),
+	default: MOBILE_DEFAULTS,
+});
+
 export const ChatDensity = ascendPlugin.preference("chat-density", {
 	version: 1,
 	schema: oneOf("comfortable", "compact", "dense"),

@@ -11,6 +11,8 @@ import {
 	ArrowBackIcon,
 	type Command,
 	ComputerIcon,
+	EditIcon,
+	ExpandMoreIcon,
 	ForumIcon,
 	HomeIcon,
 	HostedView,
@@ -85,6 +87,7 @@ import {
 	type Look,
 	LookPreference,
 	MANAGED_APPEARANCE_VARS,
+	MobileLayout,
 	SIDEBAR_DEFAULT,
 	SIDEBAR_MAX,
 	SIDEBAR_MIN,
@@ -204,6 +207,7 @@ export function AscendShell({ route, focus, path }: AppProps<Spot>) {
 	const matched = useSessionMatches({ sessions, triage, agents, fleet, filter, acpSessions: acp.items });
 	useSnoozeWake(rawSessions.rows, triage, matched.now, acp.items);
 	const [asked, setAsked] = useState<Asked>();
+	const [mobile] = usePreference(MobileLayout);
 	const [density] = usePreference(ChatDensity);
 	const [look, saveLook] = usePreference(LookPreference);
 	const save = useAction();
@@ -272,6 +276,22 @@ export function AscendShell({ route, focus, path }: AppProps<Spot>) {
 		ask: setAsked,
 	};
 	const shown = shownSession(at);
+	const phoneSession = narrow && !zen && shown !== undefined;
+	const [expanded, setExpanded] = useState(false);
+	const [reading, setReading] = useState(false);
+	const mainRef = useRef<HTMLElement>(null);
+	const routeKey = phoneSession ? `${shown}:${at.piece.join("/")}` : "";
+	const [lastRoute, setLastRoute] = useState(routeKey);
+	if (lastRoute !== routeKey) {
+		setLastRoute(routeKey);
+		setExpanded(false);
+		setReading(false);
+	}
+	const collapsed = phoneSession && !expanded;
+	const compactHead = collapsed && mobile.header;
+	const readMode = collapsed && mobile.reading && reading;
+	const thread = shown === undefined ? undefined : sessionById.get(shown);
+
 	const shownAcpItem = shownAcp(at, pi);
 	const activeTabId = shown ?? (shownAcpItem?.thing as unknown as SessionId | undefined);
 	const tabSpot = (id: SessionId): Spot => {
@@ -413,7 +433,17 @@ export function AscendShell({ route, focus, path }: AppProps<Spot>) {
 				<Sidebar hidden={zen || !sidebarOpen} shell={shell} />
 			)}
 			{!narrow && sidebarOpen && !zen ? <SidebarResize shell={shell} /> : null}
-			<div className={styles.column}>
+			<div
+				className={styles.column}
+				data-mobile-thread={phoneSession ? "" : undefined}
+				data-condensed={compactHead ? "" : undefined}
+				data-hide-tabs={collapsed && mobile.tabs ? "" : undefined}
+				data-hide-tasks={collapsed && mobile.tasks ? "" : undefined}
+				data-adaptive={collapsed && mobile.adaptive ? "" : undefined}
+				data-reading={readMode ? "" : undefined}
+				data-manual-reply={readMode && !mobile.restore ? "" : undefined}
+				data-hide-usage={collapsed && !mobile.usage ? "" : undefined}
+			>
 				{zen ? null : (
 					<header className={styles.top}>
 						<button
@@ -426,51 +456,117 @@ export function AscendShell({ route, focus, path }: AppProps<Spot>) {
 						>
 							<MenuIcon />
 						</button>
-						<button
-							aria-label="Home"
-							aria-current={at.view === "home" ? "page" : undefined}
-							className={styles.icon}
-							data-ascend-home-button=""
-							title="Home (Alt+H)"
-							onClick={() => go(HOME)}
-							type="button"
-						>
-							<HomeIcon />
-						</button>
-						<Title shell={shell} />
-						<span className={styles.gap} />
-						<button
-							aria-label="Switch to stock Pi Roam"
-							className={narrow ? styles.icon : styles.menuButton}
-							data-ascend-stock-pi=""
-							title="Switch to stock Pi Roam UI (keeps current session)"
-							onClick={() => {
-								const activeSession = shownSession(at);
-								if (activeSession === undefined) {
-									navigate(homePath([], CodingApp));
-									return;
-								}
-								links.open({ kind: "workspace", workspace: activeSession }, { kind: "app", app: CodingApp });
-							}}
-							type="button"
-						>
-							<OpenInNewIcon />
-							{narrow ? null : "Stock Pi"}
-						</button>
-						<ViewsMenu shell={shell} side="bottom">
-							<AppsIcon />
-							Views
-						</ViewsMenu>
+						{phoneSession ? (
+							<button
+								type="button"
+								className={styles.threadToggle}
+								aria-label={expanded ? "Collapse thread controls" : "Show thread controls"}
+								aria-expanded={expanded}
+								onClick={() => {
+									setExpanded(!expanded);
+									setReading(false);
+								}}
+							>
+								<span>{thread?.name || "Session"}</span>
+								<ExpandMoreIcon />
+							</button>
+						) : null}
+						{!compactHead ? (
+							<>
+								<button
+									aria-label="Home"
+									aria-current={at.view === "home" ? "page" : undefined}
+									className={styles.icon}
+									data-ascend-home-button=""
+									title="Home (Alt+H)"
+									onClick={() => go(HOME)}
+									type="button"
+								>
+									<HomeIcon />
+								</button>
+								<Title shell={shell} />
+								<span className={styles.gap} />
+								<button
+									aria-label="Switch to stock Pi Roam"
+									className={narrow ? styles.icon : styles.menuButton}
+									data-ascend-stock-pi=""
+									title="Switch to stock Pi Roam UI (keeps current session)"
+									onClick={() => {
+										const activeSession = shownSession(at);
+										if (activeSession === undefined) {
+											navigate(homePath([], CodingApp));
+											return;
+										}
+										links.open(
+											{ kind: "workspace", workspace: activeSession },
+											{ kind: "app", app: CodingApp },
+										);
+									}}
+									type="button"
+								>
+									<OpenInNewIcon />
+									{narrow ? null : "Stock Pi"}
+								</button>
+								<ViewsMenu shell={shell} side="bottom">
+									<AppsIcon />
+									Views
+								</ViewsMenu>
+							</>
+						) : thread ? (
+							<SessionMenu session={thread} shell={shell} />
+						) : null}
 					</header>
 				)}
-				{zen ? null : <Tabs shell={shell} />}
-				<main className={styles.main}>{main}</main>
+				{zen || compactHead ? null : <Tabs shell={shell} />}
+				<main
+					ref={mainRef}
+					className={styles.main}
+					onScrollCapture={(e) => {
+						if (
+							!collapsed ||
+							!mobile.reading ||
+							!(e.target instanceof HTMLElement) ||
+							!e.target.matches("[data-transcript-scroller]")
+						)
+							return;
+						const scroller = e.target;
+						const away = scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop;
+						if (away <= 16 && mobile.restore) setReading(false);
+						else if (
+							away > 190 &&
+							mainRef.current?.querySelector("[data-composer][data-empty]:not([data-keyboard-up])") &&
+							(window.innerHeight > 380 || !mainRef.current.querySelector("[data-message]:focus"))
+						)
+							setReading(true);
+					}}
+					onFocusCapture={(e) => {
+						if (readMode && e.target.closest("[data-composer]")) setReading(false);
+					}}
+				>
+					{main}
+					{readMode ? (
+						<button
+							type="button"
+							className={styles.reply}
+							aria-label="Show composer"
+							onClick={() => {
+								const editor = mainRef.current?.querySelector<HTMLElement>("[data-message]");
+								setReading(false);
+								requestAnimationFrame(() => editor?.focus({ preventScroll: true }));
+							}}
+						>
+							<EditIcon />
+						</button>
+					) : null}
+				</main>
 				{zen ? (
 					<button className={styles.exitZen} onClick={() => setZen(false)} type="button">
 						Exit Zen
 					</button>
 				) : narrow ? (
-					<PhoneBar shell={shell} />
+					collapsed && mobile.navigation ? null : (
+						<PhoneBar shell={shell} />
+					)
 				) : (
 					<StatusBar shell={shell} />
 				)}

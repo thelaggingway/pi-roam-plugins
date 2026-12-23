@@ -13,6 +13,8 @@ import {
 	exportThemeJson,
 	type Look,
 	LookPreference,
+	MOBILE_DEFAULTS,
+	MobileLayout,
 	SIDEBAR_DEFAULT,
 	STARTER_PALETTES,
 	sanitizeHexColor,
@@ -23,6 +25,9 @@ import {
 import { FORMAT_NAMES, importTheme } from "./theme-import.ts";
 
 export function Appearance() {
+	const [mobile, setMobile] = usePreference(MobileLayout);
+	const layoutAction = useAction();
+	const layout = (value: typeof MOBILE_DEFAULTS) => void layoutAction.overlap((ctx) => setMobile(value, ctx));
 	const [density, setDensity] = usePreference(ChatDensity);
 	const densityAction = useAction();
 	const changeDensity = (next: string | undefined) => {
@@ -144,6 +149,34 @@ export function Appearance() {
 				</SegmentedControl.Root>
 			</div>
 			<ErrorLine text={densityAction.error} />
+			<hr />
+			<h2>Mobile layout</h2>
+			<p className={styles.quietLine}>Tap the thread title to reveal the full controls and completed tasks.</p>
+			{(
+				[
+					["header", "Compact session header"],
+					["tabs", "Hide the single Chat tab"],
+					["tasks", "Hide completed tasks after 5 seconds"],
+					["navigation", "Hide bottom navigation in sessions"],
+					["adaptive", "Single-line empty composer"],
+					["reading", "Hide idle composer while reading history"],
+					["restore", "Restore composer at latest message"],
+					["usage", "Show model and usage bar"],
+				] as const
+			).map(([key, label]) => (
+				<label key={key} className={styles.setting}>
+					{label}
+					<input
+						type="checkbox"
+						checked={mobile[key]}
+						onChange={(event) => layout({ ...mobile, [key]: event.target.checked })}
+					/>
+				</label>
+			))}
+			<ErrorLine text={layoutAction.error} />
+			<Button type="button" density="compact" hierarchy="secondary" onClick={() => layout(MOBILE_DEFAULTS)}>
+				Reset mobile layout
+			</Button>
 			<hr />
 
 			<h2>Theme presets</h2>
@@ -324,6 +357,7 @@ export function Appearance() {
 						setQuery("");
 						setUrlDraft("");
 						changeDensity("compact");
+						layout(MOBILE_DEFAULTS);
 						update({
 							preset: DEFAULT_LOOK.preset,
 							sidebarWidth: SIDEBAR_DEFAULT,

@@ -683,3 +683,38 @@ it("mobile sidebar: edge swipe, thread long press, dismiss and swipe back", asyn
 		await page.close(context);
 	}
 });
+
+it("phone thread title restores navigation and the mounted draft", async () => {
+	const page = await openPage({ plugins: ["."], as: owner, viewport: PHONE }, context);
+	const { server, browser } = page;
+	try {
+		const store = await thingsStore(server.host, context);
+		const id = await store.makeWorkspace(
+			{
+				kind: SessionWorkspace.name,
+				workspace: store.pi,
+				name: "Phone reading",
+				input: { model: null },
+				by: { kind: "person", person: page.as.person },
+			},
+			context,
+		);
+		await page.open(`/-/session/${id}?app=${AscendApp}`);
+		await browser.wait('document.querySelector("[data-condensed] [data-message]")');
+		await browser.evaluate(
+			`window.savedEditor=document.querySelector('[data-message]');window.savedEditor.focus();document.execCommand('insertText',false,'keep me')`,
+		);
+		await browser.click('[aria-label="Show thread controls"]');
+		await browser.wait('document.querySelector("[data-coding-session-header]")?.offsetHeight > 0');
+		await browser.click('[aria-label="Collapse thread controls"]');
+		await browser.wait('document.querySelector("[data-condensed]")');
+		assert.equal(
+			await browser.evaluate(
+				`window.savedEditor===document.querySelector('[data-message]') && window.savedEditor.innerText.includes('keep me')`,
+			),
+			true,
+		);
+	} finally {
+		await page.close(context);
+	}
+});
