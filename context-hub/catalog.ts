@@ -51,6 +51,7 @@ export function ranked(
 			seen.add(key);
 			const score = Math.max(
 				rankLabel(query, item.label),
+				item.alias ? rankLabel(query, item.alias) : 0,
 				rankLabel(query, item.hint ?? "") * 0.75,
 				rankLabel(query, provider.title) * 0.65,
 			);

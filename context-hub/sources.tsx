@@ -75,7 +75,14 @@ export function Complete({ query, receive, ...where }: CompleteProps) {
 	return (
 		<>
 			{providers.map((provider) => (
-				<Feed {...where} key={provider.id} provider={provider} query="" publish={publish} />
+				<Feed
+					{...where}
+					key={provider.id}
+					provider={provider}
+					inline
+					query={provider.localQuery ? query : ""}
+					publish={publish}
+				/>
 			))}
 		</>
 	);

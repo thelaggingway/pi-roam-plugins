@@ -46,3 +46,9 @@ it("limits and deduplicates hits; stale or removed providers cannot be resurrect
 		80,
 	);
 });
+it("ranks a dynamic slug equally to a display label while preserving the inserted namespace", () => {
+	const item = { id: "vendor-site", label: "Vendor Docs", alias: "vendor-site", text: "@executor:vendor-site" };
+	const results = new Map([[p.id, { items: [item] }]]);
+	assert.equal(ranked([p], results, "vendor-site")[0].score, 100);
+	assert.equal(ranked([p], results, "Vendor Docs")[0].item.text, item.text);
+});

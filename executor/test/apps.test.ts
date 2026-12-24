@@ -4,13 +4,17 @@ import {
 	APP_LIST_PATH,
 	APPS_MAX,
 	appItems,
+	appReferenceText,
 	appsCacheKey,
 	cachedAppsFor,
 	discoverApps,
 	filterApps,
+	filterInlineApps,
+	inlineAppItems,
 	inspectApp,
 	parseAppListResponse,
 	pruneAppsCache,
+	shouldAutoRefreshInline,
 } from "../apps.ts";
 
 const okCli = (payload: unknown) => ({ exitCode: 0, stdout: JSON.stringify(payload), stderr: "" });
@@ -280,7 +284,64 @@ it("filters apps locally and builds harmless single-line reference items", () =>
 		new Map([["memory", { slug: "memory", tools: ["tools.memory.a"], skills: ["boot"], notice: "" }]]),
 	);
 	assert.equal(items[0]?.id, "memory");
-	assert.equal(items[0]?.text, "Executor app: Memory (memory) · 1.0.0");
+	assert.equal(items[0]?.alias, "memory");
+	assert.equal(items[0]?.text, "@executor:memory");
 	assert.equal(items[0]?.text?.includes("\n"), false);
 	assert.match(items[0]?.preview?.split("\n")[0] ?? "", /Slug: memory/);
+	assert.doesNotMatch(items[0]?.text ?? "", /1\.0\.0|Memory/);
+	assert.equal(appReferenceText({ slug: "vendor-site" }), "@executor:vendor-site");
+});
+
+it("filters inline apps locally before bounding to 80 and ranks aliases", () => {
+	const apps = Array.from({ length: 120 }, (_, i) => ({
+		slug: `app-${String(i).padStart(3, "0")}`,
+		name: i === 100 ? "Vendor Docs" : `App ${i}`,
+		version: "1.0.0",
+	}));
+	assert.equal(apps[100]?.slug, "app-100");
+	assert.deepEqual(
+		filterInlineApps(apps, "vendor").map((a) => a.slug),
+		["app-100"],
+	);
+	assert.deepEqual(
+		filterInlineApps(apps, "@executor:app-100").map((a) => a.slug),
+		["app-100"],
+	);
+	assert.equal(filterInlineApps(apps, "").length, 80);
+	const items = inlineAppItems(apps, "vendor");
+	assert.deepEqual(items, [
+		{
+			id: "app-100",
+			label: "Vendor Docs",
+			alias: "app-100",
+			hint: "@executor:app-100",
+			text: "@executor:app-100",
+		},
+	]);
+});
+
+it("decides lazy inline refresh only with both opt-ins, owner, and missing or expired cache", () => {
+	const base = {
+		inline: true,
+		optedIn: true,
+		refreshOptIn: true,
+		owner: true,
+		ready: true,
+		loadedAt: 0,
+		expiresAt: 0,
+		failed: false,
+		attempted: false,
+		now: 1_000,
+	};
+	assert.equal(shouldAutoRefreshInline(base), true);
+	assert.equal(shouldAutoRefreshInline({ ...base, inline: false }), false);
+	assert.equal(shouldAutoRefreshInline({ ...base, inline: undefined }), false);
+	assert.equal(shouldAutoRefreshInline({ ...base, optedIn: false }), false);
+	assert.equal(shouldAutoRefreshInline({ ...base, refreshOptIn: false }), false);
+	assert.equal(shouldAutoRefreshInline({ ...base, owner: false }), false);
+	assert.equal(shouldAutoRefreshInline({ ...base, ready: false }), false);
+	assert.equal(shouldAutoRefreshInline({ ...base, failed: true }), false);
+	assert.equal(shouldAutoRefreshInline({ ...base, attempted: true }), false);
+	assert.equal(shouldAutoRefreshInline({ ...base, loadedAt: 500, expiresAt: 2_000 }), false);
+	assert.equal(shouldAutoRefreshInline({ ...base, loadedAt: 500, expiresAt: 1_000 }), true);
 });

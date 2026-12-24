@@ -227,6 +227,10 @@ describe("executor apps server", () => {
 				assert.equal(failed.expiresAt, 0);
 				assert.match(failed.notice, /unavailable/);
 				assert.doesNotMatch(JSON.stringify(failed), /Not authenticated/);
+				const log = path.join(scratchDir, "calls.log");
+				const prior = readFileSync(log, "utf8");
+				assert.match((await apps.refresh({ lazy: true }, ctx)).notice, /manually/);
+				assert.equal(readFileSync(log, "utf8"), prior);
 				// Stale cache is gone immediately after the failed refresh.
 				assert.deepEqual(apps.apps.value, []);
 				assert.equal(apps.loadedAt.value, 0);

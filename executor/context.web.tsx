@@ -4,13 +4,14 @@ import { useAction, useHeld, useMe } from "@earendil-works/pi-roam/v1/web";
 import { usePreference } from "@earendil-works/pi-roam/v1/web/preferences";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ContextItem, ContextProvider, ContextReport, SourceProps } from "../context-hub/contract.web.ts";
-import { appItems, appReferenceText, filterApps } from "./apps.ts";
+import { appItems, filterApps, inlineAppItems, shouldAutoRefreshInline } from "./apps.ts";
 import {
 	type ExecutorApp,
 	type ExecutorAppInspection,
 	ExecutorApps,
 	ExecutorBridge,
 	ExecutorInlineApps,
+	ExecutorInlineRefresh,
 } from "./contract.ts";
 import { type SearchKind, searchExecutor, validQuery } from "./search.ts";
 
@@ -77,7 +78,7 @@ function Search({ query, report, kind, workspace, session }: SourceProps & { kin
 	);
 }
 
-const APPS_READ = ["apps", "loadedAt"] as const;
+const APPS_READ = ["apps", "loadedAt", "expiresAt"] as const;
 
 /** Subscribes to the owner-only app inventory cache and returns stable empty values when not ready. */
 function useApps() {
@@ -87,8 +88,9 @@ function useApps() {
 	const ready = hold.kind === "ready" ? hold.held : undefined;
 	const apps = ready ? ready.data.apps : EMPTY_APPS;
 	const loadedAt = ready ? ready.data.loadedAt : 0;
+	const expiresAt = ready ? ready.data.expiresAt : 0;
 	const plain = ready?.plain;
-	return { hold, owner, ready, apps, loadedAt, plain };
+	return { hold, owner, ready, apps, loadedAt, expiresAt, plain };
 }
 
 /** Outer scope boundary: changing workspace, session, owner or loaded inventory resets local inspect state. */
@@ -266,7 +268,7 @@ function EmptyRefs({ report }: Pick<SourceProps, "report">) {
 	return null;
 }
 
-// Local inline completion only: reads the already cached inventory; opt-in preference; no network on typing.
+// Matching stays local. Only an explicitly opted-in inline mount may request an inventory refresh.
 // Does not subscribe to ExecutorApps unless opted in AND the caller is the owner.
 function AppRefs(props: SourceProps) {
 	const [inline] = usePreference(ExecutorInlineApps);
@@ -276,9 +278,34 @@ function AppRefs(props: SourceProps) {
 	return <AppRefsSession {...props} />;
 }
 
-function AppRefsSession({ report, workspace, session }: SourceProps) {
-	const { hold, apps, loadedAt } = useApps();
-	const scope = JSON.stringify([workspace, session, loadedAt, apps.length]);
+function AppRefsSession({ report, workspace, session, query, inline }: SourceProps) {
+	const { hold, apps, loadedAt, expiresAt, plain } = useApps();
+	const [refreshOptIn] = usePreference(ExecutorInlineRefresh);
+	const refresh = useAction(hold.kind === "ready" ? hold.held : undefined);
+	const refreshAttempted = useRef(false);
+	const refreshQuery = useRef<string | undefined>(undefined);
+	useEffect(() => {
+		if (!plain || !inline || !refreshOptIn || refreshQuery.current === query) return;
+		refreshQuery.current = query;
+		if (
+			!shouldAutoRefreshInline({
+				inline,
+				optedIn: true,
+				refreshOptIn,
+				owner: true,
+				ready: hold.kind === "ready",
+				loadedAt,
+				expiresAt,
+				failed: false,
+				attempted: refreshAttempted.current,
+				now: Date.now(),
+			})
+		)
+			return;
+		refreshAttempted.current = true;
+		void refresh.run((ctx) => plain.refresh({ lazy: true }, ctx));
+	}, [query, inline, refreshOptIn, hold.kind, plain, loadedAt, expiresAt, refresh]);
+	const scope = JSON.stringify([workspace, session, loadedAt, apps.length, inline === true]);
 	const last = useRef("");
 	useEffect(() => {
 		if (hold.kind !== "ready" || loadedAt === 0) {
@@ -287,17 +314,14 @@ function AppRefsSession({ report, workspace, session }: SourceProps) {
 			report({ items: [] });
 			return;
 		}
-		const items: ContextItem[] = apps.slice(0, 80).map((app) => ({
-			id: app.slug,
-			label: app.name,
-			hint: `Executor app · ${app.slug}`,
-			text: appReferenceText(app),
-		}));
-		const key = JSON.stringify([scope, items]);
+		// Query is local matching only (never forwarded); filter before bounding to 80; typing does not re-report
+		// identical results for the same query.
+		const items: ContextItem[] = inlineAppItems(apps, query);
+		const key = JSON.stringify([scope, query, items]);
 		if (key === last.current) return;
 		last.current = key;
 		report({ items });
-	}, [hold.kind, loadedAt, apps, report, scope]);
+	}, [hold.kind, loadedAt, apps, query, report, scope]);
 	return null;
 }
 
@@ -328,10 +352,11 @@ export const executorSources: ContextProvider[] = [
 	{
 		id: "executor.app-refs",
 		title: "Executor app references",
-		description: "Inline @ references from the cached app inventory (opt-in, no network on typing).",
+		description: "Cached app names and slugs. Enable inline matching in Settings → Executor.",
 		category: "context",
 		surfaces: ["home", "session", "acp"],
 		inline: true,
+		localQuery: true,
 		source: AppRefs,
 	},
 ];

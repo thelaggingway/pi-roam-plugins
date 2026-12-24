@@ -81,3 +81,7 @@ Release gate: 184 passed across 45 suites in an isolated source copy with the de
 Run the Executor tests with `node --import @earendil-works/pi-roam/v1/testing/register --test --test-force-exit executor/test/*.test.ts`. The mock CLI covers owner denial, filtering, bounded pagination, cache expiry, profile isolation and stale refresh/inspection races. Do not supply actual account data as fixtures.
 
 Release validation: 202 checks passed in an isolated source copy, including a temporary Chromium walkthrough with a mock CLI (installed ACP probes excluded). The walkthrough verified no CLI calls on opening the directory, explicit Load, local filtering, Inspect, preview/insert and cached inline matching. After the last selection UI adjustment, the walkthrough passed again. A separate metadata-only replay of the live inventory parsed 56 of 56 entries; this is a snapshot, not a fixed catalog size.
+
+### Inline Executor references — v1.2
+
+`context-hub/test/auto-apps.browser.ts` uses a temporary mock CLI: a cold owner lookup with both preferences enabled loads one inventory, two typed queries select slug-only references, and neither query reaches the CLI. `executor/test/apps-server.test.ts` checks that a failed refresh blocks further automatic retries. Disposable Antigravity and Mistral Vibe mock sessions exercised Settings and Tab completion of `@firecrawl` → `@executor:firecrawl` without opening the directory.

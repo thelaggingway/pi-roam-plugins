@@ -68,8 +68,15 @@ export const ExecutorAppsRefresh = obj({
 });
 export type ExecutorAppsRefresh = Static<typeof ExecutorAppsRefresh>;
 
-/** Personal opt-in for local inline @ matching of cached app names (default off; no network on typing). */
+/** Personal opt-in for local inline @ matching of cached app references (default off; cached only, no network on typing). */
 export const ExecutorInlineApps = executorPlugin.preference<boolean>("inline-apps", {
+	version: 1,
+	schema: bool(),
+	default: false,
+});
+
+/** Separate explicit consent for one lazy inventory refresh when inline @ opens with a missing or expired cache. */
+export const ExecutorInlineRefresh = executorPlugin.preference<boolean>("inline-refresh", {
 	version: 1,
 	schema: bool(),
 	default: false,
@@ -89,7 +96,7 @@ export const ExecutorApps = executorPlugin.remote("apps", {
 		expiresAt: int(),
 	},
 	methods: {
-		refresh: method(obj({}), ExecutorAppsRefresh),
+		refresh: method(obj({ lazy: opt(bool()) }), ExecutorAppsRefresh),
 		inspect: method(obj({ slug: str({ min: 1, max: 80 }) }), ExecutorAppInspection),
 		clear: method(obj({}), bool()),
 	},

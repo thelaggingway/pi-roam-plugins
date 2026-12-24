@@ -8,6 +8,8 @@ export type Category = "models" | "context" | "development" | "apps" | "workflow
 export type ContextItem = {
 	readonly id: string;
 	readonly label: string;
+	/** Local lookup name, ranked alongside the visible label. */
+	readonly alias?: string;
 	readonly hint?: string;
 	/** Plain text reference for the draft. No automatic execution or send. */
 	readonly text?: string;
@@ -28,6 +30,8 @@ export type SourceProps = {
 	readonly session?: SessionId | undefined;
 	readonly conversation?: ConversationKey | undefined;
 	readonly query: string;
+	/** True only while completing a typed @ reference, never in the picker. */
+	readonly inline?: boolean;
 	readonly report: (result: ContextReport) => void;
 };
 export type ContextProvider = {
@@ -41,6 +45,8 @@ export type ContextProvider = {
 	readonly explicit?: boolean;
 	/** Local plain-text results only. Never combine with explicit. */
 	readonly inline?: boolean;
+	/** Opt in to local filtering before the result limit. Never forward typed text. */
+	readonly localQuery?: boolean;
 };
 const hub = plugin("context-hub");
 export const ContextProviders = hub.registry<readonly ContextProvider[], readonly ContextProvider[]>("providers", {

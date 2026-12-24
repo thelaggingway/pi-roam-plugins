@@ -12,6 +12,7 @@ import {
 	ExecutorApps,
 	ExecutorBridge,
 	ExecutorInlineApps,
+	ExecutorInlineRefresh,
 	type ExecutorLoginState,
 	type ExecutorStatus,
 } from "./contract.ts";
@@ -49,6 +50,7 @@ function ExecutorSettings() {
 	const [injectPrompt, setInjectPrompt] = useState(true);
 	const [notice, setNotice] = useState<string>();
 	const [inlineApps, setInlineApps] = usePreference(ExecutorInlineApps);
+	const [inlineRefresh, setInlineRefresh] = usePreference(ExecutorInlineRefresh);
 	const [appsNotice, setAppsNotice] = useState<string>();
 	const appsHold = useHeld(ExecutorApps, NO_PARAMS, ["apps", "loadedAt"] as const);
 	const appsPlain = appsHold.kind === "ready" ? appsHold.held.plain : undefined;
@@ -362,7 +364,25 @@ function ExecutorSettings() {
 						}}
 						type="checkbox"
 					/>
-					<span>Enable opt-in inline @ matching of cached app names in Pi and ACP (after loading the cache)</span>
+					<span>Suggest Executor apps inline in Pi and ACP (e.g. @firecrawl → @executor:firecrawl)</span>
+				</label>
+				<label style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "0.88rem" }}>
+					<input
+						checked={inlineRefresh}
+						onChange={async (e) => {
+							const next = e.currentTarget.checked;
+							try {
+								await setInlineRefresh(next, BACKGROUND_CONTEXT);
+							} catch {
+								setAppsNotice("Could not save inline refresh preference.");
+							}
+						}}
+						type="checkbox"
+					/>
+					<span>
+						Refresh missing or expired app lists on first inline lookup. Search text stays local. After a failure,
+						refresh manually.
+					</span>
 				</label>
 				{appsNotice ? <span style={{ fontSize: "0.86rem", color: "#15803d" }}>{appsNotice}</span> : null}
 				<ErrorLine text={appsRefreshAction.error || appsClearAction.error} />

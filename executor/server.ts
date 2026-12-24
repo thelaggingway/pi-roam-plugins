@@ -56,6 +56,7 @@ import {
 	type ExecutorCliResult,
 	ExecutorConfig,
 	ExecutorInlineApps,
+	ExecutorInlineRefresh,
 	type ExecutorLoginState,
 	type ExecutorStatus,
 } from "./contract.ts";
@@ -261,7 +262,7 @@ const bridgeAccess: Admit<typeof ExecutorBridge, PiRoamPrincipal> = (_params, pr
 };
 
 export default defineFacet((host, self) => {
-	self.contribute(Preferences, [ExecutorInlineApps]);
+	self.contribute(Preferences, [ExecutorInlineApps, ExecutorInlineRefresh]);
 	// This host instance's app inventory cache (in-memory only; TTL and key isolation via apps.ts helpers).
 	const appsCache = new Map<string, AppsCacheEntry>();
 	const cachedAppsSnapshot = (key: string) => {
@@ -360,7 +361,7 @@ export default defineFacet((host, self) => {
 	// Each key has an epoch and data version: clear/profile switches bump the epoch (invalidating pending CLI work);
 	// cache mutations bump the data version (invalidating pending inspections even for the same slug).
 	type Flight<T> = { readonly promise: Promise<T>; readonly epoch: number };
-	type CacheSignal = { epoch: number; dataVersion: number };
+	type CacheSignal = { epoch: number; dataVersion: number; manualOnly?: boolean };
 	const refreshInFlight = new Map<string, Flight<ExecutorAppsRefresh>>();
 	const inspectInFlight = new Map<string, Flight<ExecutorAppInspection>>();
 	const refreshSignals = new Map<string, CacheSignal>();
@@ -465,13 +466,20 @@ export default defineFacet((host, self) => {
 				apps: self.derive([appsState], ([now]) => now.apps),
 				loadedAt: self.derive([appsState], ([now]) => now.loadedAt),
 				expiresAt: self.derive([appsState], ([now]) => now.expiresAt),
-				refresh: async () => {
+				refresh: async ({ lazy }) => {
 					ensureOwner();
 					const cfg = store.config.value;
 					const cacheKey = key();
 					// Epoch lives under the cache key so a profile switch cannot collide with in-flight work.
 					const signal = signalOf(refreshSignals, cacheKey);
 					const epoch = signal.epoch;
+					// Even a fresh autocomplete mount must not retry a failed or paused CLI call.
+					if (lazy) {
+						if (signal.manualOnly)
+							return { apps: [], loadedAt: 0, expiresAt: 0, notice: "Refresh the inventory manually." };
+						const fresh = cached();
+						if (fresh.loadedAt) return { ...fresh, apps: [...fresh.apps], notice: "" };
+					}
 					const pending = refreshInFlight.get(cacheKey);
 					if (pending && pending.epoch === epoch) return await pending.promise;
 					const task = (async (): Promise<ExecutorAppsRefresh> => {
@@ -482,6 +490,7 @@ export default defineFacet((host, self) => {
 							return { apps: [], loadedAt: 0, expiresAt: 0, notice: "App inventory changed; refresh again." };
 						}
 						const now = Date.now();
+						signal.manualOnly = !discovered.ok;
 						if (!discovered.ok) {
 							// Failed refreshes never retain stale inventory for inline matching.
 							appsCache.delete(cacheKey);

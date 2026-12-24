@@ -369,10 +369,9 @@ export async function inspectApp(
 	return { slug, tools, skills, notice };
 }
 
-/** Harmless single-line reference metadata inserted into a draft from cached app names. */
-export function appReferenceText(app: ExecutorApp): string {
-	const version = app.version ? ` · ${app.version}` : "";
-	return `Executor app: ${app.name} (${app.slug})${version}`;
+/** Single-line draft reference for an app: exactly `@executor:<slug>` (metadata stays preview-only). */
+export function appReferenceText(app: Pick<ExecutorApp, "slug">): string {
+	return `@executor:${app.slug}`;
 }
 
 /** Local-only browse filtering over cached apps (case-insensitive name/slug/version match). */
@@ -404,9 +403,56 @@ export function appItems(
 		return {
 			id: app.slug,
 			label: app.name,
+			alias: app.slug,
 			hint: app.version ? `Executor app · ${app.slug} · ${app.version}` : `Executor app · ${app.slug}`,
 			preview: lines.join("\n").slice(0, 4096),
 			text: appReferenceText(app),
 		};
 	});
+}
+
+/** Extracts the local matching query from an actual inline query (supports typing `@executor:`). */
+export function inlineQueryForApps(query: string): string {
+	const trimmed = query.trim();
+	return /^@?executor:/i.test(trimmed) ? trimmed.replace(/^@?executor:/i, "") : trimmed;
+}
+
+/** Local-only inline matching over cached apps: matches name, slug, or executor-prefixed slug. */
+export function filterInlineApps(apps: readonly ExecutorApp[], query: string): ExecutorApp[] {
+	const needle = inlineQueryForApps(query).toLowerCase();
+	if (!needle) return apps.slice(0, 80);
+	return apps
+		.filter((app) =>
+			[app.name, app.slug, `executor:${app.slug}`].some((field) => field.toLowerCase().includes(needle)),
+		)
+		.slice(0, 80);
+}
+
+/** Local-only inline items: filter before bounding to 80; alias is the app slug; text is the reference. */
+export function inlineAppItems(apps: readonly ExecutorApp[], query: string): ContextItem[] {
+	return filterInlineApps(apps, query).map((app) => ({
+		id: app.slug,
+		label: app.name,
+		alias: app.slug,
+		hint: `@executor:${app.slug}`,
+		text: appReferenceText(app),
+	}));
+}
+
+/** Whether an actual inline mount should lazily refresh its cache once (explicit separate consent required). */
+export function shouldAutoRefreshInline(state: {
+	readonly inline?: boolean;
+	readonly optedIn: boolean;
+	readonly refreshOptIn: boolean;
+	readonly owner: boolean;
+	readonly ready: boolean;
+	readonly loadedAt: number;
+	readonly expiresAt: number;
+	readonly failed: boolean;
+	readonly attempted: boolean;
+	readonly now: number;
+}): boolean {
+	if (state.inline !== true || !state.optedIn || !state.refreshOptIn || !state.owner || !state.ready) return false;
+	if (state.attempted || state.failed) return false;
+	return state.loadedAt === 0 || !(Number.isSafeInteger(state.expiresAt) && state.expiresAt > state.now);
 }
