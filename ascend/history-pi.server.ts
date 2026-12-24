@@ -25,7 +25,8 @@ export async function readPi(root: Root, id: string) {
 		const conv = await root.get(AgentConversation, { session, conversation: ROOT_MAIN });
 		try {
 			if (!conv.entries) throw forbidden("Cannot read transcript");
-			let turns = 0,
+			let completed = "",
+				turns = 0,
 				last = 0,
 				seed = "",
 				request = "",
@@ -41,6 +42,8 @@ export async function readPi(root: Root, id: string) {
 					last = entry.id;
 					const author = inputAuthor(entry);
 					if (author?.kind === "person") {
+						if (request && reply) completed = `Request: ${clip(request, 1180)}\nReply: ${clip(reply, 800)}`;
+						if (author.person !== root.principal.person) completed = "";
 						const msg = entry.model?.[0];
 						const part =
 							msg?.role === "user" && typeof msg.content !== "string"
@@ -70,7 +73,7 @@ export async function readPi(root: Root, id: string) {
 			}
 			const info = ws.info.value;
 			if (!info.present) throw forbidden("Session unavailable");
-			const excerpt = request && reply ? `Request: ${clip(request, 1180)}\nReply: ${clip(reply, 800)}` : "";
+			const excerpt = request && reply ? `Request: ${clip(request, 1180)}\nReply: ${clip(reply, 800)}` : completed;
 			return { name: info.name, seed, excerpt, revision: String(last), turns };
 		} finally {
 			conv.release();

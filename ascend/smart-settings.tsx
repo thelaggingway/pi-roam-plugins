@@ -41,9 +41,14 @@ export function SmartSettings({ shell, known, back }: Props) {
 				back={() => setHistory(false)}
 			/>
 		);
-	const save = async (config: SmartConfig) => {
-		const result = await action.run((ctx) => mine.plain.saveSmart({ json: JSON.stringify(config) }, ctx));
-		if (result.kind === "done") back();
+	const save = async (config: SmartConfig, review = false) => {
+		const result = await action.run((ctx) =>
+			mine.plain.saveSmart({ json: JSON.stringify(config), provision: true }, ctx),
+		);
+		if (result.kind === "done") {
+			if (review) setHistory(true);
+			else back();
+		}
 	};
 	return (
 		<>
@@ -69,7 +74,12 @@ function Editor({
 	back,
 	save,
 	pending,
-}: Props & { history: () => void; json: string; save: (config: SmartConfig) => Promise<void>; pending: boolean }) {
+}: Props & {
+	history: () => void;
+	json: string;
+	save: (config: SmartConfig, review?: boolean) => Promise<void>;
+	pending: boolean;
+}) {
 	const load = useAction();
 	const more = shell.sessions.more;
 	const [original] = useState(json);
@@ -86,7 +96,7 @@ function Editor({
 	const duplicate = rules.some((item) => item.name.toLowerCase() === custom.toLowerCase());
 	const invalid = rules.find((item) => item.enabled && !item.description.trim());
 	const dirty = JSON.stringify(config) !== JSON.stringify(initial);
-	const missingEngine = !!config.acp && !config.engine;
+	const automatic = !config.engine && (config.acp || config.labels || config.titles);
 	const stale = json !== original && !pending;
 	const add = () => {
 		update({ rules: [...rules, { name: custom, description: "", enabled: true }] });
@@ -99,7 +109,7 @@ function Editor({
 			data-ascend-smart=""
 			onSubmit={(event) => {
 				event.preventDefault();
-				if (!invalid && !stale && !missingEngine) void save(config);
+				if (!invalid && !stale) void save(config);
 			}}
 		>
 			<div className={styles.smartPanel}>
@@ -142,7 +152,7 @@ function Editor({
 						value={config.engine ?? ""}
 						onChange={(event) => update({ engine: event.currentTarget.value })}
 					>
-						<option value="">None · Pi history uses each session’s own worker</option>
+						<option value="">Automatic · create a private Qwen4 worker</option>
 						{config.engine && !shell.sessions.rows.some((row) => row.id === config.engine) && (
 							<option value={config.engine}>Saved session (not loaded)</option>
 						)}
@@ -166,16 +176,20 @@ function Editor({
 				)}
 				<ErrorLine text={load.error} />
 				<p className={styles.quietLine}>
-					Choose a dedicated private local Pi session set to @qwen4-bless. After reload, send it one short message
-					to start the worker. It also generates automatic Pi titles regardless of the source model and processes
-					ACP and history excerpts without adding chat messages. Automation keeps the selected worker awake until
-					you turn it off or change workers.
+					{automatic
+						? "Saving creates a private local @qwen4-bless session and sends one short startup request. No manual setup needed."
+						: config.engine
+							? "Automation keeps the selected worker awake. After a restart, send it one short message to resume."
+							: "Turn on automation to set up a dedicated worker, or use each Pi session’s own worker for review."}
 				</p>
-				{missingEngine && <p role="alert">Choose a worker before enabling ACP automation.</p>}
-				<Button type="button" hierarchy="secondary" disabled={pending || dirty || stale} onClick={history}>
-					Review existing sessions…
+				<Button
+					type="button"
+					hierarchy="secondary"
+					disabled={pending || !!invalid || stale}
+					onClick={() => (dirty ? void save(config, true) : history())}
+				>
+					{dirty ? "Save & review existing sessions…" : "Review existing sessions…"}
 				</Button>
-				{dirty && <p className={styles.quietLine}>Save or discard changes before reviewing existing sessions.</p>}
 				<label>
 					Minimum confidence · {Math.round(config.threshold * 100)}%
 					<input
@@ -280,7 +294,7 @@ function Editor({
 				<Button type="button" hierarchy="secondary" disabled={pending} onClick={back}>
 					Cancel
 				</Button>
-				<Button type="submit" pending={pending} disabled={!!invalid || stale || missingEngine}>
+				<Button type="submit" pending={pending} disabled={!!invalid || stale}>
 					Save settings
 				</Button>
 			</div>

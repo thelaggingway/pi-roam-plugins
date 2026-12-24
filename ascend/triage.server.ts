@@ -1,6 +1,7 @@
 import { json } from "@earendil-works/pi-roam/v1";
 import { callerKey, OwnerAccess, ServerRuntime } from "@earendil-works/pi-roam/v1/server";
 import { createHistory } from "./history.server.ts";
+import { provision } from "./provision.server.ts";
 import { defaults } from "./smart-config.ts";
 import { classifyChanges, manualChanges, validSmart } from "./smart-policy.ts";
 // What people keep about their sessions, in two tables: a row per person and session, a row per person and group. A row
@@ -467,9 +468,13 @@ export function serveTriage(host: FacetHost<PiRoamPrincipal>): void {
 				smart: self.derive([config], ([now]) => now.rows[0]?.json ?? ""),
 				smartOwner: self.derive([access.owner], ([owner]) => owner === true),
 				...createHistory(runtime.value, person),
-				saveSmart: ({ json }, ctx) => {
+				saveSmart: async ({ json, provision: setup }, ctx) => {
 					const cfg = validSmart(json);
 					if (!cfg || access.owner.value !== true) throw invalid("args", "Invalid automation settings");
+					if (setup && !cfg.engine && (cfg.acp || cfg.titles || cfg.labels)) {
+						const engine = await runtime.value.host.root((root) => provision(runtime.value, person, root), ctx);
+						return store.saveSmart({ person, json: JSON.stringify({ ...cfg, engine }) }, ctx);
+					}
 					return store.saveSmart({ person, json }, ctx);
 				},
 				rows: self.derive([rows], ([now]) => now.rows),

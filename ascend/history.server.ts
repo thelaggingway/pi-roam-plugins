@@ -197,7 +197,7 @@ export async function automaticPi(
 	const { person, store } = await smartAccess(session, root);
 	const { due, json } = await store.smartState({ person, session, entry: args.entry }, root);
 	const cfg = validSmart(json);
-	if (!due || !cfg) return null;
+	if (!due || !cfg || cfg.engine === session) return null;
 	const target = { person, session, acp: false };
 	const state = await inspect(root, target);
 	if (state.last !== args.entry || state.json !== json) return null;

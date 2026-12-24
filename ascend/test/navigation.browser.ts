@@ -753,6 +753,14 @@ it("edits smart label descriptions without enabling external requests", async ()
 			),
 			27,
 		);
+		const toggles = `[...document.querySelectorAll('[data-ascend-smart] input[type=checkbox]')].slice(0,3)`;
+		await browser.evaluate(`${toggles}.forEach(t=>t.click())`);
+		await browser.wait(`document.querySelector('[data-ascend-smart]')?.innerText.includes('Save & review')`);
+		assert.equal(
+			await browser.evaluate(`document.querySelector('[data-ascend-smart] button[type=submit]').disabled`),
+			false,
+		);
+		await browser.evaluate(`${toggles}.forEach(t=>t.click())`);
 		await browser.type("[data-ascend-smart] textarea", "New criterion");
 		await press("[data-ascend-smart] button", "Save settings");
 		await browser.wait(`document.querySelector('[data-ascend-labels]')`);

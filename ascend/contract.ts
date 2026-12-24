@@ -113,7 +113,7 @@ export const MyTriage = ascendPlugin.remote("my-triage", {
 			obj({ name: str(), title: str(), labels: LABELS_CHANGE.labels, token: str(), note: str() }),
 		),
 		applyPreview: method(obj({ token: str({ min: 1, max: 80 }) })),
-		saveSmart: method(obj({ json: str({ max: 64000 }) })),
+		saveSmart: method(obj({ json: str({ max: 64000 }), provision: opt(bool()) })),
 		set: method(obj(TRIAGE_CHANGE)),
 		wake: method(obj({ session: SessionId, until: int() })),
 		/** Replaces the manual labels attached to one session. */

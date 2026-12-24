@@ -47,7 +47,9 @@ export function History({ shell, config, back, preview, apply }: Props) {
 	const sessionsNow: Session[] = reviews
 		? []
 		: [
-				...sessions.rows.map(({ id, name, projectName, at }) => ({ id, name, projectName, at, acp: false })),
+				...sessions.rows
+					.filter((row) => row.id !== config.engine)
+					.map(({ id, name, projectName, at }) => ({ id, name, projectName, at, acp: false })),
 				...acpSessions.map(({ id, name, projectName, updatedAt }) => ({
 					id,
 					name,

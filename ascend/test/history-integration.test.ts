@@ -161,3 +161,31 @@ it("previews a private Pi conversation without mutating it or exposing provider 
 		await server.close(context);
 	}
 });
+
+it("creates a private local processing session from the owner-selected provider on save", async () => {
+	const server = await testServer({ plugins: [".", TEST_MODEL_PROVIDER] }, context);
+	try {
+		const { provision } = await import("../provision.server.ts");
+		const alice = await owner(server, context);
+		const store = await thingsStore(server.host, context);
+		const provider = await testModelProvider(server, { workspace: store.pi, by: alice, script: ["Ready"] }, context);
+		const runtime = (await server.host.registry(ServerRuntime, context)).value;
+		const session = await server.host.root(
+			(root) => provision(runtime, alice.person, root, async () => ({ provider, model: "faux-1" })),
+			context,
+		);
+		await (await server.client(alice, context)).root(async (ctx) => {
+			const info = (await ctx.get(Workspace, { workspace: session })).info.value;
+			assert.ok(info.present && info.private && info.name === "Smart titles & labels");
+			const conv = await ctx.get(AgentConversation, { session, conversation: ROOT_MAIN });
+			for (let i = 0; i < 100; i++) {
+				const entries = await conv.entries!({ order: "ascending", limit: 30 }, ctx);
+				if (JSON.stringify(entries).includes('"text":"Ready"')) return;
+				await new Promise((r) => setTimeout(r, 100));
+			}
+			assert.fail("No startup answer");
+		}, context);
+	} finally {
+		await server.close(context);
+	}
+});

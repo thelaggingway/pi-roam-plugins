@@ -65,13 +65,14 @@ test("bounded excerpt; never pair a pending or foreign request with a previous r
 	const { root } = mock([ask(1, "x".repeat(3000)), answer(2, "y".repeat(3000))]);
 	const { excerpt } = await readPi(root, "id");
 	assert.ok(excerpt.length <= 2000 && excerpt.endsWith("y".repeat(800)));
-	for (const extra of [
-		[ask(3, "pending")],
-		[ask(3, "foreign", "other"), answer(4, "private")],
-		[ask(3, "failed"), answer(4, "error", "error")],
-	]) {
-		assert.equal((await readPi(mock([ask(1, "old"), answer(2, "old"), ...extra]).root, "id")).excerpt, "");
+	const prior = [ask(1, "old"), answer(2, "old")];
+	for (const unfinished of [[ask(3, "pending")], [ask(3, "failed"), answer(4, "error", "error")]]) {
+		assert.equal((await readPi(mock([...prior, ...unfinished]).root, "id")).excerpt, "Request: old\nReply: old");
 	}
+	assert.equal(
+		(await readPi(mock([...prior, ask(3, "foreign", "other"), answer(4, "private")]).root, "id")).excerpt,
+		"",
+	);
 });
 test("reject service principals and preserve manual renames", async () => {
 	const service = mock([], "server");
