@@ -95,3 +95,7 @@ Combined release gate: 208/208 checks passed across 46 suites in an isolated sou
 ### Session references — v1.3
 
 `context-hub/test/places.browser.ts` creates a project and a named Pi session, then inserts `@session:deploy-fix` on Home. `hub.browser.ts` checks native chips separately. `named.test.ts` covers Unicode, collisions and filtering beyond 80 entries. Both disposable ACP mock walkthroughs selected a workspace session with `@acp` and verified slug-only insertion without sending. Isolated `npm run test:context`: 16/16 passed. The Executor inventory browser test also passed separately after stalling in the first parallel run.
+
+### Project references — v1.3
+
+The expanded `context-hub/test/places.browser.ts` uses a temporary project with a session, plus mock Antigravity and Mistral Vibe providers. It checks both `@project:shop-portal` and `@session:deploy-fix` in all three editors. The native test explicitly selects the Context group, not the built-in workspace chip of the same name. Full isolated suite: 211/211 across 46 suites, excluding installed-binary probes. No live prompts.

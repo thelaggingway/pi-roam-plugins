@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | composer | `composer.presets` | Native Home/session: alias then explicit apply. ACP keeps its own matching-provider presets. |
 | acp | `acp.sessions`, `acp.models` | Visible workspace sessions as `@acp:<slug>`; selected category for cached authenticated model metadata, not a model switch. |
-| ascend | `ascend.sessions`, `ascend.projects`, `ascend.devices`, `ascend.linked-pulls` | Named Pi sessions across accessible projects as `@session:<slug>` (native inline chips take precedence for siblings), accessible projects, ready machines, and local session-linked PR/repository URLs. No GitHub refresh. |
+| ascend | `ascend.sessions`, `ascend.projects`, `ascend.devices`, `ascend.linked-pulls` | Named Pi sessions across accessible projects as `@session:<slug>` (native inline chips take precedence for siblings), accessible projects as `@project:<slug>` alongside native workspace chips, ready machines, and local session-linked PR/repository URLs. No GitHub refresh. |
 | checkpoints | `checkpoints.snapshots`, `checkpoints.revisions` | Native session snapshot/tree references; explicit Pi VCS lookup for current conversation branch, up to 40 stack entries and working paths. No patches or file content. |
 | context-hub | `context-hub.plugins` | Explicit loaded plugin metadata via owner control API. |
 | fleet.instabox | `fleet-instabox.devices` | Owner-only, inline and browser. Matches visible registered VM names locally; inserts `@instabox:<name-slug>` with an ID suffix for otherwise ambiguous names. No VM probes. |

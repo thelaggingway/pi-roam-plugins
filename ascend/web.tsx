@@ -52,6 +52,7 @@ export default defineFacet((host, self) => {
 			category: "development",
 			surfaces: ["home", "session", "acp"],
 			inline: true,
+			localQuery: true,
 			source: Projects,
 		},
 		{

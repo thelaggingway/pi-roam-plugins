@@ -41,7 +41,7 @@ export function SessionReferences({ report, session, workspace, query, inline, s
 	}, [pi, rows, places.kind, session, workspace, query, inline, surface, report]);
 	return null;
 }
-export function Projects({ report, session, workspace }: SourceProps) {
+export function Projects({ report, session, workspace, query }: SourceProps) {
 	const pi = usePi();
 	const places = useRolePlaces(pi, ANY_PLACE);
 	const rows = places.kind === "ready" ? places.rows : undefined;
@@ -52,25 +52,23 @@ export function Projects({ report, session, workspace }: SourceProps) {
 			return;
 		}
 		const path = rows.find((row) => row.workspace === (session ?? workspace))?.path;
-		const items: ContextItem[] = [];
-		for (const row of rows) {
-			if (row.kind !== Project.name) continue;
-			const current = row.workspace === workspace || path?.some((part) => part.workspace === row.workspace);
-			if (!current && items.length >= 80) continue;
-			const name = row.path.map((part) => part.name).join(" / ") || row.name;
-			const item = {
-				id: row.workspace,
-				label: row.name,
-				hint: current ? `Current project · ${name}` : name,
-				text: `Project: ${name} (${row.workspace})`,
-				open: () => links.open({ kind: "workspace", workspace: row.workspace }, { kind: "app", app: CodingApp }),
-				openLabel: "Open project",
-			};
-			if (current) items.unshift(item);
-			else items.push(item);
-		}
-		report({ items: items.slice(0, 80) });
-	}, [rows, places.kind, session, workspace, links, report]);
+		const projects = rows
+			.filter((row) => row.kind === Project.name)
+			.map((row) => {
+				const current = row.workspace === workspace || path?.some((part) => part.workspace === row.workspace);
+				const name = row.path.map((part) => part.name).join(" / ") || row.name;
+				return {
+					id: row.workspace,
+					name: row.name,
+					current,
+					hint: current ? `Current project · ${name}` : name,
+					open: () => links.open({ kind: "workspace", workspace: row.workspace }, { kind: "app", app: CodingApp }),
+					openLabel: "Open project",
+				};
+			});
+		projects.sort((a, b) => Number(!!b.current) - Number(!!a.current));
+		report({ items: namedReferences("project", "Projects", projects, query) });
+	}, [rows, places.kind, session, workspace, links, report, query]);
 	return null;
 }
 

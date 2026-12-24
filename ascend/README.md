@@ -20,3 +20,7 @@ Hover over a sidebar row to snooze or settle it without leaving your current thr
 ### Session discovery
 
 Context Hub offers named Pi sessions from the reader’s role-visible directory. Native inline results leave nearby sessions to Pi chips; other projects offer editable `@session:<slug>` labels. No transcript is read.
+
+### Project discovery
+
+Type a project name after `@` and select the Projects result for a plain `@project:<slug>` reference. Only role-visible coding projects are listed. Matching precedes the 80-result cap. Native workspace chips and the explicit **Open project** action remain separate.
