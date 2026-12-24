@@ -43,6 +43,58 @@ export const ExecutorCliResult = obj({
 });
 export type ExecutorCliResult = Static<typeof ExecutorCliResult>;
 
+/** Safe, owner-filtered app reference metadata (never source, config, account, or credential fields). */
+export const ExecutorApp = obj({
+	slug: str({ min: 1, max: 80 }),
+	name: str({ min: 1, max: 120 }),
+	version: str({ max: 64 }),
+});
+export type ExecutorApp = Static<typeof ExecutorApp>;
+
+/** On-demand discovery-only app details: tool paths and skill names, never schemas, descriptions, or content. */
+export const ExecutorAppInspection = obj({
+	slug: str({ min: 1, max: 80 }),
+	tools: arr(str({ max: 300 }), { max: 100 }),
+	skills: arr(str({ max: 100 }), { max: 100 }),
+	notice: str({ max: 300 }),
+});
+export type ExecutorAppInspection = Static<typeof ExecutorAppInspection>;
+
+export const ExecutorAppsRefresh = obj({
+	apps: arr(ExecutorApp, { max: 200 }),
+	loadedAt: int(),
+	expiresAt: int(),
+	notice: str({ max: 300 }),
+});
+export type ExecutorAppsRefresh = Static<typeof ExecutorAppsRefresh>;
+
+/** Personal opt-in for local inline @ matching of cached app names (default off; no network on typing). */
+export const ExecutorInlineApps = executorPlugin.preference<boolean>("inline-apps", {
+	version: 1,
+	schema: bool(),
+	default: false,
+});
+
+/** Owner-only server-side app inventory cache and discovery-only inspection (no raw CLI output exposed). */
+export const ExecutorApps = executorPlugin.remote("apps", {
+	version: 1,
+	params: {},
+	hostAddress: () => Server(),
+	admission: obj({
+		isOwner: bool(),
+	}),
+	state: {
+		apps: arr(ExecutorApp, { max: 200 }),
+		loadedAt: int(),
+		expiresAt: int(),
+	},
+	methods: {
+		refresh: method(obj({}), ExecutorAppsRefresh),
+		inspect: method(obj({ slug: str({ min: 1, max: 80 }) }), ExecutorAppInspection),
+		clear: method(obj({}), bool()),
+	},
+});
+
 export const ExecutorBridge = executorPlugin.remote("bridge", {
 	version: 1,
 	params: {},

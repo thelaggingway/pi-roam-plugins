@@ -31,12 +31,31 @@ import {
 	str,
 } from "@earendil-works/pi-roam/v1";
 import { callerKey, OwnerAccess, WorkspaceKindOf } from "@earendil-works/pi-roam/v1/server";
+import { Preferences } from "@earendil-works/pi-roam/v1/server/preferences";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import {
+	APP_INSPECTION_SKILLS_TIMEOUT_MS,
+	APP_INVENTORY_TTL_MS,
+	APPS_CACHE_ENTRIES_MAX,
+	type AppRun,
+	type AppsCacheEntry,
+	appsCacheKey,
+	cachedAppsFor,
+	discoverApps,
+	inspectApp,
+	pruneAppsCache,
+	safeSlug,
+} from "./apps.ts";
+import {
 	DEFAULT_EXECUTOR_HOST,
+	type ExecutorApp,
+	type ExecutorAppInspection,
+	ExecutorApps,
+	type ExecutorAppsRefresh,
 	ExecutorBridge,
 	type ExecutorCliResult,
 	ExecutorConfig,
+	ExecutorInlineApps,
 	type ExecutorLoginState,
 	type ExecutorStatus,
 } from "./contract.ts";
@@ -79,6 +98,9 @@ const ExecutorStore = executorPlugin.local("store", {
 		verifyExclusiveOwner: method(obj({ session: str() }), bool()),
 	},
 });
+
+// Server-side app inventory cache lives only in process RAM per host instance, isolated by owner + host + profile,
+// with a TTL. Raw CLI responses are never stored; only sanitized metadata from apps.ts is retained.
 
 function resolveExecutorBinary(override: string): string {
 	const trimmed = override.trim();
@@ -238,7 +260,29 @@ const bridgeAccess: Admit<typeof ExecutorBridge, PiRoamPrincipal> = (_params, pr
 	return constant(deny("executor: unauthorized caller"));
 };
 
-export default defineFacet((host) => {
+export default defineFacet((host, self) => {
+	self.contribute(Preferences, [ExecutorInlineApps]);
+	// This host instance's app inventory cache (in-memory only; TTL and key isolation via apps.ts helpers).
+	const appsCache = new Map<string, AppsCacheEntry>();
+	const cachedAppsSnapshot = (key: string) => {
+		const now = Date.now();
+		const entries = pruneAppsCache([...appsCache.values()], now, APPS_CACHE_ENTRIES_MAX);
+		appsCache.clear();
+		for (const entry of entries) appsCache.set(entry.key, entry);
+		return cachedAppsFor(entries, key, now);
+	};
+	const storeAppsSnapshot = (entry: AppsCacheEntry): void => {
+		const now = Date.now();
+		const entries = pruneAppsCache(
+			[...appsCache.values()].filter((kept) => kept.key !== entry.key),
+			now,
+			APPS_CACHE_ENTRIES_MAX - 1,
+		);
+		appsCache.clear();
+		appsCache.set(entry.key, entry);
+		for (const kept of entries) appsCache.set(kept.key, kept);
+	};
+
 	host.serve(ExecutorStore, (_params, self) => {
 		const table = self.table(ConfigTable);
 		const config = self.writable<ExecutorConfig>(DEFAULT_CONFIG);
@@ -297,6 +341,246 @@ export default defineFacet((host) => {
 		}
 		return idleLoginState();
 	};
+
+	// Resolves the configured CLI for fixed read-only discovery/app calls; flags stay server-controlled.
+	const appRunner = (cfg: ExecutorConfig, options: { readonly timeoutMs?: number } = {}): AppRun => {
+		return async ({ subcommand, args, stdin }) => {
+			if (subcommand !== "call" && subcommand !== "search" && subcommand !== "skills") {
+				throw new Error("Disallowed discovery subcommand");
+			}
+			const binary = resolveExecutorBinary(cfg.binaryPath);
+			const fullArgs = [subcommand, "--host", cfg.host || DEFAULT_EXECUTOR_HOST];
+			if (cfg.profile.trim() !== "") fullArgs.push("--profile", cfg.profile.trim());
+			fullArgs.push(...args);
+			return await runCliProcess(binary, fullArgs, stdin, options.timeoutMs ?? CLI_TIMEOUT_MS);
+		};
+	};
+
+	// Concurrency guards prevent duplicate in-flight CLI work (deliberate Refresh, on-demand Inspect).
+	// Each key has an epoch and data version: clear/profile switches bump the epoch (invalidating pending CLI work);
+	// cache mutations bump the data version (invalidating pending inspections even for the same slug).
+	type Flight<T> = { readonly promise: Promise<T>; readonly epoch: number };
+	type CacheSignal = { epoch: number; dataVersion: number };
+	const refreshInFlight = new Map<string, Flight<ExecutorAppsRefresh>>();
+	const inspectInFlight = new Map<string, Flight<ExecutorAppInspection>>();
+	const refreshSignals = new Map<string, CacheSignal>();
+	const inspectSignals = new Map<string, CacheSignal>();
+	const signalOf = (signals: Map<string, CacheSignal>, flightKey: string): CacheSignal => {
+		let signal = signals.get(flightKey);
+		if (!signal) {
+			signal = { epoch: 0, dataVersion: 0 };
+			signals.set(flightKey, signal);
+		}
+		return signal;
+	};
+	const bumpEpoch = (flightKey: string): void => {
+		const signal = signalOf(refreshSignals, flightKey);
+		signal.epoch += 1;
+		signal.dataVersion += 1;
+		refreshInFlight.delete(flightKey);
+	};
+	const bumpInspectEpoch = (prefix: string): void => {
+		for (const [flightKey, signal] of inspectSignals) {
+			if (!flightKey.startsWith(prefix)) continue;
+			signal.epoch += 1;
+			signal.dataVersion += 1;
+			inspectInFlight.delete(flightKey);
+		}
+	};
+	const bumpDataVersion = (flightKey: string): void => {
+		signalOf(refreshSignals, flightKey).dataVersion += 1;
+		signalOf(inspectSignals, flightKey).dataVersion += 1;
+	};
+
+	// Serves the owner-only app inventory cache. State is derived from the configured host/profile and current
+	// owner principal; TTL expiry is enforced on every read via apps.ts helpers.
+	host.serve(
+		ExecutorApps,
+		(_params, principal, admitted, self) => {
+			const store = self.get(ExecutorStore, {});
+			const config = store.config;
+			const ownerKey = principal.kind === "person" ? `person:${principal.person}` : principal.kind;
+			const key = (): string => {
+				const cfg = config.value;
+				return appsCacheKey(ownerKey, cfg.host || DEFAULT_EXECUTOR_HOST, cfg.profile);
+			};
+			const ensureOwner = () => {
+				if (!admitted.isOwner) throw forbidden("executor: only the Pi owner may discover Executor apps");
+			};
+			const cached = (): { apps: readonly ExecutorApp[]; loadedAt: number; expiresAt: number } => {
+				const snapshot = cachedAppsSnapshot(key());
+				return { apps: [...snapshot.apps], loadedAt: snapshot.loadedAt, expiresAt: snapshot.expiresAt };
+			};
+			const appsState = self.writable<{ apps: ExecutorApp[]; loadedAt: number; expiresAt: number }>({
+				apps: [],
+				loadedAt: 0,
+				expiresAt: 0,
+			});
+			let expiryTimer: ReturnType<typeof setTimeout> | undefined;
+			const clearExpiryTimer = () => {
+				if (expiryTimer !== undefined) {
+					clearTimeout(expiryTimer);
+					expiryTimer = undefined;
+				}
+			};
+			// Keep state synced with cache changes (including expiry observed on read and profile switches).
+			const sync = () => {
+				const snapshot = cached();
+				appsState.set({ apps: [...snapshot.apps], loadedAt: snapshot.loadedAt, expiresAt: snapshot.expiresAt });
+				clearExpiryTimer();
+				const remaining = snapshot.expiresAt - Date.now();
+				if (snapshot.apps.length > 0 && remaining > 0) {
+					expiryTimer = setTimeout(() => {
+						expiryTimer = undefined;
+						sync();
+					}, remaining);
+					expiryTimer.unref?.();
+				}
+				return snapshot;
+			};
+
+			self.open(
+				async () => {
+					// Validate the profile/host key on activation; expired entries read as empty.
+					sync();
+				},
+				() => {
+					clearExpiryTimer();
+				},
+			);
+			// Re-scope the visible cache when the configured host or profile changes; stale CLI work is invalidated.
+			self.on(store.config, () => {
+				// Cache keys are JSON arrays beginning with [ownerKey, ...]; invalidate every key for this owner.
+				const prefix = `[${JSON.stringify(ownerKey)},`;
+				for (const cacheKey of new Set([...refreshSignals.keys(), ...inspectSignals.keys()])) {
+					if (cacheKey.startsWith(prefix)) {
+						bumpEpoch(cacheKey);
+						bumpInspectEpoch(cacheKey);
+					}
+				}
+				sync();
+			});
+
+			return {
+				apps: self.derive([appsState], ([now]) => now.apps),
+				loadedAt: self.derive([appsState], ([now]) => now.loadedAt),
+				expiresAt: self.derive([appsState], ([now]) => now.expiresAt),
+				refresh: async () => {
+					ensureOwner();
+					const cfg = store.config.value;
+					const cacheKey = key();
+					// Epoch lives under the cache key so a profile switch cannot collide with in-flight work.
+					const signal = signalOf(refreshSignals, cacheKey);
+					const epoch = signal.epoch;
+					const pending = refreshInFlight.get(cacheKey);
+					if (pending && pending.epoch === epoch) return await pending.promise;
+					const task = (async (): Promise<ExecutorAppsRefresh> => {
+						const run = appRunner(cfg);
+						const discovered = await discoverApps(run);
+						// Clear/profile switch during the CLI call invalidates this refresh; never resurrect old inventory.
+						if (signal.epoch !== epoch || key() !== cacheKey) {
+							return { apps: [], loadedAt: 0, expiresAt: 0, notice: "App inventory changed; refresh again." };
+						}
+						const now = Date.now();
+						if (!discovered.ok) {
+							// Failed refreshes never retain stale inventory for inline matching.
+							appsCache.delete(cacheKey);
+							bumpDataVersion(cacheKey);
+							sync();
+							return { apps: [], loadedAt: 0, expiresAt: 0, notice: discovered.notice };
+						}
+						const expiresAt = now + APP_INVENTORY_TTL_MS;
+						storeAppsSnapshot({ key: cacheKey, apps: discovered.apps, loadedAt: now, expiresAt });
+						bumpDataVersion(cacheKey);
+						const snapshot = sync();
+						return {
+							apps: [...snapshot.apps],
+							loadedAt: snapshot.loadedAt,
+							expiresAt: snapshot.expiresAt,
+							notice: discovered.notice,
+						};
+					})();
+					const promise = task.finally(() => {
+						if (refreshInFlight.get(cacheKey)?.promise === promise) refreshInFlight.delete(cacheKey);
+					});
+					refreshInFlight.set(cacheKey, { promise, epoch });
+					return await promise;
+				},
+				inspect: async ({ slug }) => {
+					ensureOwner();
+					const safe = safeSlug(slug);
+					if (!safe) return { slug: "", tools: [], skills: [], notice: "App unavailable." };
+					const cfg = store.config.value;
+					const cacheKey = key();
+					const flightKey = JSON.stringify([cacheKey, safe]);
+					const inspectEpoch = signalOf(inspectSignals, cacheKey).epoch;
+					const dataVersion = signalOf(refreshSignals, cacheKey).dataVersion;
+					const pending = inspectInFlight.get(flightKey);
+					if (pending && pending.epoch === inspectEpoch) return await pending.promise;
+					const task = (async (): Promise<ExecutorAppInspection> => {
+						const current = cached();
+						if (!current.apps.some((app) => app.slug === safe)) {
+							return { slug: safe, tools: [], skills: [], notice: "App unavailable in the current inventory." };
+						}
+						const run = appRunner(cfg, { timeoutMs: APP_INSPECTION_SKILLS_TIMEOUT_MS });
+						const inspected = await inspectApp(safe, run);
+						// Discard inspection results if the cache was cleared, refreshed, or profile-switched meanwhile
+						// (even if the same slug is present again).
+						if (
+							signalOf(inspectSignals, cacheKey).epoch !== inspectEpoch ||
+							signalOf(refreshSignals, cacheKey).dataVersion !== dataVersion ||
+							key() !== cacheKey
+						) {
+							return { slug: safe, tools: [], skills: [], notice: "App inventory changed; inspect again." };
+						}
+						const after = cached();
+						if (!after.apps.some((app) => app.slug === safe)) {
+							return { slug: safe, tools: [], skills: [], notice: "App unavailable in the current inventory." };
+						}
+						return inspected;
+					})();
+					const promise = task.finally(() => {
+						if (inspectInFlight.get(flightKey)?.promise === promise) inspectInFlight.delete(flightKey);
+					});
+					inspectInFlight.set(flightKey, { promise, epoch: inspectEpoch });
+					return await promise;
+				},
+				clear: async () => {
+					ensureOwner();
+					const cacheKey = key();
+					bumpEpoch(cacheKey);
+					bumpInspectEpoch(cacheKey);
+					// Also invalidate pending flights for any profile prefix under this owner.
+					const prefix = `[${JSON.stringify(ownerKey)},`;
+					for (const signalKey of new Set([...refreshSignals.keys(), ...inspectSignals.keys()])) {
+						if (signalKey.startsWith(prefix)) {
+							bumpEpoch(signalKey);
+							bumpInspectEpoch(signalKey);
+						}
+					}
+					appsCache.delete(cacheKey);
+					sync();
+					return true;
+				},
+			};
+		},
+		{
+			admit: (_params, principal, self) => {
+				if (principal.kind === "server") return constant(allow({ isOwner: true }));
+				if (principal.kind === "person") {
+					const access = self.get(OwnerAccess, { callerKey: callerKey(principal) });
+					return self.derive(
+						[access.owner],
+						([isOwner]): Admission<{ isOwner: boolean }> =>
+							isOwner === true
+								? allow({ isOwner: true })
+								: deny("executor: only the Pi owner may discover Executor apps"),
+					);
+				}
+				return constant(deny("executor: only the Pi owner may discover Executor apps"));
+			},
+		},
+	);
 
 	host.serve(
 		ExecutorBridge,

@@ -3,11 +3,18 @@
 import { Button, Input } from "@earendil-works/elanor-react";
 import { BACKGROUND_CONTEXT, defineFacet, Translations } from "@earendil-works/pi-roam/v1";
 import { ErrorLine, TerminalIcon, useAction, useHeld } from "@earendil-works/pi-roam/v1/web";
-import { preferenceSection } from "@earendil-works/pi-roam/v1/web/preferences";
+import { preferenceSection, usePreference } from "@earendil-works/pi-roam/v1/web/preferences";
 import { useEffect, useEffectEvent, useState } from "react";
 import { ContextProviders } from "../context-hub/contract.web.ts";
 import { executorSources } from "./context.web.tsx";
-import { DEFAULT_EXECUTOR_HOST, ExecutorBridge, type ExecutorLoginState, type ExecutorStatus } from "./contract.ts";
+import {
+	DEFAULT_EXECUTOR_HOST,
+	ExecutorApps,
+	ExecutorBridge,
+	ExecutorInlineApps,
+	type ExecutorLoginState,
+	type ExecutorStatus,
+} from "./contract.ts";
 import { messages } from "./messages.ts";
 
 const READ_BRIDGE = ["config", "canConfigure"] as const;
@@ -41,6 +48,14 @@ function ExecutorSettings() {
 	const [binaryDraft, setBinaryDraft] = useState("");
 	const [injectPrompt, setInjectPrompt] = useState(true);
 	const [notice, setNotice] = useState<string>();
+	const [inlineApps, setInlineApps] = usePreference(ExecutorInlineApps);
+	const [appsNotice, setAppsNotice] = useState<string>();
+	const appsHold = useHeld(ExecutorApps, NO_PARAMS, ["apps", "loadedAt"] as const);
+	const appsPlain = appsHold.kind === "ready" ? appsHold.held.plain : undefined;
+	const appsLoadedAt = appsHold.kind === "ready" ? appsHold.held.data.loadedAt : 0;
+	const appsCount = appsHold.kind === "ready" ? appsHold.held.data.apps.length : 0;
+	const appsRefreshAction = useAction(appsHold.kind === "ready" ? appsHold.held : undefined);
+	const appsClearAction = useAction(appsHold.kind === "ready" ? appsHold.held : undefined);
 
 	useEffect(() => {
 		if (!saved) return;
@@ -276,6 +291,81 @@ function ExecutorSettings() {
 					{notice ? <span style={{ fontSize: "0.86rem", color: "#15803d" }}>{notice}</span> : null}
 				</div>
 				<ErrorLine text={statusAction.error || saveAction.error || loginAction.error} />
+			</div>
+
+			<div
+				style={{
+					border: "1px solid var(--border, #e2e8f0)",
+					borderRadius: "10px",
+					padding: "14px",
+					display: "grid",
+					gap: "10px",
+				}}
+				data-executor-apps-settings=""
+			>
+				<strong>App discovery (Context Hub)</strong>
+				<p style={{ margin: 0, color: "var(--muted, #64748b)", fontSize: "0.85rem" }}>
+					Discover authorized Executor apps through the existing read-only CLI bridge and cache only their names,
+					slugs, versions and optional tool/skill names in server RAM. No source, configuration, account or
+					credential data is returned to the browser.
+				</p>
+				<div style={{ fontSize: "0.88rem" }}>
+					Cached apps: <strong>{appsCount}</strong>
+					{appsLoadedAt > 0 ? ` · loaded ${new Date(appsLoadedAt).toLocaleString()}` : " · not loaded"}
+				</div>
+				<div style={{ display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" }}>
+					<Button
+						density="compact"
+						hierarchy="secondary"
+						disabled={appsRefreshAction.pending || !appsPlain}
+						onClick={async () => {
+							if (!appsPlain) return;
+							setAppsNotice(undefined);
+							const res = await appsRefreshAction.run((ctx) => appsPlain.refresh({}, ctx));
+							if (res.kind === "done") {
+								setAppsNotice(
+									res.value.notice ||
+										(res.value.apps.length
+											? `Loaded ${res.value.apps.length} Executor apps.`
+											: "No authorized Executor apps reported."),
+								);
+							}
+						}}
+						type="button"
+					>
+						{appsRefreshAction.pending ? "Loading…" : appsLoadedAt > 0 ? "Refresh app cache" : "Load app cache"}
+					</Button>
+					<Button
+						density="compact"
+						hierarchy="secondary"
+						disabled={appsClearAction.pending || appsLoadedAt === 0 || !appsPlain}
+						onClick={async () => {
+							if (!appsPlain) return;
+							const res = await appsClearAction.run((ctx) => appsPlain.clear({}, ctx));
+							if (res.kind === "done") setAppsNotice("App cache cleared.");
+						}}
+						type="button"
+					>
+						Clear app cache
+					</Button>
+				</div>
+				<label style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "0.88rem" }}>
+					<input
+						checked={inlineApps}
+						onChange={async (e) => {
+							const next = e.currentTarget.checked;
+							try {
+								await setInlineApps(next, BACKGROUND_CONTEXT);
+							} catch {
+								setAppsNotice("Could not save inline app preference.");
+							}
+						}}
+						type="checkbox"
+					/>
+					<span>Enable opt-in inline @ matching of cached app names in Pi and ACP (after loading the cache)</span>
+				</label>
+				{appsNotice ? <span style={{ fontSize: "0.86rem", color: "#15803d" }}>{appsNotice}</span> : null}
+				<ErrorLine text={appsRefreshAction.error || appsClearAction.error} />
 			</div>
 		</div>
 	);

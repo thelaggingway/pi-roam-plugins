@@ -1,4 +1,4 @@
-# Context Hub v1 — architecture and inventory
+# Context Hub v1.1 — architecture and inventory (registry v1)
 
 `context-hub/web.tsx` serves the versioned `ContextProviders` web registry, contributes controls and a local text source via `composerPart`, and supplies two optional web components for the ACP textarea. No plugin loader or standalone service is involved. The server facet declares only a per-person preference. The picker uses a plugin-owned modal, not a replacement for Pi's suggestion list. Typed Pi mentions remain in Pi's own source and expansion pipeline.
 
@@ -12,8 +12,10 @@
 | fleet.instabox | `fleet-instabox.devices` | Explicit owner directory of registered VMs, no probes. |
 | automations | `automations.tasks` | Explicit owner task names, enabled state and review navigation. |
 | swarm | `swarm.delegation`, `swarm.agents` | Explicit planning drafts, existing swarms, native-session worker references and review links. |
+| executor | `executor.apps` | Owner-only, explicit app directory. Load/Refresh fetches the inventory; Inspect requests bounded tool and skill metadata. See [cache and privacy](../executor/README.md). |
+| executor | `executor.app-refs` | Owner-only cached references on Home, in Pi and ACP. Requires a loaded inventory and opt-in under Settings → Executor. No external calls from typing. |
 | executor | `executor.tools`, `executor.memory`, `executor.notion` | Explicit owner searches with existing Executor bridge, separate query and deliberate submission. |
 
-Inline-enabled providers are projects, devices, ACP sessions, linked PRs and snapshots. Other local providers may be available only via the button. The dialog's top-level search ranks bounded local items and category titles, not a federated search of private services. Native mentions are separate categories. Not implemented: automatic session excerpt ingestion, global GitHub issue search, Slack, hidden execution, or custom `@category:` syntax.
+Inline-enabled providers are projects, devices, ACP sessions, linked PRs, snapshots and opt-in cached Executor app names. Other local providers may be available only via the button. The dialog's top-level search ranks bounded local items and category titles, not a federated search of private services. Native mentions are separate categories. Not implemented: automatic session excerpt ingestion, global GitHub issue search, Slack, hidden execution, or custom `@category:` syntax.
 
 Use the repository's [development policy](../AGENTS.md) and [provider guide](CONTEXT-PROVIDER-GUIDE.md). The suite can be rolled back by disabling `context-hub`; provider registrations remain passive when its web facet is absent.
