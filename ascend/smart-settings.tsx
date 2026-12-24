@@ -5,7 +5,7 @@ import styles from "./ascend.module.css";
 import { MyTriage } from "./contract.ts";
 import { History } from "./history.tsx";
 import type { Shell } from "./shell.tsx";
-import { defaults, type SmartConfig } from "./smart-config.ts";
+import { category, defaults, groups, type SmartConfig } from "./smart-config.ts";
 
 const read = ["smart", "smartOwner"] as const;
 const params = {};
@@ -114,8 +114,8 @@ function Editor({
 		>
 			<div className={styles.smartPanel}>
 				<p className={styles.quietLine}>
-					Automation covers private Pi sessions. Each enabled provider receives excerpts of your request and the
-					final answer (up to 2,000 characters total). Manual titles are preserved.
+					Automation covers private Pi sessions. Providers receive up to 2,000 characters each. Jev uses the title
+					and sampled opening, earlier and latest exchanges. Manual titles are preserved.
 				</p>
 				<label>
 					<input
@@ -213,12 +213,19 @@ function Editor({
 				<label>
 					Label rules · {rules.filter((item) => item.enabled).length} of {rules.length} enabled
 					<select aria-label="Label rules" value={name} onChange={(event) => setName(event.currentTarget.value)}>
-						{rules.map((item) => (
-							<option key={item.name} value={item.name}>
-								{item.name}
-								{item.enabled ? "" : " (off)"}
-							</option>
-						))}
+						{[...Object.keys(groups), "Custom"].map((group) => {
+							const items = rules.filter((item) => category(item.name) === group);
+							return items.length ? (
+								<optgroup key={group} label={group}>
+									{items.map((item) => (
+										<option key={item.name} value={item.name}>
+											{item.name}
+											{item.enabled ? "" : " (off)"}
+										</option>
+									))}
+								</optgroup>
+							) : null;
+						})}
 					</select>
 				</label>
 				{rule && (

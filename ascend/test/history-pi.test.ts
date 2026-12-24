@@ -57,6 +57,8 @@ test("owner seed and latest final reply across history pages exclude envelopes, 
 		seed: "First question",
 		turns: 2,
 		revision: "7",
+		answerId: 7,
+		labelContext: "Title: Before\nOpening Q: First question\nA: earlier\nLatest Q: Last\nA: Final",
 		excerpt: "Request: Last\nReply: Final",
 	});
 	assert.equal(state.released, 2);
@@ -84,4 +86,17 @@ test("reject service principals and preserve manual renames", async () => {
 	assert.equal(await renamePi(root, "id", "Before", "After"), true);
 	assert.equal(state.name, "After");
 	assert.equal(state.released, 2);
+});
+
+test("samples earlier completed work while bounding and redacting the title, opening and latest exchanges", async () => {
+	const items = Array.from({ length: 155 }, (_, i) => [
+		ask(2 * i + 1, `turn ${i} Bearer abcdefgh123456 ${"x".repeat(500)}`),
+		answer(2 * i + 2, `result ${i} ${"y".repeat(600)}`),
+	]).flat();
+	const { labelContext } = await readPi(mock(items).root, "id");
+	assert.ok(labelContext.length <= 2000);
+	assert.match(labelContext, /Opening Q: turn 0/);
+	assert.equal(labelContext.match(/Earlier Q:/g)?.length, 2);
+	assert.match(labelContext, /Latest Q: turn 154.*\nA: result 154/);
+	assert.doesNotMatch(labelContext, /abcdefgh|expanded|secret/);
 });

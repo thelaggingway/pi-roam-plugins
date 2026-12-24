@@ -147,9 +147,9 @@ export function History({ shell, config, back, preview, apply }: Props) {
 				{!reviews && !busy && (
 					<>
 						<p className={styles.quietLine}>
-							Preview sends excerpts of the request and final answer (up to 2,000 characters total) from selected
-							private sessions to the providers you choose. Automation stays unchanged. Custom titles are
-							protected by default.
+							Preview sends excerpts (up to 2,000 characters per provider; Jev includes the title and samples
+							across completed exchanges) from selected private sessions to the providers you choose. Automation
+							stays unchanged. Custom titles are protected by default.
 						</p>
 						<label>
 							<input

@@ -57,7 +57,11 @@ type Snapshot = Awaited<ReturnType<typeof inspect>>;
 function equal(a: string[], b: string[]) {
 	return JSON.stringify([...a].sort()) === JSON.stringify([...b].sort());
 }
-async function infer(root: Root, engine: SessionId, input: { excerpt: string; choice?: TitleModel; rules?: string }) {
+async function infer(
+	root: Root,
+	engine: SessionId,
+	input: { excerpt: string; labelContext?: string; choice?: TitleModel; rules?: string },
+) {
 	const remote = await root.get(SmartEngine, { session: engine });
 	return remote.infer(input, root);
 }
@@ -66,7 +70,7 @@ async function suggest(
 	root: Root,
 	target: Target,
 	state: Snapshot,
-	thread: { name: string; seed: string; excerpt: string },
+	thread: { name: string; seed: string; excerpt: string; labelContext?: string },
 	options: { titles: boolean; labels: boolean },
 	request = infer,
 ) {
@@ -103,7 +107,7 @@ async function suggest(
 			.slice(0, 2000)
 			.toWellFormed(),
 		...(choice ? { choice } : {}),
-		...(options.labels ? { rules: JSON.stringify({ ...cfg, labels: true }) } : {}),
+		...(options.labels ? { labelContext: thread.labelContext, rules: JSON.stringify({ ...cfg, labels: true }) } : {}),
 	});
 	if (!result.ready) {
 		notes.push("Send a short message to the selected Pi worker with @qwen4-bless, then retry.");
@@ -220,7 +224,16 @@ export async function automaticPi(
 	if (state.last !== args.entry || state.json !== json) return null;
 	const info = (await root.get(Workspace, { workspace: session })).info.value;
 	if (!info.present) return null;
-	const { title, suggested } = await suggest(runtime, root, target, state, { ...args, name: info.name }, cfg);
+	const history = cfg.labels ? await asOwner(runtime, root, person, (c) => readPi(c, session)) : undefined;
+	if (history && history.answerId !== args.entry) return null;
+	const { title, suggested } = await suggest(
+		runtime,
+		root,
+		target,
+		state,
+		history ?? { ...args, name: info.name },
+		cfg,
+	);
 	if (!title && !suggested) return null;
 	await authorize(root, target);
 	if (JSON.stringify(await inspect(root, target)) !== JSON.stringify(state)) return null;

@@ -29,6 +29,7 @@ import {
 	SessionSettings,
 } from "@earendil-works/pi-roam/v1/worker/harness";
 import { TypedModels } from "@earendil-works/pi-roam/v1/worker/providers";
+import { redactSecrets } from "../acp/acp/redact.ts";
 import {
 	AgentTriage,
 	type Change,
@@ -182,17 +183,22 @@ export default defineFacet((host, self) => {
 			const harness = scope.registry(SessionHarness);
 			const worker = scope.registry(WorkerRuntime);
 			return {
-				infer: async ({ choice, excerpt, rules }, ctx) => {
+				infer: async ({ choice, excerpt, rules, labelContext }, ctx) => {
 					const open = harness.value;
 					if (!open || open.closing || worker.value.ending) return { ready: false };
 					await open.ready(ctx);
 					const models = bridge.models();
 					if (!models) return { ready: false };
 					const cfg = rules ? validSmart(rules) : undefined;
-					const [title, labels] = await Promise.all([
-						choice ? bridge.title(choice, excerpt, ctx) : undefined,
-						cfg ? classifyWithProvider(models, typed.value, excerpt, cfg, ctx) : undefined,
-					]);
+					const title = choice ? await bridge.title(choice, excerpt, ctx) : undefined;
+					const conversation =
+						title && labelContext
+							? labelContext
+									.replace(/^Title: .*/, () => `Title: ${redactSecrets(title)}`)
+									.slice(0, 2000)
+									.toWellFormed()
+							: labelContext || excerpt;
+					const labels = cfg ? await classifyWithProvider(models, typed.value, conversation, cfg, ctx) : undefined;
 					return { ready: true, ...(title ? { title } : {}), ...(labels ? { labels } : {}) };
 				},
 			};

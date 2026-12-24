@@ -111,3 +111,11 @@ it("does not clear labels on provider failure, partial responses or invalid prob
 		assert.equal(await run(), undefined);
 	}
 });
+
+it("keeps a hard 65% cutoff even if nothing qualifies", async () => {
+	const { state, run } = fixture();
+	state.scores = [0.6499, 0.65, 0.2];
+	assert.deepEqual(await run(), ["Tools"]);
+	state.scores = [0.6499, 0.3, 0.2];
+	assert.deepEqual(await run(), []);
+});

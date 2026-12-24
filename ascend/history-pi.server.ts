@@ -1,6 +1,7 @@
 import { type Ctx, forbidden, type PiRoamPrincipal, type SessionId, Workspace } from "@earendil-works/pi-roam/v1";
 import { inputAuthor, saidParts } from "@earendil-works/pi-roam/v1/harness";
 import { AgentConversation, type EntriesQuery, ROOT_MAIN } from "@earendil-works/pi-roam/v1/sessions";
+import { labelSampler } from "../shared/label-context.ts";
 import { seedTitle } from "./smart-policy.ts";
 
 type Root = Ctx<PiRoamPrincipal>;
@@ -25,6 +26,8 @@ export async function readPi(root: Root, id: string) {
 		const conv = await root.get(AgentConversation, { session, conversation: ROOT_MAIN });
 		try {
 			if (!conv.entries) throw forbidden("Cannot read transcript");
+			let sample = labelSampler(),
+				answerId = 0;
 			let completed = "",
 				turns = 0,
 				last = 0,
@@ -43,7 +46,11 @@ export async function readPi(root: Root, id: string) {
 					const author = inputAuthor(entry);
 					if (author?.kind === "person") {
 						if (request && reply) completed = `Request: ${clip(request, 1180)}\nReply: ${clip(reply, 800)}`;
-						if (author.person !== root.principal.person) completed = "";
+						if (author.person !== root.principal.person) {
+							completed = "";
+							sample = labelSampler();
+							answerId = 0;
+						}
 						const msg = entry.model?.[0];
 						const part =
 							msg?.role === "user" && typeof msg.content !== "string"
@@ -66,6 +73,10 @@ export async function readPi(root: Root, id: string) {
 										.map((p) => p.text)
 										.join(" ")
 						).trim();
+						if (reply) {
+							sample.add(request, reply);
+							answerId = entry.id;
+						}
 					}
 				}
 				if (!page.more) break;
@@ -74,7 +85,15 @@ export async function readPi(root: Root, id: string) {
 			const info = ws.info.value;
 			if (!info.present) throw forbidden("Session unavailable");
 			const excerpt = request && reply ? `Request: ${clip(request, 1180)}\nReply: ${clip(reply, 800)}` : completed;
-			return { name: info.name, seed, excerpt, revision: String(last), turns };
+			return {
+				name: info.name,
+				seed,
+				excerpt,
+				answerId,
+				labelContext: sample.render(info.name),
+				revision: String(last),
+				turns,
+			};
 		} finally {
 			conv.release();
 		}

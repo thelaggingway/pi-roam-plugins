@@ -1,4 +1,4 @@
-import type { SmartConfig } from "./smart-config.ts";
+import { type SmartConfig, upgradeStarter } from "./smart-config.ts";
 export function validSmart(json: string): SmartConfig | undefined {
 	try {
 		const x: SmartConfig = JSON.parse(json);
@@ -33,7 +33,7 @@ export function validSmart(json: string): SmartConfig | undefined {
 				return;
 			names.add(name.toLowerCase());
 		}
-		return x;
+		return upgradeStarter(x);
 	} catch {
 		return;
 	}

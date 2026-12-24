@@ -751,7 +751,7 @@ it("edits smart label descriptions without enabling external requests", async ()
 			await browser.evaluate(
 				`document.querySelectorAll('[data-ascend-smart] select[aria-label="Label rules"] option').length`,
 			),
-			27,
+			37,
 		);
 		const toggles = `[...document.querySelectorAll('[data-ascend-smart] input[type=checkbox]')].slice(0,3)`;
 		await browser.evaluate(`${toggles}.forEach(t=>t.click())`);

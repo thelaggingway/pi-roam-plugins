@@ -16,6 +16,7 @@ import {
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
 import { OwnerAccess, Things } from "@earendil-works/pi-roam/v1/server";
+import { labelSampler } from "../shared/label-context.ts";
 import { redactSecrets } from "./acp/redact.ts";
 import { type AcpSessionId, AcpSessionKind } from "./contract.ts";
 import { acpPlugin } from "./plugin.ts";
@@ -95,7 +96,14 @@ export async function readAcp(root: Root, id: string) {
 	const turns = transcript.filter((item) => item.role === "assistant" && item.status === "done").length;
 	const prefix = `User: ${prompt.slice(0, Math.max(980, 1980 - result.length))}\nAssistant: `;
 	const excerpt = prompt || result ? (prefix + result.slice(0, 2000 - prefix.length)).toWellFormed() : "";
-	return { name, seed, excerpt, revision: last.id, turns };
+	const sample = labelSampler();
+	for (let i = 1; i < transcript.length; i++) {
+		const q = transcript[i - 1],
+			a = transcript[i];
+		if (q?.role === "user" && q.status === "done" && a?.role === "assistant" && a.status === "done")
+			sample.add(q.text, a.text);
+	}
+	return { name, seed, excerpt, labelContext: sample.render(name), revision: last.id, turns };
 }
 
 export async function renameAcp(root: Root, id: string, expectedName: string, newName: string): Promise<boolean> {

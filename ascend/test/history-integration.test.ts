@@ -123,6 +123,8 @@ it("previews a private Pi conversation without mutating it or exposing provider 
 			const history = createHistory(runtime, alice.person, async (_root, engine, input) => {
 				assert.equal(engine, session);
 				assert.ok(input.rules || input.choice);
+				if (input.rules)
+					assert.match(input.labelContext ?? "", /^Title: .+\nLatest Q: (Check the UI|Organize releases)/);
 				return {
 					ready: true,
 					labels: ["Design", "Planning", "unexpected"],

@@ -465,7 +465,10 @@ export function serveTriage(host: FacetHost<PiRoamPrincipal>): void {
 			const labels = self.liveQuery(store.labels.of, { person }, { first: LABELS_MAX });
 			const btwLinks = self.liveQuery(store.btwLinks.of, { person }, { first: BTW_MAX });
 			return {
-				smart: self.derive([config], ([now]) => now.rows[0]?.json ?? ""),
+				smart: self.derive([config], ([now]) => {
+					const cfg = validSmart(now.rows[0]?.json ?? "");
+					return cfg ? JSON.stringify(cfg) : "";
+				}),
 				smartOwner: self.derive([access.owner], ([owner]) => owner === true),
 				...createHistory(runtime.value, person),
 				saveSmart: async ({ json, provision: setup }, ctx) => {
