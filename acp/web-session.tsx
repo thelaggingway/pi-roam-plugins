@@ -146,6 +146,52 @@ function Session({ held }: ThingViewProps<typeof AcpSessionKind, typeof SESSION_
 		promptAction.pending ||
 		["running", "waiting_permission", "waiting_elicitation"].includes(session.status);
 	const canSend = !busy && operate !== undefined && !!(promptText.trim() || files.length) && !reading;
+	const [suggest, setSuggest] = useState<{ start: number; end: number; index: number } | null>(null);
+	const matches =
+		suggest && promptText[suggest.start] === "@" && !busy && !reading
+			? offered.filter((p) => p.alias.startsWith(promptText.slice(suggest.start + 1, suggest.end).toLowerCase()))
+			: [];
+	function matchCaret(el: HTMLTextAreaElement) {
+		const end = el.selectionStart;
+		const token = el.value.slice(0, end).match(/(?<!\S)@[a-z0-9.-]*$/i);
+		setSuggest(
+			token && end === el.selectionEnd && !/[a-z0-9.-]/i.test(el.value[end] ?? "")
+				? { start: end - token[0].length, end, index: 0 }
+				: null,
+		);
+	}
+	async function applyPreset(alias: string, inline: boolean) {
+		const preset = offered.find((p) => p.alias === alias);
+		if (!operate || !preset || busy || reading) return;
+		setSuggest(null);
+		const result = await controlAction.run(async (ctx) => {
+			const next =
+				session.model === preset.model && session.acpSessionId
+					? session
+					: await operate.setModel({ model: preset.model }, ctx);
+			const value = preset.acpLevel;
+			if (value) {
+				const option = next.configOptions.find((c) =>
+					[c.id, c.category].some((k) => k === "thinking" || k === "thought_level"),
+				);
+				if (!option || !option.choices.some((c) => c.value === value))
+					throw new Error(`Model selected, but ${value} thinking isn't available. Choose a level manually.`);
+				await operate.setOption({ configId: option.id, value }, ctx);
+			}
+		});
+		if (inline && suggest && result.kind === "done") {
+			const { start, end } = suggest;
+			setPromptText((current) =>
+				current === promptText
+					? current.slice(0, start) + current.slice(end + (current[end] === " " ? 1 : 0))
+					: current,
+			);
+			requestAnimationFrame(() => {
+				input.current?.focus();
+				input.current?.setSelectionRange(start, start);
+			});
+		}
+	}
 	const quote = useCallback((text: string) => {
 		setPromptText((draft) => quoteDraft(draft, text));
 		requestAnimationFrame(() => {
@@ -194,6 +240,7 @@ function Session({ held }: ThingViewProps<typeof AcpSessionKind, typeof SESSION_
 		try {
 			const payload = await preparePrompt(promptText, files);
 			if (!input.current) return;
+			setSuggest(null);
 			setPromptText("");
 			setFiles([]);
 			setReading(false);
@@ -242,27 +289,7 @@ function Session({ held }: ThingViewProps<typeof AcpSessionKind, typeof SESSION_
 							className={styles.selectCompact}
 							value=""
 							disabled={busy || reading}
-							onChange={(e) => {
-								const preset = offered.find((p) => p.alias === e.currentTarget.value);
-								if (!preset) return;
-								void controlAction.run(async (ctx) => {
-									const next =
-										session.model === preset.model && session.acpSessionId
-											? session
-											: await operate.setModel({ model: preset.model }, ctx);
-									const value = preset.acpLevel;
-									if (value) {
-										const option = next.configOptions.find((c) =>
-											[c.id, c.category].some((k) => k === "thinking" || k === "thought_level"),
-										);
-										if (!option || !option.choices.some((c) => c.value === value))
-											throw new Error(
-												`Model selected, but ${value} thinking isn't available. Choose a level manually.`,
-											);
-										await operate.setOption({ configId: option.id, value }, ctx);
-									}
-								});
-							}}
+							onChange={(e) => void applyPreset(e.currentTarget.value, false)}
 						>
 							<option value="" disabled>
 								@ Presets
@@ -454,8 +481,26 @@ function Session({ held }: ThingViewProps<typeof AcpSessionKind, typeof SESSION_
 						{notice && <output>{notice}</output>}
 					</>
 				)}
+				{suggest && matches.length > 0 && (
+					<div className={styles.aliasList} data-acp-inline-presets="">
+						{matches.map((p, i) => (
+							<button
+								type="button"
+								key={p.alias}
+								aria-pressed={i === suggest.index}
+								disabled={busy || reading}
+								onMouseDown={(e) => e.preventDefault()}
+								onClick={() => void applyPreset(p.alias, true)}
+							>
+								@{p.alias} · {p.model} {p.acpLevel}
+							</button>
+						))}
+					</div>
+				)}
 				<textarea
 					ref={input}
+					data-acp-suggesting={matches.length ? "" : undefined}
+					onSelect={(e) => matchCaret(e.currentTarget)}
 					readOnly={reading}
 					onPaste={(event) => {
 						event.stopPropagation();
@@ -476,9 +521,37 @@ function Session({ held }: ThingViewProps<typeof AcpSessionKind, typeof SESSION_
 					className={styles.textarea}
 					data-acp-prompt-input=""
 					disabled={operate === undefined}
-					onChange={(e) => setPromptText(e.target.value)}
+					onChange={(e) => {
+						setPromptText(e.target.value);
+						matchCaret(e.currentTarget);
+					}}
 					onKeyDown={(e) => {
-						if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+						if (e.nativeEvent.isComposing) return;
+						if (suggest && matches.length && !e.shiftKey && !e.metaKey && !e.altKey && !e.ctrlKey) {
+							if (e.key === "Escape") {
+								e.preventDefault();
+								e.stopPropagation();
+								setSuggest(null);
+								return;
+							}
+							if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+								e.preventDefault();
+								const index =
+									(suggest.index + (e.key === "ArrowDown" ? 1 : -1) + matches.length) % matches.length;
+								setSuggest({ ...suggest, index });
+								const list = input.current?.previousElementSibling;
+								if (list?.hasAttribute("data-acp-inline-presets"))
+									list.children[index]?.scrollIntoView({ block: "nearest" });
+								return;
+							}
+							if (e.key === "Enter" || e.key === "Tab") {
+								e.preventDefault();
+								const choice = matches[suggest.index];
+								if (choice) void applyPreset(choice.alias, true);
+								return;
+							}
+						}
+						if (e.key !== "Enter") return;
 						if (e.shiftKey) return;
 						if (e.ctrlKey || e.metaKey || e.altKey) {
 							e.preventDefault();

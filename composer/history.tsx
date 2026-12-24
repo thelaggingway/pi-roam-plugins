@@ -72,7 +72,7 @@ export function ComposerHistoryBridge() {
 		let trackedEl: HTMLTextAreaElement | null = null;
 
 		const onKeyDown = (event: KeyboardEvent) => {
-			if (!isComposerTextarea(event.target)) return;
+			if (!isComposerTextarea(event.target) || event.target.hasAttribute("data-acp-suggesting")) return;
 			const el = event.target;
 
 			// Record prompt on plain Enter send

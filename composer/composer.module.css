@@ -66,3 +66,14 @@
 .model small {
 	color: var(--semantic-color-text-secondary);
 }
+.apply {
+	color: var(--semantic-color-text-link);
+	background: transparent;
+	border: 1px solid var(--semantic-color-border-secondary);
+	border-radius: 8px;
+	font: inherit;
+	font-size: 12px;
+	padding: 4px 8px;
+	cursor: pointer;
+	overflow-wrap: anywhere;
+}

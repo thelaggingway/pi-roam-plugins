@@ -701,9 +701,16 @@ function Main({ shell, route, focus }: Pick<AppProps<Spot>, "route" | "focus"> &
 	const { spot, go, views, pi } = shell;
 	const session = shownSession(spot);
 	const helper = shownHelper(spot);
-	if (session !== undefined && helper !== undefined)
-		return <Talk conversation={helper} key={`${session}:${helper}`} session={session} />;
-	if (session !== undefined) return <SessionFrameView session={session} />;
+	if (session !== undefined)
+		return (
+			<InlineLaunch shell={shell}>
+				{helper !== undefined ? (
+					<Talk conversation={helper} key={`${session}:${helper}`} session={session} />
+				) : (
+					<SessionFrameView session={session} />
+				)}
+			</InlineLaunch>
+		);
 	const acp = shownAcp(spot, pi);
 	if (acp !== undefined) return <AcpFrame key={acp.thing} workspace={acp.workspace} thing={acp.thing} />;
 	if (spot.view === "settings") return <SettingsView focus={focus} pi={pi} spot={spot} go={go} />;
@@ -722,6 +729,40 @@ function Main({ shell, route, focus }: Pick<AppProps<Spot>, "route" | "focus"> &
 	);
 }
 
+// A native conversation cannot become an ACP session. Open the existing ACP start form instead.
+function InlineLaunch({ shell, children }: { shell: Shell; children: ReactNode }) {
+	const [pick, setPick] = useState<AcpLaunchPick>();
+	const route = shell.spot.piece.join("/");
+	const [lastRoute, setLastRoute] = useState(route);
+	if (lastRoute !== route) {
+		setLastRoute(route);
+		setPick(undefined);
+	}
+	const providers = shell.acpProviders;
+	const bridge = useMemo<AcpPickerBridge>(
+		() => ({
+			providers,
+			active: undefined,
+			inlineOnly: true,
+			onPickAcp: setPick,
+			onClearAcp: () => setPick(undefined),
+		}),
+		[providers],
+	);
+	return pick ? (
+		<div className={`${styles.scroll} ${styles.start}`}>
+			<AcpStartComposer
+				pi={shell.pi}
+				pick={pick}
+				onBack={() => setPick(undefined)}
+				onPickChange={setPick}
+				onStarted={(thing, workspace) => shell.go(acpSpot(thing, workspace))}
+			/>
+		</div>
+	) : (
+		<AcpPickerBridgeContext.Provider value={bridge}>{children}</AcpPickerBridgeContext.Provider>
+	);
+}
 const AcpFrame = memo(function AcpFrame({
 	workspace,
 	thing,
@@ -798,9 +839,11 @@ const SettingsView = memo(function SettingsView({
 /** `/new/<session>`: nested under that one once it starts; also supports picking an ACP provider tab. */
 function NewSession({ shell: { go, pi, look, spot, sessionById, acpProviders, triage } }: { readonly shell: Shell }) {
 	const parent = sessionById.get(spot.piece[0]);
+	const nativePicker = useRef<NonNullable<AcpPickerBridge["nativePicker"]>["current"]>(null);
 	const [acpPick, setAcpPick] = useState<AcpLaunchPick>();
 	const bridge = useMemo<AcpPickerBridge>(
 		() => ({
+			nativePicker,
 			providers: acpProviders,
 			active: acpPick,
 			onPickAcp: (pick) => setAcpPick(pick),

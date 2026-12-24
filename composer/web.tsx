@@ -11,6 +11,7 @@ import { composerPart } from "@earendil-works/pi-roam/v1/web/transcript";
 import { PresetButton } from "./button.tsx";
 import { OpenModelPickerCommand } from "./commands.web.ts";
 import { ComposerHistoryBridge } from "./history.tsx";
+import { InlinePreset, PresetSource } from "./inline.tsx";
 import { messages } from "./messages.ts";
 import { TabbedModelPicker } from "./model-picker.tsx";
 import { composerPlugin } from "./plugin.ts";
@@ -25,6 +26,13 @@ export default defineFacet((_host, self) => {
 		icon: BoltIcon,
 		component: PresetSection,
 	});
+	composerPart(self, {
+		slot: "suggestions",
+		part: composerPlugin.id("preset-aliases"),
+		trigger: { character: "@", spaces: 2 },
+		completes: { kind: "text", title: messages.message("presets"), source: PresetSource },
+	});
+	composerPart(self, { slot: "controls", part: composerPlugin.id("apply-preset"), component: InlinePreset });
 	composerPart(self, { slot: "footer", part: composerPlugin.id("presets"), component: PresetButton });
 	composerPart(self, { slot: "below", part: composerPlugin.id("history"), component: ComposerHistoryBridge });
 	self.contribute(Translations, messages.translations);

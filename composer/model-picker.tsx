@@ -85,7 +85,16 @@ export function TabbedModelPicker({
 	ref,
 }: ModelPickerProps) {
 	const popup = usePopup();
-	const acpBridge = useAcpPickerBridge();
+	const bridge = useAcpPickerBridge();
+	const acpBridge = bridge?.inlineOnly ? undefined : bridge;
+	const target = acpBridge?.nativePicker;
+	useLayoutEffect(() => {
+		if (!target || !onChange || variant !== "ghost" || !addProvidersAt) return;
+		target.current = onChange;
+		return () => {
+			if (target.current === onChange) target.current = null;
+		};
+	}, [target, onChange, variant, addProvidersAt]);
 	const pi = usePi();
 	const chosen = useMemo(() => (models === undefined ? undefined : findOffered(models, value)), [models, value]);
 	const addTarget = addProvidersAt ?? (pi === PI_WORKSPACE ? undefined : pi);

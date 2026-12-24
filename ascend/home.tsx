@@ -145,6 +145,7 @@ export function Home({ shell }: { readonly shell: Shell }) {
 	const [showAllRows, setShowAllRows] = useState(false);
 	const [showAllSpaces, setShowAllSpaces] = useState(false);
 	const [confirmSweep, setConfirmSweep] = useState(false);
+	const nativePicker = useRef<NonNullable<AcpPickerBridge["nativePicker"]>["current"]>(null);
 	const [acpPick, setAcpPick] = useState<AcpLaunchPick>();
 	const [boxMode, setBoxMode] = useState(false);
 
@@ -333,6 +334,7 @@ export function Home({ shell }: { readonly shell: Shell }) {
 
 	const bridge = useMemo<AcpPickerBridge>(
 		() => ({
+			nativePicker,
 			providers: acpProviders,
 			active: acpPick,
 			onPickAcp: (pick) => setAcpPick(pick),

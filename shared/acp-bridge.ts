@@ -3,6 +3,7 @@
 // a new session — while strictly preserving Architecture C (selecting an ACP model launches a genuine
 // `acp.session` thing and never touches `pi.providers.model-provider`).
 
+import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import { type Context, createContext, useContext } from "react";
 import type { AcpHarness, AcpModelInfo, AcpProviderId } from "../acp/contract.ts";
 
@@ -26,6 +27,8 @@ export type AcpLaunchPick = {
 };
 
 export type AcpPickerBridge = {
+	readonly nativePicker?: { current: ((choice: ModelChoice) => void) | null };
+	readonly inlineOnly?: boolean;
 	readonly editingPreset?: boolean;
 	readonly providers: readonly AcpBridgeProvider[];
 	readonly active: AcpLaunchPick | undefined;

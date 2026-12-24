@@ -314,3 +314,23 @@
 		font-size: 16px;
 	}
 }
+.aliasList {
+	display: grid;
+	gap: 2px;
+	max-height: 160px;
+	overflow: auto;
+}
+.aliasList button {
+	color: inherit;
+	background: transparent;
+	border: 0;
+	cursor: pointer;
+	text-align: start;
+	padding: 8px;
+	overflow-wrap: anywhere;
+	border-radius: 6px;
+}
+.aliasList button:hover,
+.aliasList button[aria-pressed="true"] {
+	background: var(--surface-accent-subtle, rgba(59, 130, 246, 0.15));
+}
