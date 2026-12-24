@@ -1,6 +1,6 @@
 # pi-roam-plugins
 
-Install 20 plugins from one Git repository on Pi Roam 1.10.0. Choose which ones run in **Settings → Plugins**. For example, use Ascend to triage threads, schedule a weekday review in Automations, or call the same host from a script through Roam API.
+Install 21 plugins from one Git repository on Pi Roam 1.10.0. Choose which ones run in **Settings → Plugins**. For example, use Ascend to triage threads, schedule a weekday review in Automations, or call the same host from a script through Roam API.
 
 I’m an InstaBox Ambassador in a personal capacity and receive compute credits.
 
@@ -8,7 +8,7 @@ I’m an InstaBox Ambassador in a personal capacity and receive compute credits.
 
 > See Desktop & Smartphone screenshots across the core suite in [**`docs/SCREENSHOTS.md`**](docs/SCREENSHOTS.md).
 
-## Plugins (20 total)
+## Plugins (21 total)
 
 ### Core Shell, Productivity & Orchestration (Default On)
 
@@ -23,6 +23,7 @@ I’m an InstaBox Ambassador in a personal capacity and receive compute credits.
 | [`instabox-ui/`](instabox-ui/README.md) | `instabox-ui` | InstaBox fleet management UI backed by the local authenticated `instabox` CLI (`universal`-preferred creation, labels/metadata, snapshots, ports, secrets, read-only `instabox help` command catalogue with secret redaction; API key management intentionally excluded so keys stay on the official InstaBox dashboard) | — (standalone) |
 | [`acp/`](acp/README.md) | `acp` | Standalone **Agent Client Protocol (ACP v1)** plugin supervising unmodified `agy acp` (Google Antigravity headless OAuth) and `vibe-acp` (Mistral Vibe delegated OIDC device auth or API key), with Enter-to-send composer, full Settings-face auth & model/reasoning controls, Stats telemetry recording, and Ascend sidebar/triage parity while preserving strict single-owner Antigravity TOS enforcement | — (standalone) |
 | [`fleet-instabox/`](fleet-instabox/README.md) | `fleet.instabox` | Native Pi Roam `Machine` v1 execution provider for ephemeral InstaBox cloud sandboxes (`universal` default + preset picker + labels, **Shared multi-thread / child-thread** & Dedicated modes, live **Fleet** Ascend dashboard `Alt+B`, non-waking passive reads, `beforeTool` wake + periodic activity leases, `0600` CA-verified SSH launcher with automatic `pi-env` deploy, fail-closed 48h deletion gate in audit-only default) | — (standalone) |
+| [`github/`](github/README.md) | `github` | Owner-only GitHub repository suggestions via host `gh`. Load and opt in under Settings → GitHub. | Context Hub for insertion |
 | [`executor/`](executor/README.md) | `executor` | Host CLI and skills bridge. Owner-only app directory, tool and skill inspection, optional lazy refresh and `@executor:<slug>` references in Pi and ACP. | — (standalone) |
 | [`vision/`](vision/README.md) | `vision` | `vision__inspect_image` sends local or VM images to a configured vision model for text-only agents | — (standalone) |
 | [`checkpoints/`](checkpoints/README.md) | `checkpoints` | Automatic per-turn lightweight git-object workspace checkpoints and safe rewind controls inside a thread's session pane | — (standalone) |
@@ -58,7 +59,7 @@ pi-roam plugin install git:github.com/thelaggingway/pi-roam-plugins
 pi-roam apply
 ```
 
-Or from the Pi Roam web UI: open **Settings → Plugins → Add plugin**, paste `git:github.com/thelaggingway/pi-roam-plugins`, click **Look up**, review the 20 plugins, and click **Install**.
+Or from the Pi Roam web UI: open **Settings → Plugins → Add plugin**, paste `git:github.com/thelaggingway/pi-roam-plugins`, click **Look up**, review the 21 plugins, and click **Install**.
 
 ### Option 2: Install from a Local Checkout
 
@@ -138,7 +139,7 @@ rm -rf node_modules/@earendil-works
 npm install --ignore-scripts --legacy-peer-deps
 npm run link
 
-# 2. Run strict TypeScript, Biome lint/format, and Pi Roam manifest checks across all 20 plugins
+# 2. Run strict TypeScript, Biome lint/format, and Pi Roam manifest checks across all 21 plugins
 npm run check
 
 # 3. Run all server, supervisor, security, pagination, CLI, UI logic, worker, and pi-env tests

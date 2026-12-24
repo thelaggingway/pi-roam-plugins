@@ -66,12 +66,21 @@ export function Complete({ query, receive, ...where }: CompleteProps) {
 		const items = ranked(providers, reports, query)
 			.flatMap(({ item, key, provider, score }) =>
 				item.text && score >= 50 && item.text.length <= 512 && !/[\r\n]/.test(item.text)
-					? [{ key, label: item.label, hint: provider.title, insert: item.text, score }]
+					? [
+							{
+								key,
+								label: item.label,
+								hint: provider.title,
+								insert: item.text,
+								score,
+								...(where.surface === "acp" && provider.icon ? { icon: provider.icon } : {}),
+							},
+						]
 					: [],
 			)
 			.slice(0, 12);
 		receive(query, items);
-	}, [providers, query, reports, receive]);
+	}, [providers, query, reports, receive, where.surface]);
 	return (
 		<>
 			{providers.map((provider) => (

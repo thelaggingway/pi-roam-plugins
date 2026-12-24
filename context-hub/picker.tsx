@@ -188,7 +188,7 @@ function Picker({ native, insert, close, ...where }: Options & { close: () => vo
 									aria-expanded={detail?.key === key}
 									onClick={() => preview(chosen === key ? "" : key)}
 								>
-									{item.label}
+									{provider.icon && <provider.icon />} {item.label}
 									<small>
 										{provider.title}
 										{item.hint ? ` · ${item.hint}` : ""}
@@ -261,7 +261,7 @@ function Picker({ native, insert, close, ...where }: Options & { close: () => vo
 										data-context-provider={p.id}
 										onClick={() => choose(p.id)}
 									>
-										{p.title} ›<small>{p.description}</small>
+										{p.icon && <p.icon />} {p.title} ›<small>{p.description}</small>
 									</button>
 								))}
 							</div>

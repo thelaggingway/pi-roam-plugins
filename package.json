@@ -27,6 +27,7 @@
 			"guardrails",
 			"automations",
 			"roam-api",
+			"github",
 			"context-hub"
 		]
 	},
@@ -61,6 +62,7 @@
 		"./acp/contract": "./acp/contract.ts",
 		"./fleet-instabox/contract": "./fleet-instabox/contract.ts",
 		"./executor/contract": "./executor/contract.ts",
+		"./github/contract": "./github/contract.ts",
 		"./vision/contract": "./vision/contract.ts",
 		"./checkpoints/contract": "./checkpoints/contract.ts",
 		"./auto-continue/contract": "./auto-continue/contract.ts",

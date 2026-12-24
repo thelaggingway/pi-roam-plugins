@@ -1,0 +1,7 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "github",
+	"version": "0.1.0",
+	"title": "GitHub repositories",
+	"description": "Owner-only, read-only GitHub repository discovery through the host gh CLI for Context Hub."
+}

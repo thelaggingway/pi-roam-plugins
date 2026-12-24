@@ -35,6 +35,8 @@ export type SourceProps = {
 	readonly report: (result: ContextReport) => void;
 };
 export type ContextProvider = {
+	/** Optional mark for plugin-rendered rows. Native plain-text suggestions have no icon slot. */
+	readonly icon?: ComponentType;
 	readonly id: string;
 	readonly title: string;
 	readonly description: string;
@@ -57,6 +59,7 @@ export type BrowseProps = Pick<SourceProps, "surface" | "workspace" | "session" 
 };
 export const BrowseContext = hub.component<BrowseProps>("browse");
 export type Completion = {
+	readonly icon?: ComponentType;
 	readonly key: string;
 	readonly label: string;
 	readonly hint: string;

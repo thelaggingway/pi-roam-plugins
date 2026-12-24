@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { it } from "node:test";
@@ -16,11 +16,23 @@ import {
 } from "@earendil-works/pi-roam/v1/testing";
 import { AcpProviderKind, AcpSessionKind } from "../../acp/contract.ts";
 
-it("completes cross-project sessions and projects in Pi and both mock ACP providers", async () => {
+it("distinguishes GitHub repositories, cross-project sessions and projects in Pi and both mock ACP providers", async () => {
 	const folder = mkdtempSync(join(tmpdir(), "hub-place-"));
 	const page = await openPage({ plugins: [".", TEST_MODEL_PROVIDER], as: owner, viewport: DESKTOP }, context);
 	const { server, browser } = page;
+	const original = process.env.PATH;
+	const log = join(folder, "calls");
 	try {
+		// Only this isolated test process sees the mock CLI. Never invoke the installed GitHub client.
+		writeFileSync(
+			join(folder, "gh"),
+			`#!/bin/sh
+printf '%s\\n' "$*" >> "${log}"
+printf '%s\\n' '[{"id":9532,"full_name":"example/shop-portal","visibility":"private","description":"Private store fixture"}]'
+`,
+			{ mode: 0o755 },
+		);
+		process.env.PATH = `${folder}:${original}`;
 		const store = await thingsStore(server.host, context);
 		await testModelProvider(server, { workspace: store.pi, by: page.as }, context);
 		const by = { kind: "person", person: page.as.person } as const;
@@ -32,16 +44,59 @@ it("completes cross-project sessions and projects in Pi and both mock ACP provid
 			{ kind: SessionWorkspace.name, workspace: project, name: "Deploy fix", input: { model: null }, by },
 			context,
 		);
+		await page.open("/?app=ascend.app&modal=pi.chrome.me/github");
+		const toggle = "[data-github-settings] input";
+		await browser.wait(`document.querySelector('${toggle}')`);
+		assert.equal(await browser.evaluate(`document.querySelector('${toggle}').checked`), false);
+		await browser.click(toggle);
+		await browser.wait(`!document.querySelectorAll('${toggle}')[1].disabled`);
+		await browser.click("[data-github-settings] label:last-of-type input");
+		await browser.wait(`document.querySelectorAll('${toggle}')[1].checked`);
 		await page.open("/?app=ascend.app");
 		await browser.wait(`document.querySelector('main [data-message]')`);
+		await browser.click("main [data-context-browse]");
+		await browser.click('[data-context-provider="github.repositories"]');
+		await browser.wait(`document.querySelector('[data-context-dialog]').textContent.includes('Load repositories')`);
+		assert.equal(existsSync(log), false);
+		await browser.click('[aria-label="Close context"]');
 		await browser.type("main [data-message]", "Review @deploy-fix");
 		await browser.click('[data-suggestion="Deploy fix"]');
 		await browser.wait(
 			`document.querySelector('main [data-message]')?.textContent.includes('Review @session:deploy-fix')`,
 		);
 		await browser.type("main [data-message]", " and @shop-portal");
+		await browser.wait(
+			`document.querySelector('[data-suggestion="example/shop-portal"]')?.textContent.includes('GitHub repositories')`,
+		);
 		await browser.click('[data-suggestion-group="context-hub.completions"] [data-suggestion="Shop Portal"]');
 		await browser.wait(`document.querySelector('main [data-message]')?.textContent.includes('@project:shop-portal')`);
+		await browser.call("Input.insertText", { text: "and @github" });
+		await browser.click('[data-suggestion="example/shop-portal"]');
+		await browser.wait(
+			`document.querySelector('main [data-message]')?.textContent.includes('@github:example/shop-portal')`,
+		);
+		await browser.call("Input.insertText", { text: "now" });
+		await browser.wait(
+			`document.querySelector('main [data-message]')?.textContent.includes('@github:example/shop-portal now')`,
+		);
+		await browser.click("main [data-context-browse]");
+		await browser.click('[data-context-provider="github.repositories"]');
+		await browser.click('[data-context-result="9532"]');
+		await browser.wait(
+			`document.querySelector('[data-context-dialog]').textContent.includes('Private store fixture')`,
+		);
+		await browser.click('[aria-label="Close context"]');
+		await browser.click("aside [data-ascend-session]");
+		await browser.wait(
+			`document.querySelector('aside [data-ascend-session][aria-current="page"]') && document.querySelector('main [data-message]')?.textContent.trim()===''`,
+		);
+		await browser.type("main [data-message]", "Check @github");
+		await browser.wait(`document.querySelector('[data-suggestion="example/shop-portal"]')`);
+		for (const type of ["keyDown", "keyUp"])
+			await browser.call("Input.dispatchKeyEvent", { type, key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
+		await browser.wait(
+			`document.querySelector('main [data-message]')?.textContent.includes('@github:example/shop-portal')`,
+		);
 		const client = await server.client(page.as, context);
 		for (const harness of ["antigravity", "mistral-vibe"]) {
 			const id = await client.root(async (ctx) => {
@@ -86,6 +141,9 @@ it("completes cross-project sessions and projects in Pi and both mock ACP provid
 			await browser.click(`[data-ascend-acp="${id}"]`);
 			const input = "[data-acp-prompt-input]";
 			await browser.wait(`document.querySelector('${input}')`);
+			await browser.type(input, "@github");
+			await browser.click("[data-acp-inline-presets] button:has(svg)");
+			await browser.wait(`document.querySelector('${input}').value==='@github:example/shop-portal '`);
 			for (const [query, text] of [
 				["deploy-fix", "session:deploy-fix"],
 				["shop-portal", "project:shop-portal"],
@@ -102,6 +160,22 @@ it("completes cross-project sessions and projects in Pi and both mock ACP provid
 							windowsVirtualKeyCode: 37,
 						});
 					await browser.wait(`document.querySelector('[data-acp-inline-presets] button')`);
+					// GitHub and a project have equal alias scores. Select the local row deliberately.
+					await browser.wait(
+						`document.querySelector('[data-acp-inline-presets] button:has(svg)') && document.querySelector('[data-acp-inline-presets]')?.textContent.includes('Projects')`,
+					);
+					const offset = await browser.evaluate<number>(
+						`Array.from(document.querySelectorAll('[data-acp-inline-presets] button')).findIndex(b=>b.textContent.includes('Projects'))`,
+					);
+					assert.ok(offset >= 0);
+					for (let i = 0; i < offset; i++)
+						for (const type of ["keyDown", "keyUp"])
+							await browser.call("Input.dispatchKeyEvent", {
+								type,
+								key: "ArrowDown",
+								code: "ArrowDown",
+								windowsVirtualKeyCode: 40,
+							});
 					for (const type of ["keyDown", "keyUp"])
 						await browser.call("Input.dispatchKeyEvent", {
 							type,
@@ -115,9 +189,18 @@ it("completes cross-project sessions and projects in Pi and both mock ACP provid
 				assert.ok(await browser.evaluate(`document.querySelector('${input}').value.endsWith('@${text} now')`));
 			}
 		}
+		await page.open("/?app=ascend.app&modal=pi.chrome.me/github");
+		await browser.wait(`document.querySelector('[data-github-settings]')?.textContent.includes('1 repository')`);
+		await browser.click("[data-github-settings] button:last-of-type");
+		await browser.wait(`document.querySelector('[data-github-settings]')?.textContent.includes('Cleared.')`);
+		const calls = readFileSync(log, "utf8").trim().split("\n");
+		assert.equal(calls.length, 1);
+		assert.match(calls[0], /^api --hostname github.com --method GET user\/repos/);
+		assert.doesNotMatch(calls[0], /shop-portal|deploy-fix|Review/);
 		assert.deepEqual(browser.errors, []);
 		assert.deepEqual(server.pageErrors, []);
 	} finally {
+		process.env.PATH = original;
 		await page.close(context);
 		rmSync(folder, { recursive: true, force: true });
 	}

@@ -170,7 +170,13 @@ function Session({ held, workspace }: ThingViewProps<typeof AcpSessionKind, type
 					...(Complete && context.query === typed && typed.length >= 2
 						? context.items.map((item) => ({
 								key: item.key,
-								label: `${item.label} · ${item.hint}`,
+								label: item.icon ? (
+									<>
+										<item.icon /> {item.label} · {item.hint}
+									</>
+								) : (
+									`${item.label} · ${item.hint}`
+								),
 								pick: () => insertReference(item.insert, true),
 							}))
 						: []),
