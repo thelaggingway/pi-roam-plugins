@@ -15,7 +15,10 @@ type Props = {
 	shell: Shell;
 	config: SmartConfig;
 	back: () => void;
-	preview: (args: Target & { titles: boolean; labels: boolean; engine: string }, ctx: Context) => Promise<Proposal>;
+	preview: (
+		args: Target & { includeAcpNames?: boolean; titles: boolean; labels: boolean; engine: string },
+		ctx: Context,
+	) => Promise<Proposal>;
 	apply: (token: string, ctx: Context) => Promise<unknown>;
 };
 const pageSize = 12;
@@ -24,6 +27,7 @@ const tags = (labels: readonly string[]) => labels.map((label) => `#${label}`).j
 export function History({ shell, config, back, preview, apply }: Props) {
 	const action = useAction();
 	const load = useAction();
+	const [includeAcpNames, setIncludeAcpNames] = useState(false);
 	const [titles, setTitles] = useState(false);
 	const [labels, setLabels] = useState(false);
 	const [query, setQuery] = useState("");
@@ -109,7 +113,14 @@ export function History({ shell, config, back, preview, apply }: Props) {
 					return { ...row, applied: true };
 				}
 				const proposal = await preview(
-					{ id: row.id, acp: row.acp, engine: config.engine ?? "", titles, labels: labels && canLabel },
+					{
+						id: row.id,
+						acp: row.acp,
+						includeAcpNames: titles && row.acp && includeAcpNames,
+						engine: config.engine ?? "",
+						titles,
+						labels: labels && canLabel,
+					},
 					ctx,
 				);
 				return { ...row, proposal };
@@ -137,8 +148,8 @@ export function History({ shell, config, back, preview, apply }: Props) {
 					<>
 						<p className={styles.quietLine}>
 							Preview sends excerpts of the request and final answer (up to 2,000 characters total) from selected
-							private sessions to the providers you choose. Automation stays unchanged. Manual titles are
-							protected.
+							private sessions to the providers you choose. Automation stays unchanged. Custom titles are
+							protected by default.
 						</p>
 						<label>
 							<input
@@ -157,6 +168,18 @@ export function History({ shell, config, back, preview, apply }: Props) {
 							/>{" "}
 							Labels · TypeSafe Jev
 						</label>
+						{titles && config.engine && (
+							<label>
+								<input
+									type="checkbox"
+									aria-label="Include existing ACP names"
+									checked={includeAcpNames}
+									onChange={(e) => setIncludeAcpNames(e.currentTarget.checked)}
+								/>{" "}
+								Include existing ACP names (even custom names) in this preview only. The current name is
+								included in the excerpt.
+							</label>
+						)}
 						<p className={styles.quietLine}>
 							{!rules
 								? "Save at least one enabled rule to use Jev."

@@ -109,7 +109,14 @@ export const MyTriage = ascendPlugin.remote("my-triage", {
 	},
 	methods: {
 		previewSmart: method(
-			obj({ id: str({ min: 1, max: 80 }), acp: bool(), engine: str({ max: 80 }), titles: bool(), labels: bool() }),
+			obj({
+				id: str({ min: 1, max: 80 }),
+				acp: bool(),
+				includeAcpNames: opt(bool()),
+				engine: str({ max: 80 }),
+				titles: bool(),
+				labels: bool(),
+			}),
 			obj({ name: str(), title: str(), labels: LABELS_CHANGE.labels, token: str(), note: str() }),
 		),
 		applyPreview: method(obj({ token: str({ min: 1, max: 80 }) })),

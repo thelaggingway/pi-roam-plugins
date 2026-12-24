@@ -122,11 +122,11 @@ it("previews a private Pi conversation without mutating it or exposing provider 
 			const runtime = (await server.host.registry(ServerRuntime, context)).value;
 			const history = createHistory(runtime, alice.person, async (_root, engine, input) => {
 				assert.equal(engine, session);
-				assert.ok(input.rules);
+				assert.ok(input.rules || input.choice);
 				return {
 					ready: true,
 					labels: ["Design", "Planning", "unexpected"],
-					...(input.choice ? { title: "Organize releases" } : {}),
+					...(input.choice ? { title: input.rules ? "Organize releases" : "Updated release plan" } : {}),
 				};
 			});
 			const first = await history.previewSmart(args, context);
@@ -145,6 +145,16 @@ it("previews a private Pi conversation without mutating it or exposing provider 
 			await refused(history.applyPreview({ token: next.token }, context), "invalid");
 			const after = await mine.previewSmart({ ...args, acp: true, id, titles: false, labels: false }, ctx);
 			assert.equal(after.name, "Organize releases");
+			const preserved = await history.previewSmart({ ...args, acp: true, id, labels: false }, context);
+			assert.equal(preserved.token, "");
+			const override = await history.previewSmart(
+				{ ...args, acp: true, id, labels: false, includeAcpNames: true },
+				context,
+			);
+			assert.ok(override.token);
+			await history.applyPreview({ token: override.token }, context);
+			const protectedPi = await history.previewSmart({ ...args, labels: false, includeAcpNames: true }, context);
+			assert.equal(protectedPi.token, "");
 			assert.deepEqual(after.labels, ["Design", "Planning"]);
 		}, context);
 		const bob = await person(server, { name: "Bob" }, context);

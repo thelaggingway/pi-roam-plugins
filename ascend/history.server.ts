@@ -27,7 +27,14 @@ import { smartAccess } from "./triage-agent.server.ts";
 
 type Root = Ctx<PiRoamPrincipal>;
 type Target = { person: PersonId; session: SessionId; acp: boolean };
-type Request = { id: string; acp: boolean; engine: string; titles: boolean; labels: boolean };
+type Request = {
+	includeAcpNames?: boolean;
+	id: string;
+	acp: boolean;
+	engine: string;
+	titles: boolean;
+	labels: boolean;
+};
 const stale = () => invalid("args", "Thread or rules changed. Preview again.");
 const denied = () => forbidden("Only private sessions belonging to the Pi owner are eligible.");
 function asOwner<T>(runtime: ServerRuntime, root: Root, person: PersonId, fn: (client: Root) => Promise<T>) {
@@ -90,7 +97,7 @@ async function suggest(
 	const result = await request(root, engine, {
 		excerpt: redactSecrets(
 			thread.name === thread.seed && !thread.excerpt.includes(thread.seed)
-				? `Opening request: ${thread.seed}\n${thread.excerpt}`
+				? `Original conversation name: ${thread.seed}\n${thread.excerpt}`
 				: thread.excerpt,
 		)
 			.slice(0, 2000)
@@ -123,6 +130,7 @@ type Proposal = {
 	name: string;
 	revision: string;
 	title: string;
+	includeAcpNames?: boolean;
 	suggested?: string[];
 	expires: number;
 };
@@ -138,7 +146,7 @@ async function apply(runtime: ServerRuntime, root: Root, proposal: Proposal, man
 		throw stale();
 	if (title) {
 		if (
-			current.seed !== name ||
+			(current.seed !== name && !(acp && manualPreview && proposal.includeAcpNames)) ||
 			!(await asOwner(runtime, root, person, (c) => (acp ? renameAcp : renamePi)(c, session, name, title)))
 		)
 			throw stale();
@@ -157,6 +165,8 @@ export function createHistory(runtime: ServerRuntime, person: PersonId, request 
 			runtime.host.root(async (root) => {
 				const target = { person, session: args.id as SessionId, acp: args.acp };
 				const thread = await read(runtime, root, target);
+				const includeAcpNames = !!(args.acp && args.titles && args.includeAcpNames);
+				if (includeAcpNames) thread.seed = thread.name;
 				const state = await inspect(root, target);
 				if ((validSmart(state.json)?.engine ?? "") !== args.engine) throw stale();
 				const { title, labels, suggested, notes } = await suggest(
@@ -173,6 +183,7 @@ export function createHistory(runtime: ServerRuntime, person: PersonId, request 
 				if (token) {
 					if (pending.size >= 1000) throw invalid("args", "Apply the current batch first.");
 					pending.set(token, {
+						includeAcpNames,
 						target,
 						state,
 						name: thread.name,
