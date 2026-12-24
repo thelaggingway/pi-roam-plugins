@@ -157,7 +157,13 @@ function Picker({ native, insert, close, ...where }: Options & { close: () => vo
 			<section className={styles.body} key={id}>
 				{selected && <p>{selected.description}</p>}
 				{active.map((provider) => (
-					<Feed key={provider.id} {...where} query={selected ? query : ""} provider={provider} publish={publish} />
+					<Feed
+						key={provider.id}
+						{...where}
+						query={selected || provider.localQuery ? query : ""}
+						provider={provider}
+						publish={publish}
+					/>
 				))}
 				{native && mention && (
 					<NativeList native={native} entry={mention.entry} query={query} search={search} finish={finish} />

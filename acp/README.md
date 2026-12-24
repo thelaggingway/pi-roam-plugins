@@ -72,3 +72,7 @@ npm run check       # tsc --noEmit + Biome (--error-on-warnings) + pi-roam plugi
 npm test            # Unit, supervisor, real CLI handshakes, server security, and Code Mode worker tests
 node test/e2e-playwright.mjs  # Live Playwright Firefox E2E against a throwaway Pi Roam 1.10.0 server
 ```
+
+### Session discovery
+
+Context Hub can complete visible ACP session names in this workspace as `@acp:<slug>` and Pi sessions across projects as `@session:<slug>`. These are draft labels, not transcript imports, permissions or commands.

@@ -91,3 +91,7 @@ Release validation: 202 checks passed in an isolated source copy, including a te
 `context-hub/test/fleet.browser.ts` creates a suspended mock registration, completes `@sleeping-box` and checks that VM resume, start and SSH-token counters remain zero. `fleet-instabox/test/references.test.ts` covers hidden records, name normalization, collisions and filtering before result limits. No production VM is used.
 
 Combined release gate: 208/208 checks passed across 46 suites in an isolated source copy, including the native inline browser tests. As with v1.1, installed ACP binary probes were excluded.
+
+### Session references — v1.3
+
+`context-hub/test/places.browser.ts` creates a project and a named Pi session, then inserts `@session:deploy-fix` on Home. `hub.browser.ts` checks native chips separately. `named.test.ts` covers Unicode, collisions and filtering beyond 80 entries. Both disposable ACP mock walkthroughs selected a workspace session with `@acp` and verified slug-only insertion without sending. Isolated `npm run test:context`: 16/16 passed. The Executor inventory browser test also passed separately after stalling in the first parallel run.

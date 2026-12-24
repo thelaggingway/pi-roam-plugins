@@ -31,6 +31,7 @@ export default defineFacet((_host, self) => {
 			category: "context",
 			surfaces: ["home", "session", "acp"],
 			inline: true,
+			localQuery: true,
 			source: AcpSessionSource,
 		},
 		{

@@ -21,7 +21,7 @@ import { ContextProviders } from "../context-hub/contract.web.ts";
 import { Appearance } from "./appearance.tsx";
 import { BtwSidePane } from "./btw-pane.tsx";
 import { ASCEND_COMMANDS } from "./commands.web.ts";
-import { Devices, LinkedPulls, Projects } from "./context.tsx";
+import { Devices, LinkedPulls, Projects, SessionReferences } from "./context.tsx";
 import { AscendApp } from "./contract.ts";
 import { type AscendView, AscendViews, BtwPane, PreviewPane } from "./contract.web.ts";
 import { messages } from "./messages.ts";
@@ -35,6 +35,16 @@ const OWN = new Set(["home", "session", "new", "settings"]);
 
 export default defineFacet((host, self) => {
 	self.contribute(ContextProviders, [
+		{
+			id: "ascend.sessions",
+			title: "Sessions",
+			description: "Named Pi sessions across accessible projects",
+			category: "context",
+			surfaces: ["home", "session", "acp"],
+			inline: true,
+			localQuery: true,
+			source: SessionReferences,
+		},
 		{
 			id: "ascend.projects",
 			title: "Projects",

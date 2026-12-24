@@ -16,3 +16,7 @@ One streamlined ADE shell around everything: a single crisp **Ridge** sidebar, c
 ## Triage a session
 
 Hover over a sidebar row to snooze or settle it without leaving your current thread. A linked GitHub PR appears as a numbered pill. Live status uses the owner’s authenticated `gh` CLI. On mobile, tap the Stats ring in the composer to see the context budget and compaction controls. [See both views](../docs/SCREENSHOTS.md#sessions-and-host-settings).
+
+### Session discovery
+
+Context Hub offers named Pi sessions from the reader’s role-visible directory. Native inline results leave nearby sessions to Pi chips; other projects offer editable `@session:<slug>` labels. No transcript is read.
