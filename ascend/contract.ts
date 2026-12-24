@@ -98,8 +98,17 @@ export const MyTriage = ascendPlugin.remote("my-triage", {
 	params: {},
 	hostAddress: () => Server(),
 	admission: obj({ person: PersonId }),
-	state: { rows: arr(Triage), groups: arr(SessionGroup), labels: arr(SessionLabel), btwLinks: arr(BtwLink) },
+	state: {
+		smart: str(),
+		smartOwner: bool(),
+		jevReady: bool(),
+		rows: arr(Triage),
+		groups: arr(SessionGroup),
+		labels: arr(SessionLabel),
+		btwLinks: arr(BtwLink),
+	},
 	methods: {
+		saveSmart: method(obj({ json: str({ max: 64000 }) })),
 		set: method(obj(TRIAGE_CHANGE)),
 		wake: method(obj({ session: SessionId, until: int() })),
 		/** Replaces the manual labels attached to one session. */

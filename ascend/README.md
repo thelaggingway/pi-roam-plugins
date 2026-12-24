@@ -24,3 +24,11 @@ Context Hub offers named Pi sessions from the reader’s role-visible directory.
 ### Project discovery
 
 Type a project name after `@` and select the Projects result for a plain `@project:<slug>` reference. Only role-visible coding projects are listed. Matching precedes the 80-result cap. Native workspace chips and the explicit **Open project** action remain separate.
+
+### Smart titles & labels (opt-in)
+
+Right-click a session → **Labels** → **Add / edit labels…** (if shown) → **Smart titles & labels…**. The Pi owner can edit 27 starter descriptions, add custom rules, turn individual rules off, and enable either provider independently. These are private automation settings, not Context Hub resources. Editing a rule does not schedule an external request or reprocess history.
+
+- **Titles** require the owner's Composer preset `@qwen4-bless` for `Boundless/qwen/qwen4-35b-a3b`. Only a name matching Pi's first-message fallback is replaced; a different name at completion wins. No fallback model.
+- **Labels** require `TYPESAFE_API_KEY` or `JEV_API_KEY` in the Pi server environment. Never put keys in descriptions. Jev receives enabled rules together and scores each independently. Up to five labels at 85% or higher by default; change both controls in the editor. Explicit additions persist and removed labels are suppressed. Unavailable or invalid responses leave labels alone.
+- Private owner Pi main conversations only. On the first eligible answered turn after opt-in and every five thereafter, the selected services can receive up to 2,000 characters of request and final answer, not attachments, tool results, expanded mentions or reasoning. Titles are requested only while the name matches the request prefix. Shared sessions, side chats, ACP threads and historical backfill are excluded. Disable both toggles to stop future requests. Provider usage may incur charges.

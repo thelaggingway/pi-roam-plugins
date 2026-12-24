@@ -83,3 +83,18 @@ export const AgentTriage = ascendPlugin.remote("agent-triage", {
 	state: {},
 	methods: { list: method(ListArgs, ListResult), groups: method(GroupsArgs, GroupsResult), change: method(Change) },
 });
+export const SmartWorker = ascendPlugin.remote("smart-worker", {
+	version: 1,
+	params: {},
+	hostAddress: () => Server(),
+	admission: obj({ from: SessionId }),
+	state: {},
+	methods: {
+		plan: method(
+			obj({ entry: int(), seed: str({ max: 100 }) }),
+			obj({ model: opt(obj({ provider: str(), model: str() })), labels: bool() }),
+		),
+		label: method(obj({ entry: int(), excerpt: str({ max: 2000 }) })),
+		title: method(obj({ entry: int(), seed: str({ max: 100 }), title: str({ max: 100 }) })),
+	},
+});

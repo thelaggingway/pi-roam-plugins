@@ -34,6 +34,7 @@ import {
 import { HandoffSheet } from "./handoff.tsx";
 import { acpSpot, HOME, shownAcp, shownSession } from "./route.ts";
 import type { Shell } from "./shell.tsx";
+import { SmartSettings } from "./smart-settings.tsx";
 
 /** `group`: `id` one to change, else a new one, for `session` if one was meant. `project`/`acp`: create upfront at Pi. */
 export type Asked =
@@ -301,6 +302,7 @@ function LabelsSheet({
 	readonly shell: Shell;
 	readonly onClose: () => void;
 }) {
+	const [settings, setSettings] = useState(false);
 	const [selected, setSelected] = useState<string[]>(() => [...(triage.labelsOf.get(id) ?? [])]);
 	const [draft, setDraft] = useState("");
 	const known = [...new Set([...triage.allLabels, ...selected])].sort((a, b) => a.localeCompare(b));
@@ -336,6 +338,12 @@ function LabelsSheet({
 		triage.setLabels(id, combined);
 		onClose();
 	};
+	if (settings)
+		return (
+			<SheetFrame onClose={onClose} title="Smart titles & labels">
+				<SmartSettings known={known} back={() => setSettings(false)} />
+			</SheetFrame>
+		);
 	return (
 		<SheetFrame onClose={onClose} title={`Labels · ${name}`}>
 			<form
@@ -392,6 +400,9 @@ function LabelsSheet({
 				)}
 				<div className={styles.sheetFoot}>
 					<Button type="submit">Save labels</Button>
+					<Button type="button" hierarchy="secondary" onClick={() => setSettings(true)}>
+						Smart titles &amp; labels…
+					</Button>
 				</div>
 				<ErrorLine text={triage.error} />
 			</form>

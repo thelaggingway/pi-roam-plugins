@@ -20,16 +20,21 @@ import {
 	type SessionId,
 	ShareList,
 	sessionOf,
+	Workspace,
 	type WorkspaceId,
+	withTicks,
 } from "@earendil-works/pi-roam/v1";
 import { Machine } from "@earendil-works/pi-roam/v1/environments";
-import { ServerRuntime, SessionAccess, Things, WorkspaceKindOf } from "@earendil-works/pi-roam/v1/server";
+import { OwnerAccess, ServerRuntime, SessionAccess, Things, WorkspaceKindOf } from "@earendil-works/pi-roam/v1/server";
 import { AgentKind, type SessionSummary, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
-import { AgentTriage, type Change, type GroupsArgs, type ListArgs, type Listed } from "./agent-triage.ts";
+import { AgentTriage, type Change, type GroupsArgs, type ListArgs, type Listed, SmartWorker } from "./agent-triage.ts";
 import { EverySession } from "./contract.ts";
+import { classify } from "./jev.ts";
 import { ascendPlugin } from "./plugin.ts";
+import { validSmart } from "./smart-policy.ts";
+import { resolveTitleModel } from "./smart-title.server.ts";
 import { sessionStatusOf } from "./tree.ts";
-import { TriageStore } from "./triage.server.ts";
+import { jevKey, TriageStore } from "./triage.server.ts";
 
 type Root = Ctx<PiRoamPrincipal>;
 const unavailable = () => forbidden("ascend: triage unavailable for this session");
@@ -258,7 +263,84 @@ async function change(from: SessionId, args: Change, root: Root) {
 	}
 }
 
+async function smartAccess(from: SessionId, root: Root) {
+	const { person, permits } = await access(from, root);
+	if (
+		!(await root.get(OwnerAccess, { callerKey: callerKeyOf({ kind: "person", person }) })).owner.value ||
+		!(await permits(from, "rename"))
+	)
+		throw unavailable();
+	const store = await root.get(TriageStore, {});
+	if (await store.hasSideChat({ person, sessions: [from] }, root)) throw unavailable();
+	return { store, person, session: from };
+}
+async function titleTarget(from: SessionId, seed: string, root: Root) {
+	if (!seed) return;
+	const ref = await root.get(Workspace, { workspace: from });
+	const info = ref.info.value;
+	if (info.present && info.name === seed) return withTicks(ref, "rename");
+}
 export function serveAgentTriage(host: FacetHost<PiRoamPrincipal>) {
+	host.serve(
+		SmartWorker,
+		(_params, _principal, { from }, self) => {
+			const runtime = self.registry(ServerRuntime);
+			// Each permission is single-use, tied to this worker hold and the exact authorized configuration.
+			let labelGrant: { entry: number; json: string } | undefined;
+			let titleGrant: { entry: number; seed: string; json: string } | undefined;
+			return {
+				plan: ({ entry, seed }, ctx) =>
+					runtime.value.host.root(async (root) => {
+						const { store, person, session } = await smartAccess(from, root);
+						const state = await store.smartState({ person, session, entry }, root);
+						const cfg = validSmart(state.json);
+						if (!state.due || !cfg) return { labels: false };
+						const labels = cfg.labels && !!jevKey();
+						if (labels) labelGrant = { entry, json: state.json };
+						if (cfg.titles && (await titleTarget(from, seed, root))) {
+							const model = await runtime.value.host.root((client) => resolveTitleModel(client, person), root, {
+								principal: { kind: "person", person, name: "Owner" },
+							});
+							if (model) {
+								titleGrant = { entry, seed, json: state.json };
+								return { model, labels };
+							}
+						}
+						return { labels };
+					}, ctx),
+				label: ({ entry, excerpt }, ctx) =>
+					runtime.value.host.root(async (root) => {
+						const { store, person, session } = await smartAccess(from, root);
+						if (labelGrant?.entry !== entry) return null;
+						const expected = labelGrant.json;
+						labelGrant = undefined;
+						const { last, json } = await store.smartState({ person, session }, root);
+						const cfg = validSmart(json);
+						const key = jevKey();
+						if (expected !== json || !key || !cfg?.labels || entry !== last) return null;
+						const suggested = await classify(key, excerpt, cfg);
+						if ((await smartAccess(from, root)).person !== person) return null;
+						return store.applySmart({ person, session, entry, json, suggested }, root);
+					}, ctx),
+				title: ({ entry, seed, title }, ctx) =>
+					runtime.value.host.root(async (root) => {
+						const { store, person, session } = await smartAccess(from, root);
+						const state = await store.smartState({ person, session }, root);
+						if (titleGrant?.entry !== entry || titleGrant.seed !== seed || titleGrant.json !== state.json)
+							return null;
+						titleGrant = undefined;
+						if (state.last !== entry || !validSmart(state.json)?.titles || !title.trim()) return null;
+						const rename = await titleTarget(from, seed, root);
+						if (rename) await rename.setName({ name: title }, root);
+						return null;
+					}, ctx),
+			};
+		},
+		{
+			admit: (_params, principal) =>
+				constant(principal.kind === "worker" ? allow({ from: principal.session }) : deny("ascend: worker only")),
+		},
+	);
 	host.serve(
 		AgentTriage,
 		(_params, _principal, { from }, self) => {

@@ -125,3 +125,43 @@ it("persists an early wake without erasing a new snooze", async () => {
 		assert.ok(!mine.rows.value.find((r) => r.session === c)?.snoozedUntil);
 	}, context);
 });
+
+it("saves private rules, schedules once and preserves manual edits during reclassification", async () => {
+	const { defaults } = await import("../smart-config.ts");
+	const { TriageStore } = await import("../triage.server.ts");
+	const json = JSON.stringify({ ...defaults, labels: true });
+	const key = { person: owner.person, session: uuidv7() as SessionId };
+	await (await t.client(ann, context)).root(async (ctx) => {
+		const mine = await ctx.get(MyTriage, {});
+		assert.equal(mine.smart.value, "");
+		await refused(mine.saveSmart({ json }, ctx), "invalid");
+	}, context);
+	await (await t.client(owner, context)).root(async (ctx) => {
+		const mine = await ctx.get(MyTriage, {});
+		await refused(mine.saveSmart({ json: "{}" }, ctx), "invalid");
+		await mine.saveSmart({ json }, ctx);
+		await until(() => mine.smart.value === json);
+		await t.host.root(async (root) => {
+			const store = await root.get(TriageStore, {});
+			const schedule = async (entry: number) => (await store.smartState({ ...key, entry }, root)).due;
+			assert.equal(await schedule(1), true);
+			assert.equal(await schedule(1), false);
+			const apply = (entry: number) =>
+				store.applySmart({ ...key, entry, json, suggested: ["Debugging", "Design", "made up"] }, root);
+			await apply(1);
+			await until(() => mine.labels.value.filter((r) => r.session === key.session).length === 2);
+			await mine.setLabels({ session: key.session, labels: ["custom", "Design"] }, ctx);
+			for (let i = 2; i <= 5; i++) assert.equal(await schedule(i), false);
+			assert.equal(await schedule(6), true);
+			await apply(6);
+			const result = await store.snapshot({ person: key.person }, root);
+			assert.deepEqual(
+				result.labels
+					.filter((r) => r.session === key.session)
+					.map((r) => r.label)
+					.sort(),
+				["Design", "custom"],
+			);
+		}, context);
+	}, context);
+});

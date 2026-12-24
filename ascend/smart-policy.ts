@@ -1,0 +1,60 @@
+import type { SmartConfig } from "./smart-config.ts";
+export function validSmart(json: string): SmartConfig | undefined {
+	try {
+		const x: SmartConfig = JSON.parse(json);
+		if (
+			typeof x.titles !== "boolean" ||
+			typeof x.labels !== "boolean" ||
+			!Number.isFinite(x.threshold) ||
+			x.threshold < 0 ||
+			x.threshold > 1 ||
+			!Number.isInteger(x.limit) ||
+			x.limit < 1 ||
+			x.limit > 10 ||
+			!Array.isArray(x.rules) ||
+			x.rules.length > 64
+		)
+			return;
+		const names = new Set<string>();
+		for (const { name, description, enabled } of x.rules) {
+			if (
+				typeof name !== "string" ||
+				!name ||
+				name.trim() !== name ||
+				name.length > 32 ||
+				name.startsWith("#") ||
+				names.has(name.toLowerCase()) ||
+				typeof description !== "string" ||
+				description.length > 300 ||
+				typeof enabled !== "boolean"
+			)
+				return;
+			names.add(name.toLowerCase());
+		}
+		return x;
+	} catch {
+		return;
+	}
+}
+export function seedTitle(text: string) {
+	const seed = text
+		.replace(/[\s\p{Cc}]+/gu, " ")
+		.trim()
+		.slice(0, 100);
+	return seed.replace(/[\uD800-\uDBFF]$/u, "").trimEnd();
+}
+const lower = (label: string) => label.toLowerCase();
+export function manualChanges(previous: string[], next: string[], automatic: string[], blocked: string[]) {
+	const keep = new Set(next.map(lower));
+	return {
+		automatic: automatic.filter((label) => keep.has(lower(label))),
+		blocked: [...new Set([...blocked, ...previous.map(lower)])].filter((label) => !keep.has(label)),
+	};
+}
+export function classifyChanges(previous: string[], automatic: string[], blocked: string[], suggested: string[]) {
+	const old = new Set(automatic.map(lower));
+	const manual = previous.filter((label) => !old.has(lower(label)));
+	const skip = new Set([...blocked, ...manual.map(lower)]);
+	const added = suggested.filter((label) => !skip.has(lower(label))).slice(0, 20 - manual.length);
+	return { labels: [...manual, ...added], automatic: added };
+}

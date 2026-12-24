@@ -1,3 +1,10 @@
+import { json } from "@earendil-works/pi-roam/v1";
+import { callerKey, OwnerAccess } from "@earendil-works/pi-roam/v1/server";
+import { classifyChanges, manualChanges, validSmart } from "./smart-policy.ts";
+export function jevKey() {
+	return process.env.TYPESAFE_API_KEY?.trim() || process.env.JEV_API_KEY?.trim();
+}
+
 // What people keep about their sessions, in two tables: a row per person and session, a row per person and group. A row
 // that says nothing any more is deleted, and a session removed for good takes its rows with it.
 
@@ -59,6 +66,24 @@ const SessionLabels = ascendPlugin.table("session-labels", {
 	key: ["person", "session", "label"],
 	indexes: { by_session: ["session"] },
 });
+const Settings = ascendPlugin.table("smart-settings", {
+	version: 1,
+	columns: { person: PersonId, json: str() },
+	key: ["person"],
+});
+const SmartRows = ascendPlugin.table("smart-rows", {
+	version: 1,
+	columns: {
+		person: PersonId,
+		session: SessionId,
+		last: int(),
+		turns: int(),
+		automatic: json(arr(str()), { version: 1 }),
+		blocked: json(arr(str()), { version: 1 }),
+	},
+	key: ["person", "session"],
+});
+const fresh = { last: -1, turns: 0, automatic: [] as string[], blocked: [] as string[] };
 const BtwLinks = ascendPlugin.table("btw-links", {
 	version: 1,
 	columns: { person: PersonId, parent: SessionId, btw: SessionId },
@@ -77,6 +102,15 @@ export const TriageStore = ascendPlugin.local("triage-store", {
 	version: 1,
 	params: {},
 	members: {
+		settings: queries(obj({ json: str() }), { of: obj({ person: PersonId }) }),
+		saveSmart: method(obj({ person: PersonId, json: str() })),
+		smartState: method(
+			obj({ person: PersonId, session: SessionId, entry: opt(int()) }),
+			obj({ json: str(), due: bool(), last: int() }),
+		),
+		applySmart: method(
+			obj({ person: PersonId, session: SessionId, entry: int(), json: str(), suggested: LABELS_CHANGE.labels }),
+		),
 		rows: queries(Triage, { of: obj({ person: PersonId }) }),
 		groups: queries(SessionGroup, { of: obj({ person: PersonId }) }),
 		labels: queries(SessionLabel, { of: obj({ person: PersonId }) }),
@@ -127,11 +161,61 @@ function cleanLabels(labels: readonly string[]): string[] {
 
 export function serveTriage(host: FacetHost<PiRoamPrincipal>): void {
 	host.serve(TriageStore, (_params, self) => {
+		const settings = self.table(Settings);
+		const smart = self.table(SmartRows);
 		const rows = self.table(Rows);
 		const groups = self.table(Groups);
 		const labelsTable = self.table(SessionLabels);
 		const btwTable = self.table(BtwLinks);
 		return {
+			settings: self.queries(
+				settings,
+				{ reads: ["json"], map: ({ json }) => ({ json }) },
+				{ of: ({ person }: { person: PersonId }) => query(Settings).where((r) => eq(r.person, person)) },
+			),
+			saveSmart: ({ person, json }, ctx) =>
+				self.tx(async (tx) => {
+					tx.put(settings, { person, json });
+					return null;
+				}, ctx),
+			smartState: ({ person, session, entry }, ctx) =>
+				self.tx(async (tx) => {
+					const json = (await tx.get(settings, { person }))?.json ?? "";
+					const cfg = validSmart(json);
+					const prev = (await tx.get(smart, { person, session })) ?? fresh;
+					if (entry === undefined || entry <= prev.last || !(cfg?.titles || cfg?.labels))
+						return { json, due: false, last: prev.last };
+					tx.put(smart, { ...prev, person, session, last: entry, turns: prev.turns + 1 });
+					return { json, due: prev.turns % 5 === 0, last: entry };
+				}, ctx),
+			applySmart: ({ person, session, entry, json, suggested }, ctx) =>
+				self.tx(async (tx) => {
+					const prev = await tx.get(smart, { person, session });
+					if (!prev || prev.last !== entry || (await tx.get(settings, { person }))?.json !== json) return null;
+					const cfg = validSmart(json);
+					if (!cfg?.labels) return null;
+					const current: string[] = [];
+					for await (const row of tx.rows(
+						labelsTable,
+						query(SessionLabels).where((r) => and(eq(r.person, person), eq(r.session, session))),
+					))
+						current.push(row.label);
+					const allowed = new Set(cfg.rules.filter((r) => r.enabled).map((r) => r.name));
+					const next = classifyChanges(
+						current,
+						prev.automatic,
+						prev.blocked,
+						cleanLabels(suggested)
+							.filter((l) => allowed.has(l))
+							.slice(0, cfg.limit),
+					);
+					for (const label of current)
+						if (!next.labels.includes(label)) tx.delete(labelsTable, { person, session, label });
+					for (const label of next.labels)
+						if (!current.includes(label)) tx.put(labelsTable, { person, session, label });
+					tx.put(smart, { ...prev, automatic: next.automatic });
+					return null;
+				}, ctx),
 			rows: self.queries(
 				rows,
 				{ reads: TRIAGE, map: (row) => row },
@@ -256,6 +340,13 @@ export function serveTriage(host: FacetHost<PiRoamPrincipal>): void {
 						current.push(row.label);
 					const drop = new Set(cleanLabels(remove).map((label) => label.toLowerCase()));
 					const next = cleanLabels([...current, ...add]).filter((label) => !drop.has(label.toLowerCase()));
+					const prev = (await tx.get(smart, { person, session })) ?? fresh;
+					tx.put(smart, {
+						...prev,
+						person,
+						session,
+						...manualChanges([...current, ...remove], next, prev.automatic, prev.blocked),
+					});
 					if (next.length > 20) throw invalid("args", "ascend: at most 20 labels");
 					for (const label of current)
 						if (!next.includes(label)) tx.delete(labelsTable, { person, session, label });
@@ -265,6 +356,19 @@ export function serveTriage(host: FacetHost<PiRoamPrincipal>): void {
 			setLabels: ({ person, session, labels }, ctx) =>
 				self.tx(async (tx) => {
 					const clean = cleanLabels(labels);
+					const current: string[] = [];
+					for await (const row of tx.rows(
+						labelsTable,
+						query(SessionLabels).where((r) => and(eq(r.person, person), eq(r.session, session))),
+					))
+						current.push(row.label);
+					const prev = (await tx.get(smart, { person, session })) ?? fresh;
+					tx.put(smart, {
+						...prev,
+						person,
+						session,
+						...manualChanges(current, clean, prev.automatic, prev.blocked),
+					});
 					tx.deleteWhere(labelsTable, (row) => and(eq(row.person, person), eq(row.session, session)));
 					for (const label of clean) tx.put(labelsTable, { person, session, label });
 					return null;
@@ -315,6 +419,7 @@ export function serveTriage(host: FacetHost<PiRoamPrincipal>): void {
 				}, ctx),
 			forget: ({ session }, ctx) =>
 				self.tx(async (tx) => {
+					tx.deleteWhere(smart, (row) => eq(row.session, session));
 					tx.deleteWhere(rows, (row) => eq(row.session, session));
 					tx.deleteWhere(labelsTable, (row) => eq(row.session, session));
 					tx.deleteWhere(btwTable, (row) => or(eq(row.parent, session), eq(row.btw, session)));
@@ -326,11 +431,22 @@ export function serveTriage(host: FacetHost<PiRoamPrincipal>): void {
 		MyTriage,
 		(_params, _principal, { person }, self) => {
 			const store = self.get(TriageStore, {});
+			const config = self.liveQuery(store.settings.of, { person }, { first: 1 });
+			const access = self.get(OwnerAccess, { callerKey: callerKey(_principal) });
 			const rows = self.liveQuery(store.rows.of, { person }, { first: ROWS_MAX });
 			const groups = self.liveQuery(store.groups.of, { person }, { first: GROUPS_MAX });
 			const labels = self.liveQuery(store.labels.of, { person }, { first: LABELS_MAX });
 			const btwLinks = self.liveQuery(store.btwLinks.of, { person }, { first: BTW_MAX });
 			return {
+				smart: self.derive([config], ([now]) => now.rows[0]?.json ?? ""),
+				smartOwner: self.derive([access.owner], ([owner]) => owner === true),
+				jevReady: self.derive([access.owner], ([owner]) => owner === true && !!jevKey()),
+				saveSmart: ({ json }, ctx) => {
+					const cfg = validSmart(json);
+					if (!cfg || ((cfg.labels || cfg.titles) && access.owner.value !== true))
+						throw invalid("args", "Invalid automation settings");
+					return store.saveSmart({ person, json }, ctx);
+				},
 				rows: self.derive([rows], ([now]) => now.rows),
 				groups: self.derive([groups], ([now]) => now.rows),
 				labels: self.derive([labels], ([now]) => now.rows),

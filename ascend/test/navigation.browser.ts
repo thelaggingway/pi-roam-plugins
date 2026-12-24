@@ -718,3 +718,46 @@ it("phone thread title restores navigation and the mounted draft", async () => {
 		await page.close(context);
 	}
 });
+
+it("edits smart label descriptions without enabling external requests", async () => {
+	const page = await openPage({ plugins: ["."], as: owner, viewport: DESKTOP }, context);
+	const { server, browser } = page;
+	try {
+		const store = await thingsStore(server.host, context);
+		await store.makeWorkspace(
+			{
+				kind: SessionWorkspace.name,
+				workspace: store.pi,
+				name: "Label test",
+				input: { model: null },
+				by: { kind: "person", person: page.as.person },
+			},
+			context,
+		);
+		await page.open(`/?app=${AscendApp}`);
+		await browser.wait(`document.querySelector('${rows}')`);
+		await browser.evaluate(
+			`document.querySelector('${rows}').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:100,clientY:250}))`,
+		);
+		const press = async (selector: string, label: string) => {
+			const match = `[...document.querySelectorAll('${selector}')].find(x=>x.innerText.trim().startsWith('${label}'))`;
+			await browser.wait(match);
+			await browser.evaluate(`${match}.click()`);
+		};
+		await press("[data-ascend-menu] [role=menuitem]", "Labels");
+		await press("[data-ascend-labels] button", "Smart titles");
+		await browser.wait(`document.querySelector('[data-ascend-smart] textarea')`);
+		assert.equal(await browser.evaluate(`document.querySelectorAll('[data-ascend-smart] select option').length`), 27);
+		await browser.type("[data-ascend-smart] textarea", "New criterion");
+		await press("[data-ascend-smart] button", "Save settings");
+		await browser.wait(`document.querySelector('[data-ascend-labels]')`);
+		await (await server.client(page.as, context)).root(async (ctx) => {
+			const settings = JSON.parse((await ctx.get(MyTriage, {})).smart.value);
+			assert.equal(settings.titles, false);
+			assert.equal(settings.labels, false);
+			assert.match(settings.rules[0].description, /New criterion/);
+		}, context);
+	} finally {
+		await page.close(context);
+	}
+});

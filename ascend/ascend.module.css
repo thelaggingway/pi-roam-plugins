@@ -3693,3 +3693,30 @@ html:not([data-ascend-shell]) .appearance {
 	inline-size: 20px;
 	block-size: 20px;
 }
+
+.smartPanel {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 10px;
+	max-block-size: 60dvh;
+	overflow: auto;
+	padding: 4px;
+	font-size: 13px;
+	line-height: 1.45;
+	overflow-wrap: anywhere;
+}
+.smartPanel :is(select, textarea, input[type="range"]) {
+	display: block;
+	box-sizing: border-box;
+	inline-size: 100%;
+	margin: 4px 0 0;
+}
+.smartPanel :is(select, textarea) {
+	padding: 6px;
+	border: 1px solid var(--semantic-color-text-secondary);
+	border-radius: 7px;
+	color: inherit;
+	background: var(--semantic-color-background-surface);
+	font: inherit;
+	resize: vertical;
+}

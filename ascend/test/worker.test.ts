@@ -71,6 +71,35 @@ it("executes the eight tools as the calling worker and checks current access to 
 		// Keep all accessible sessions beyond the server selection's initial window.
 		for (let i = 0; i < 51; i++) await make(`Private ${i}`);
 		const worker = await server.client({ kind: "worker", session: from }, context);
+		const { SmartWorker } = await import("../agent-triage.ts");
+		const { MyPreferences } = await import("@earendil-works/pi-roam/v1/preferences");
+		const { Presets } = await import("../../composer/presets.ts");
+		const { defaults } = await import("../smart-config.ts");
+		const choice = { provider: "test", model: "Boundless/qwen/qwen4-35b-a3b" };
+		await client.root(async (root) => {
+			const prefs = await root.get(MyPreferences, { key: Presets.name });
+			await prefs.set(
+				{ version: Presets.version, value: [{ ...choice, alias: "qwen4-bless", thinking: "low" }] },
+				root,
+			);
+			await (await root.get(MyTriage, {})).saveSmart({ json: JSON.stringify({ ...defaults, titles: true }) }, root);
+		}, context);
+		await worker.root(async (root) => {
+			const smart = await root.get(SmartWorker, {});
+			const result = await smart.plan({ entry: 1, seed: "Caller" }, root);
+			assert.deepEqual(result.model, choice);
+			await client.root(async (r) => {
+				const ws = await r.get(Workspace, { workspace: from });
+				await ws.setName!({ name: "Manual name" }, r);
+			}, context);
+			await smart.title({ entry: 1, seed: "Caller", title: "Generated" }, root);
+			await client.root(async (r) => {
+				const ws = await r.get(Workspace, { workspace: from });
+				const info = ws.info.value;
+				assert.ok(info.present && info.name === "Manual name");
+				await ws.setName!({ name: "Caller" }, r);
+			}, context);
+		}, context);
 		const ctx = withChordHost(worker, context);
 		const party = { kind: "agent", session: from } as const;
 		const grant = (session: SessionId, role: "viewer" | "editor" | "none") =>
