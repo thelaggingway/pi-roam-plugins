@@ -90,9 +90,28 @@ it("completes cross-project sessions and projects in Pi and both mock ACP provid
 				["deploy-fix", "session:deploy-fix"],
 				["shop-portal", "project:shop-portal"],
 			]) {
-				await browser.type(input, ` @${query}`);
-				await browser.click("[data-acp-inline-presets] button");
+				const existing = query === "shop-portal";
+				await browser.type(input, ` @${query}${existing ? " " : ""}`);
+				if (existing) {
+					for (const type of ["keyDown", "keyUp"])
+						await browser.call("Input.dispatchKeyEvent", {
+							type,
+							key: "ArrowLeft",
+							code: "ArrowLeft",
+							windowsVirtualKeyCode: 37,
+						});
+					await browser.wait(`document.querySelector('[data-acp-inline-presets] button')`);
+					for (const type of ["keyDown", "keyUp"])
+						await browser.call("Input.dispatchKeyEvent", {
+							type,
+							key: "Tab",
+							code: "Tab",
+							windowsVirtualKeyCode: 9,
+						});
+				} else await browser.click("[data-acp-inline-presets] button");
 				await browser.wait(`document.querySelector('${input}').value.includes('@${text}')`);
+				await browser.call("Input.insertText", { text: "now" });
+				assert.ok(await browser.evaluate(`document.querySelector('${input}').value.endsWith('@${text} now')`));
 			}
 		}
 		assert.deepEqual(browser.errors, []);

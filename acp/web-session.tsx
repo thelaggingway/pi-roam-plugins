@@ -14,7 +14,7 @@ import {
 	useThings,
 } from "@earendil-works/pi-roam/v1/web";
 import { usePreference } from "@earendil-works/pi-roam/v1/web/preferences";
-import { memo, useCallback, useId, useRef, useState } from "react";
+import { memo, useCallback, useId, useLayoutEffect, useRef, useState } from "react";
 import { acpKey, Presets } from "../composer/presets.ts";
 import { BrowseContext, CompleteContext, type Completion } from "../context-hub/contract.web.ts";
 import { checkFiles, preparePrompt, quoteDraft } from "./attachments.ts";
@@ -175,18 +175,26 @@ function Session({ held, workspace }: ThingViewProps<typeof AcpSessionKind, type
 							}))
 						: []),
 				];
+	// Restore the caret on commit, before the next keystroke can arrive.
+	const referenceCaret = useRef<number | null>(null);
+	useLayoutEffect(() => {
+		const caret = referenceCaret.current;
+		if (caret === null) return;
+		referenceCaret.current = null;
+		input.current?.focus();
+		input.current?.setSelectionRange(caret, caret);
+	});
 	function insertReference(text: string, inline = false) {
 		const field = input.current;
 		if (!field || !operate) return;
 		const start = inline && suggest ? suggest.start : field.selectionStart;
 		const end = inline && suggest ? suggest.end : field.selectionEnd;
-		const value = `${start && !/\s/.test(promptText[start - 1] ?? "") ? " " : ""}${text}${promptText[end] === " " ? "" : " "}`;
+		const value = `${start && !/\s/.test(promptText[start - 1] ?? "") ? " " : ""}${text.trimEnd()} `;
+		// Reuse a separator already in the draft rather than leaving the caret before it.
+		const rest = end + (promptText[end] === " " ? 1 : 0);
+		referenceCaret.current = start + value.length;
 		setSuggest(null);
-		setPromptText(promptText.slice(0, start) + value + promptText.slice(end));
-		requestAnimationFrame(() => {
-			field.focus();
-			field.setSelectionRange(start + value.length, start + value.length);
-		});
+		setPromptText(promptText.slice(0, start) + value + promptText.slice(rest));
 	}
 	function matchCaret(el: HTMLTextAreaElement) {
 		const end = el.selectionStart;

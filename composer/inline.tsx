@@ -27,7 +27,7 @@ export function PresetSource({ query, report }: TextSourceProps) {
 					key: p.alias,
 					label,
 					score,
-					insert: label,
+					insert: `${label} `,
 					hint: `${isAcp(p) ? "ACP · " : ""}${p.model} · ${isAcp(p) ? p.acpLevel || "default" : p.thinking}`,
 				},
 			];

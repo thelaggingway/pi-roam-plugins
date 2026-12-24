@@ -99,3 +99,7 @@ Combined release gate: 208/208 checks passed across 46 suites in an isolated sou
 ### Project references — v1.3
 
 The expanded `context-hub/test/places.browser.ts` uses a temporary project with a session, plus mock Antigravity and Mistral Vibe providers. It checks both `@project:shop-portal` and `@session:deploy-fix` in all three editors. The native test explicitly selects the Context group, not the built-in workspace chip of the same name. Full isolated suite: 211/211 across 46 suites, excluding installed-binary probes. No live prompts.
+
+### Continuing after inline completion
+
+`context-hub/test/auto-apps.browser.ts` presses Tab on Firecrawl and immediately types `and` without clicking or adding whitespace. The draft must read `Use @executor:firecrawl and`. `places.browser.ts` checks immediate typing after click and Tab in both mock ACP editors, including reuse of an existing trailing space.

@@ -50,9 +50,16 @@ console.log(JSON.stringify({status:'completed',execution:{ok:true,value:{path:${
 		await browser.wait(`document.querySelector('main [data-message]')`);
 		assert.equal(existsSync(log), false);
 		await browser.type("main [data-message]", "Use @firecrawl");
-		await browser.click('[data-suggestion="Firecrawl"]');
+		await browser.wait(`document.querySelector('[data-suggestion="Firecrawl"]')`);
+		for (const type of ["keyDown", "keyUp"])
+			await browser.call("Input.dispatchKeyEvent", { type, key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
 		await browser.wait(`document.querySelector('main [data-message]')?.textContent.includes('@executor:firecrawl')`);
-		await browser.type("main [data-message]", " and @zeta-site");
+		await browser.call("Input.insertText", { text: "and" });
+		assert.equal(
+			await browser.evaluate(`document.querySelector('main [data-message]').textContent`),
+			"Use @executor:firecrawl and",
+		);
+		await browser.call("Input.insertText", { text: " @zeta-site" });
 		await browser.click('[data-suggestion="Vendor Docs"]');
 		await browser.wait(`document.querySelector('main [data-message]')?.textContent.includes('@executor:zeta-site')`);
 		assert.doesNotMatch(

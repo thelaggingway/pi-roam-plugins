@@ -89,7 +89,9 @@ export function Complete({ query, receive, ...where }: CompleteProps) {
 }
 export function NativeComplete({ where, query, report }: TextSourceProps) {
 	const receive = useCallback(
-		(query: string, items: readonly Completion[]) => report({ query, items, done: true }),
+		// Pi spaces chips automatically, but a plain text completion must supply its own trailing space.
+		(query: string, items: readonly Completion[]) =>
+			report({ query, items: items.map((item) => ({ ...item, insert: `${item.insert.trimEnd()} ` })), done: true }),
 		[report],
 	);
 	return (
