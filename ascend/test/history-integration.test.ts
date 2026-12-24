@@ -95,17 +95,19 @@ it("previews a private Pi conversation without mutating it or exposing provider 
 			).thing;
 			const provider = await ctx.get(AcpProviderKind.contract, { workspace: store.pi, thing: providerId });
 			await provider.refreshModels!({}, ctx);
+			const firstRequest = "Organize releases and prepare the launch plan for all our product teams.";
+			const defaultName = firstRequest.slice(0, 64).trimEnd();
 			const id = (
 				await ws.makeThing!(
-					{ kind: AcpSessionKind.name, name: "Test ACP Session", input: { providerId, folder: server.home } },
+					{ kind: AcpSessionKind.name, name: defaultName, input: { providerId, folder: server.home } },
 					ctx,
 				)
 			).thing as AcpSessionId;
 			const chat = await ctx.get(AcpSessionKind.contract, { workspace: store.pi, thing: id });
-			await chat.prompt!({ text: "Organize releases" }, ctx);
+			await chat.prompt!({ text: firstRequest }, ctx);
 			const mine = await ctx.get(MyTriage, {});
 			const preview = await mine.previewSmart({ ...args, acp: true, id }, ctx);
-			assert.equal(preview.name, "Test ACP Session");
+			assert.equal(preview.name, defaultName);
 			assert.match(preview.note, /qwen4-bless/);
 			assert.match(preview.note, /Jev unavailable/);
 			assert.equal(preview.token, "");
@@ -138,7 +140,7 @@ it("previews a private Pi conversation without mutating it or exposing provider 
 			assert.ok(next.token);
 			const before = await mine.previewSmart({ ...args, acp: true, id, titles: false, labels: false }, ctx);
 			assert.deepEqual(before.labels, []);
-			assert.equal(before.name, "Test ACP Session");
+			assert.equal(before.name, defaultName);
 			await history.applyPreview({ token: next.token }, context);
 			await refused(history.applyPreview({ token: next.token }, context), "invalid");
 			const after = await mine.previewSmart({ ...args, acp: true, id, titles: false, labels: false }, ctx);

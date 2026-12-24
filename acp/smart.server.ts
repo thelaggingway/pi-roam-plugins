@@ -74,8 +74,16 @@ export async function readAcp(root: Root, id: string) {
 	if (name === null) throw denied();
 	const providerName = await things.nameOf({ thing: providerId }, root);
 	// ACP does not persist a title origin. Match only the exact web/API defaults.
+	const initial = transcript
+		.find((item) => item.role === "user")
+		?.text.trim()
+		.slice(0, 64)
+		.trimEnd();
 	const seed =
-		name === "ACP Session" || name === "ACP Thread" || (providerName && name === `${providerName} Session`)
+		name === initial ||
+		name === "ACP Session" ||
+		name === "ACP Thread" ||
+		(providerName && name === `${providerName} Session`)
 			? name
 			: "";
 	const last = transcript.at(-1);

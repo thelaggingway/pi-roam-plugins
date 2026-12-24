@@ -31,7 +31,7 @@ export async function generateSmartTitle(
 					systemPrompt: prompt,
 					messages: [{ role: "user", content: text.trim().slice(0, 4000), timestamp: Date.now() }],
 				},
-				{ signal, maxTokens: 96, cacheRetention: "none" },
+				{ signal, maxTokens: 512, cacheRetention: "none" },
 			)
 			.result();
 		if (signal.aborted || reply.stopReason !== "stop") return undefined;

@@ -88,7 +88,13 @@ async function suggest(
 			throw invalid("args", "Select a private Pi session on This device.");
 	}
 	const result = await request(root, engine, {
-		excerpt: redactSecrets(thread.excerpt).slice(0, 2000).toWellFormed(),
+		excerpt: redactSecrets(
+			thread.name === thread.seed && !thread.excerpt.includes(thread.seed)
+				? `Opening request: ${thread.seed}\n${thread.excerpt}`
+				: thread.excerpt,
+		)
+			.slice(0, 2000)
+			.toWellFormed(),
 		...(choice ? { choice } : {}),
 		...(options.labels ? { rules: JSON.stringify({ ...cfg, labels: true }) } : {}),
 	});
