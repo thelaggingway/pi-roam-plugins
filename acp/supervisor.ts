@@ -27,6 +27,7 @@ import { type AcpTransport, LocalSpawnTransport } from "./acp/transport.ts";
 import type {
 	AcpAuthSummary,
 	AcpHarness,
+	AcpImage,
 	AcpLoginChallenge,
 	AcpPendingElicitation,
 	AcpPendingPermission,
@@ -715,6 +716,7 @@ export class AcpSupervisor {
 		text: string,
 		assertAuthorized?: AssertAuthorizedCallback,
 		onTurnStats?: (metrics: AcpCompletedTurnMetrics) => Promise<void>,
+		images: readonly AcpImage[] = [],
 	): Promise<AcpSessionState> {
 		let active = this.#sessions.get(sessionThing);
 		if (!active || active.client.closed) {
@@ -723,6 +725,7 @@ export class AcpSupervisor {
 		if (active.running) {
 			throw new Error("ACP session is already running a turn");
 		}
+		active.client.checkImages(images);
 		this.#clearIdleTimer(active);
 		active.running = true;
 
@@ -773,7 +776,7 @@ export class AcpSupervisor {
 		const startedAt = Date.now();
 		active.turnStartedAt = startedAt;
 		try {
-			const res = await active.client.prompt(active.acpSessionId, text);
+			const res = await active.client.prompt(active.acpSessionId, text, images);
 			const finishedAt = Date.now();
 			const elapsedMs = Math.max(0, finishedAt - startedAt);
 			const finalStatus: AcpTranscriptItem["status"] = res.stopReason === "cancelled" ? "cancelled" : "done";

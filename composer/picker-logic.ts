@@ -4,7 +4,7 @@
 import { type ModelChoice, THINKING_LEVELS } from "@earendil-works/pi-roam/v1/harness";
 import type { ModelInfo, ProviderId, ProviderRows } from "@earendil-works/pi-roam/v1/providers";
 import type { AcpBridgeProvider } from "../shared/acp-bridge.ts";
-import { choiceOf, freeAlias, PRESETS_MAX, type Preset } from "./presets.ts";
+import { acpKey, choiceOf, freeAlias, PRESETS_MAX, type Preset } from "./presets.ts";
 
 export type ThinkingLevel = ModelChoice["thinking"];
 
@@ -40,6 +40,7 @@ export type AcpPickerItem = {
 	readonly kind: "acp";
 	readonly key: string;
 	readonly acp: AcpBridgeProvider;
+	readonly preset?: Preset;
 	readonly modelId: string;
 	readonly modelName: string;
 	readonly description: string | undefined;
@@ -111,7 +112,9 @@ export function buildProviderTabs(
 	presets: readonly Preset[],
 	acpProviders: readonly AcpBridgeProvider[] = [],
 ): PickerTab[] {
-	const offeredFavCount = presets.filter((preset) => choiceOf(preset, models) !== undefined).length;
+	const offeredFavCount = presets.filter(
+		(preset) => choiceOf(preset, models) !== undefined || acpFavorite(preset, acpProviders),
+	).length;
 	const tabs: PickerTab[] = [{ id: "favorites", kind: "favorites", label: "Favorites", count: offeredFavCount }];
 	for (const row of models) {
 		if (row.models.length === 0) continue;
@@ -186,12 +189,19 @@ export function buildPickerSearch({ models, presets, acpProviders = [] }: Catalo
 		}
 	}
 	for (const acp of acpProviders) {
-		for (const item of acpItems(acp, true)) {
+		const entries = acpItems(acp, true, presets);
+		// Index additional aliases separately: one ACP model may have a fast and a deep preset.
+		for (const preset of presets) {
+			if (preset.provider !== acpKey(acp.providerId) || entries.some((item) => item.preset === preset)) continue;
+			const favorite = acpFavorite(preset, [acp]);
+			if (favorite) entries.push(favorite);
+		}
+		for (const item of entries) {
 			const name = item.modelId === "" ? acp.name : item.modelName;
 			index.push({
 				item,
 				name: name.toLowerCase(),
-				text: `${name} ${item.modelId || "default"} ${acp.name} ${acp.harness} acp`.toLowerCase(),
+				text: `${name} ${item.modelId || "default"} ${acp.name} ${acp.harness} acp ${item.preset ? `@${item.preset.alias}` : ""}`.toLowerCase(),
 				boost: 0,
 			});
 		}
@@ -224,8 +234,13 @@ export function filterPickerItems({
 }): PickerItem[] {
 	if (query.trim() !== "") return (search ?? buildPickerSearch({ models, presets, acpProviders }))(query);
 	if (tabId === "favorites") {
-		const favs: NativePickerItem[] = [];
+		const favs: PickerItem[] = [];
 		for (const preset of presets) {
+			const acp = acpFavorite(preset, acpProviders);
+			if (acp) {
+				favs.push(acp);
+				continue;
+			}
 			const choice = choiceOf(preset, models);
 			if (choice === undefined) continue;
 			const row = models.find((r) => r.provider === choice.provider);
@@ -248,7 +263,7 @@ export function filterPickerItems({
 		const providerId = tabId.slice(4);
 		const acp = acpProviders.find((p) => p.providerId === providerId);
 		if (acp === undefined) return [];
-		return acpItems(acp, false);
+		return acpItems(acp, false, presets);
 	}
 
 	const nativeId = tabId.startsWith("native:") ? tabId.slice(7) : tabId;
@@ -296,7 +311,26 @@ export function groupPickerItems(
 	return sections;
 }
 
-function acpItems(acp: AcpBridgeProvider, searching: boolean): AcpPickerItem[] {
+function favoriteFor(acp: AcpBridgeProvider, model: string, presets: readonly Preset[]) {
+	const preset = presets.find((p) => p.provider === acpKey(acp.providerId) && p.model === model);
+	return preset ? { preset } : {};
+}
+function acpFavorite(preset: Preset, providers: readonly AcpBridgeProvider[]): AcpPickerItem | undefined {
+	const acp = providers.find((p) => acpKey(p.providerId) === preset.provider);
+	const model = acp?.models.find((m) => m.id === preset.model);
+	if (!acp || !model || (preset.acpLevel && !model.thoughtLevels?.includes(preset.acpLevel))) return;
+	return {
+		kind: "acp",
+		key: `fav:${preset.alias}`,
+		acp,
+		modelId: model.id,
+		modelName: model.name,
+		description: acp.name,
+		thoughtLevels: model.thoughtLevels ?? [],
+		preset,
+	};
+}
+function acpItems(acp: AcpBridgeProvider, searching: boolean, presets: readonly Preset[]): AcpPickerItem[] {
 	if (acp.models.length === 0) {
 		return [
 			{
@@ -320,6 +354,7 @@ function acpItems(acp: AcpBridgeProvider, searching: boolean): AcpPickerItem[] {
 			key: `acp:${acp.providerId}:${m.id}`,
 			acp,
 			modelId: m.id,
+			...favoriteFor(acp, m.id, presets),
 			modelName: m.name,
 			description: m.description,
 			thoughtLevels: m.thoughtLevels ?? [],

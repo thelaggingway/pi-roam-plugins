@@ -23,6 +23,7 @@ import {
 	viewer,
 } from "@earendil-works/pi-roam/v1";
 import { MachineId } from "@earendil-works/pi-roam/v1/environments";
+import { maxBytes, maxFiles, maxPrompt } from "./attachments.ts";
 import { messages } from "./messages.ts";
 import { acpPlugin } from "./plugin.ts";
 
@@ -280,6 +281,13 @@ export const AcpPendingElicitation = obj({
 });
 export type AcpPendingElicitation = Static<typeof AcpPendingElicitation>;
 
+/** Prompt-only; image bytes are not stored in transcript rows. */
+export const AcpImage = obj({
+	mimeType: oneOf("image/png", "image/jpeg", "image/webp"),
+	data: str({ min: 4, max: 4 * Math.ceil(maxBytes / 3) }),
+});
+export type AcpImage = Static<typeof AcpImage>;
+
 /** Full live state of an ACP session thing. */
 export const AcpSessionState = obj({
 	providerId: AcpProviderId,
@@ -331,7 +339,10 @@ export const AcpSessionKind = acpPlugin.thing("session", {
 	},
 	methods: {
 		/** Sends a prompt turn to the ACP agent (reconnects via session/resume if idle or after crash). */
-		prompt: method(obj({ text: str({ min: 1, max: 200000 }) }), AcpSessionState),
+		prompt: method(
+			obj({ text: str({ min: 1, max: maxPrompt }), images: opt(arr(AcpImage, { max: maxFiles })) }),
+			AcpSessionState,
+		),
 		/** Cancels any active turn and answers pending permission/elicitation requests as cancelled. */
 		cancel: method(obj({}), AcpSessionState),
 		/** Responds to a live `session/request_permission` prompt (including `interaction_*` questions). */

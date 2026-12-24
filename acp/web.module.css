@@ -132,7 +132,8 @@
 
 .transcript {
 	flex: 1 1 auto;
-	min-height: 220px;
+	min-height: 6rem;
+	overflow-wrap: anywhere;
 	overflow-y: auto;
 	display: flex;
 	flex-direction: column;
@@ -168,7 +169,7 @@
 	align-items: center;
 	gap: 6px;
 	font-size: 11px;
-	opacity: 0.65;
+	flex-wrap: wrap;
 	font-variant-numeric: tabular-nums;
 }
 
@@ -272,4 +273,44 @@
 
 .railDotIdle {
 	background: #16a34a;
+}
+.transcript,
+.transcript *,
+.textarea {
+	-webkit-user-select: text;
+	user-select: text;
+}
+
+.transcript pre {
+	overflow-x: auto;
+}
+
+.action,
+.fileChip {
+	cursor: pointer;
+	color: inherit;
+	font: inherit;
+	background: transparent;
+	border: 1px solid var(--border-subtle, #94a3b855);
+	border-radius: 8px;
+	padding: 4px 8px;
+	min-height: 32px;
+	max-width: 100%;
+	overflow-wrap: anywhere;
+}
+.action:hover,
+.fileChip:hover {
+	background: var(--surface-subtle, #94a3b822);
+}
+.turnFoot .action {
+	font-size: 13px;
+}
+@media (pointer: coarse) {
+	.action,
+	.fileChip {
+		min-height: 44px;
+	}
+	.textarea {
+		font-size: 16px;
+	}
 }

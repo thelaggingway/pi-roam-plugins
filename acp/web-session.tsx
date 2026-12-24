@@ -2,6 +2,7 @@
 // tool/diff cards), live permission & elicitation bars, model/thought_level/mode pickers, Stop/Cancel,
 // and usage/speed footer.
 
+import { imageLinks, Markdown } from "@earendil-works/elanor-markdown/react";
 import { Button, Stack, Text } from "@earendil-works/elanor-react";
 import {
 	ErrorLine,
@@ -11,7 +12,10 @@ import {
 	useMakeState,
 	useThings,
 } from "@earendil-works/pi-roam/v1/web";
-import { memo, useId, useState } from "react";
+import { usePreference } from "@earendil-works/pi-roam/v1/web/preferences";
+import { memo, useCallback, useId, useRef, useState } from "react";
+import { acpKey, Presets } from "../composer/presets.ts";
+import { checkFiles, preparePrompt, quoteDraft } from "./attachments.ts";
 import {
 	type AcpPendingElicitation,
 	type AcpPendingPermission,
@@ -100,7 +104,10 @@ export function AcpSessionMake({ workspace, blocked, onState }: MakeProps<AcpSes
 }
 
 /** Main interactive ACP session view. */
-export function AcpSessionScreen({ held }: ThingViewProps<typeof AcpSessionKind, typeof SESSION_READ>) {
+export function AcpSessionScreen(props: ThingViewProps<typeof AcpSessionKind, typeof SESSION_READ>) {
+	return <Session key={props.thing} {...props} />;
+}
+function Session({ held }: ThingViewProps<typeof AcpSessionKind, typeof SESSION_READ>) {
 	const { session } = held.data;
 	const operate = held.can.operate;
 	const stop = held.can.stop;
@@ -111,6 +118,10 @@ export function AcpSessionScreen({ held }: ThingViewProps<typeof AcpSessionKind,
 	const [interactionAnswer, setInteractionAnswer] = useState("");
 	const [elicitValues, setElicitValues] = useState<Record<string, string | boolean | number>>({});
 
+	const [presets] = usePreference(Presets);
+	const offered = presets.filter(
+		(p) => p.provider === acpKey(session.providerId) && session.models.some((m) => m.id === p.model),
+	);
 	const thoughtOption = session.configOptions.find(
 		(c) =>
 			c.category === "thought_level" || c.category === "thinking" || c.id === "thought_level" || c.id === "thinking",
@@ -125,17 +136,93 @@ export function AcpSessionScreen({ held }: ThingViewProps<typeof AcpSessionKind,
 					? `${styles.badge} ${styles.badgeError}`
 					: `${styles.badge} ${styles.badgeOk}`;
 
-	const canSend = operate !== undefined && promptText.trim().length > 0 && session.status !== "running";
-
-	const handleSend = () => {
-		if (!operate || promptText.trim() === "") return;
-		const text = promptText.trim();
-		setPromptText("");
-		void promptAction.run((ctx) => operate.prompt({ text }, ctx));
-	};
+	const input = useRef<HTMLTextAreaElement>(null);
+	const picker = useRef<HTMLInputElement>(null);
+	const [files, setFiles] = useState<File[]>([]);
+	const [notice, setNotice] = useState("");
+	const [reading, setReading] = useState(false);
+	const busy =
+		controlAction.pending ||
+		promptAction.pending ||
+		["running", "waiting_permission", "waiting_elicitation"].includes(session.status);
+	const canSend = !busy && operate !== undefined && !!(promptText.trim() || files.length) && !reading;
+	const quote = useCallback((text: string) => {
+		setPromptText((draft) => quoteDraft(draft, text));
+		requestAnimationFrame(() => {
+			const el = input.current;
+			if (el) {
+				el.focus();
+				el.setSelectionRange(el.value.length, el.value.length);
+				el.scrollTop = el.scrollHeight;
+			}
+		});
+	}, []);
+	function addFiles(added: File[]) {
+		try {
+			const next = [...files, ...added];
+			checkFiles(next);
+			setFiles(next);
+			setNotice("");
+		} catch (error) {
+			setNotice(String(error));
+		}
+		input.current?.focus();
+	}
+	async function pasteText() {
+		try {
+			const text = await navigator.clipboard.readText();
+			const el = input.current;
+			if (!el || el.readOnly || el.disabled) return;
+			if (!text) {
+				setNotice("No clipboard text. Paste images directly into the prompt or use Attach.");
+				return;
+			}
+			const start = el.selectionStart;
+			setPromptText(el.value.slice(0, start) + text + el.value.slice(el.selectionEnd));
+			setNotice("");
+			el.focus();
+			requestAnimationFrame(() => el.setSelectionRange(start + text.length, start + text.length));
+		} catch {
+			setNotice("Browser blocked clipboard access. Use Ctrl+V, ⌘V or the system Paste menu.");
+			input.current?.focus();
+		}
+	}
+	async function handleSend() {
+		if (!operate || !canSend) return;
+		setReading(true);
+		setNotice("");
+		try {
+			const payload = await preparePrompt(promptText, files);
+			if (!input.current) return;
+			setPromptText("");
+			setFiles([]);
+			setReading(false);
+			const result = await promptAction.run((ctx) => operate.prompt(payload, ctx));
+			if (result.kind !== "done") {
+				setPromptText((now) => [promptText, now].filter(Boolean).join("\n"));
+				setFiles((now) => [...files, ...now]);
+			}
+		} catch (error) {
+			setNotice(String(error));
+		} finally {
+			setReading(false);
+		}
+	}
 
 	return (
-		<div className={styles.sessionShell} data-acp-session-screen="">
+		// biome-ignore lint/a11y/noStaticElementInteractions: shield native editing shortcuts from the host window dispatcher, not an interactive container.
+		<div
+			className={styles.sessionShell}
+			data-acp-session-screen=""
+			onKeyDown={(event) => {
+				if (
+					(event.ctrlKey || event.metaKey) &&
+					!event.altKey &&
+					["c", "v", "x", "a"].includes(event.key.toLowerCase())
+				)
+					event.stopPropagation();
+			}}
+		>
 			{/* Header bar with status, folder, and model/thought_level/mode controls */}
 			<div className={styles.spaceBetween}>
 				<div className={styles.row}>
@@ -149,6 +236,45 @@ export function AcpSessionScreen({ held }: ThingViewProps<typeof AcpSessionKind,
 				</div>
 
 				<div className={styles.row}>
+					{operate && offered.length > 0 && (
+						<select
+							aria-label="ACP presets"
+							className={styles.selectCompact}
+							value=""
+							disabled={busy || reading}
+							onChange={(e) => {
+								const preset = offered.find((p) => p.alias === e.currentTarget.value);
+								if (!preset) return;
+								void controlAction.run(async (ctx) => {
+									const next =
+										session.model === preset.model && session.acpSessionId
+											? session
+											: await operate.setModel({ model: preset.model }, ctx);
+									const value = preset.acpLevel;
+									if (value) {
+										const option = next.configOptions.find((c) =>
+											[c.id, c.category].some((k) => k === "thinking" || k === "thought_level"),
+										);
+										if (!option || !option.choices.some((c) => c.value === value))
+											throw new Error(
+												`Model selected, but ${value} thinking isn't available. Choose a level manually.`,
+											);
+										await operate.setOption({ configId: option.id, value }, ctx);
+									}
+								});
+							}}
+						>
+							<option value="" disabled>
+								@ Presets
+							</option>
+							{offered.map((p) => (
+								<option key={p.alias} value={p.alias}>
+									@{p.alias} · {p.model}
+									{p.acpLevel ? ` · ${p.acpLevel}` : ""}
+								</option>
+							))}
+						</select>
+					)}
 					{operate !== undefined && session.models.length > 0 ? (
 						<select
 							aria-label="Model"
@@ -240,7 +366,7 @@ export function AcpSessionScreen({ held }: ThingViewProps<typeof AcpSessionKind,
 			) : null}
 
 			{/* Live Streaming Transcript */}
-			<SessionTranscript items={session.transcript} />
+			<SessionTranscript items={session.transcript} quote={operate ? quote : undefined} />
 
 			{/* Live Permission Bar (never auto-approved) */}
 			{session.pendingPermission && operate !== undefined ? (
@@ -293,7 +419,59 @@ export function AcpSessionScreen({ held }: ThingViewProps<typeof AcpSessionKind,
 
 			{/* Prompt Composer + Stop/Cancel */}
 			<div className={styles.composerBox}>
+				{operate && (
+					<>
+						<input
+							hidden
+							ref={picker}
+							type="file"
+							multiple
+							aria-label="Attach files"
+							onChange={(event) => {
+								addFiles(Array.from(event.currentTarget.files ?? []));
+								event.currentTarget.value = "";
+							}}
+						/>
+						{files.length > 0 && (
+							<div className={styles.row}>
+								{files.map((file) => (
+									<button
+										key={`${files.indexOf(file)}-${file.name}`}
+										className={styles.fileChip}
+										type="button"
+										title="Remove attachment"
+										disabled={reading}
+										onClick={() => {
+											setFiles(files.filter((f) => f !== file));
+											setNotice("");
+										}}
+									>
+										{file.name} ×
+									</button>
+								))}
+							</div>
+						)}
+						{notice && <output>{notice}</output>}
+					</>
+				)}
 				<textarea
+					ref={input}
+					readOnly={reading}
+					onPaste={(event) => {
+						event.stopPropagation();
+						if (!operate || reading || !event.clipboardData.files.length) return;
+						event.preventDefault();
+						addFiles(Array.from(event.clipboardData.files));
+					}}
+					onDragOver={(event) => {
+						if (operate && event.dataTransfer.types.includes("Files")) event.preventDefault();
+					}}
+					onDrop={(event) => {
+						if (!operate || !event.dataTransfer.files.length) return;
+						event.preventDefault();
+						event.stopPropagation();
+						if (!reading) addFiles(Array.from(event.dataTransfer.files));
+					}}
 					aria-label="Prompt"
 					className={styles.textarea}
 					data-acp-prompt-input=""
@@ -323,6 +501,22 @@ export function AcpSessionScreen({ held }: ThingViewProps<typeof AcpSessionKind,
 					value={promptText}
 				/>
 				<div className={styles.spaceBetween}>
+					{operate && (
+						<div className={styles.row}>
+							<button type="button" className={styles.action} disabled={reading} onClick={pasteText}>
+								Paste text
+							</button>
+							<button
+								type="button"
+								className={styles.action}
+								disabled={reading}
+								title="UTF-8 text, PNG, JPEG or WebP · 4 files, 1.5 MiB total"
+								onClick={() => picker.current?.click()}
+							>
+								+ Attach
+							</button>
+						</div>
+					)}
 					<ErrorLine text={controlAction.error ?? promptAction.error} />
 					<div className={styles.row}>
 						{stop !== undefined &&
@@ -401,8 +595,38 @@ function formatTurnTiming(item: AcpTranscriptItem): string | undefined {
 	return parts.length > 0 ? parts.join(" · ") : undefined;
 }
 
+function Actions({ text, quote }: { text: string; quote: ((text: string) => void) | undefined }) {
+	const [label, setLabel] = useState("Copy");
+	async function copy() {
+		try {
+			await navigator.clipboard.writeText(text);
+			setLabel("Copied");
+		} catch {
+			setLabel("Copy blocked — select text");
+		}
+		setTimeout(() => setLabel("Copy"), 2400);
+	}
+	return (
+		<>
+			<button type="button" className={styles.action} onClick={copy}>
+				{label}
+			</button>
+			{quote && (
+				<button type="button" className={styles.action} onClick={() => quote(text)}>
+					Quote
+				</button>
+			)}
+		</>
+	);
+}
 // Draft typing and permission inputs leave the transcript and formatted tool diffs alone.
-const SessionTranscript = memo(function SessionTranscript({ items }: { readonly items: readonly AcpTranscriptItem[] }) {
+const SessionTranscript = memo(function SessionTranscript({
+	items,
+	quote,
+}: {
+	readonly items: readonly AcpTranscriptItem[];
+	quote: ((text: string) => void) | undefined;
+}) {
 	return (
 		<div className={styles.transcript} data-acp-transcript="">
 			{items.length === 0 ? (
@@ -414,13 +638,14 @@ const SessionTranscript = memo(function SessionTranscript({ items }: { readonly 
 						return (
 							<div className={styles.turnUser} data-acp-turn="user" key={item.id}>
 								<div>{item.text}</div>
-								{sentTime ? (
-									<div className={styles.turnFoot} data-acp-turn-foot="">
+								<div className={styles.turnFoot} data-acp-turn-foot="">
+									<Actions text={item.text} quote={quote} />
+									{sentTime ? (
 										<time dateTime={sentTime.iso} title={sentTime.iso}>
 											{sentTime.label}
 										</time>
-									</div>
-								) : null}
+									) : null}
+								</div>
 							</div>
 						);
 					}
@@ -441,8 +666,13 @@ const SessionTranscript = memo(function SessionTranscript({ items }: { readonly 
 							))}
 
 							{item.text ? (
-								<div data-acp-assistant-text="" style={{ whiteSpace: "pre-wrap" }}>
-									{item.text}
+								<div data-acp-assistant-text="">
+									<Markdown
+										components={imageLinks}
+										text={item.text}
+										writing={item.status === "streaming"}
+										breaks
+									/>
 								</div>
 							) : item.status === "streaming" ? (
 								<Text className={styles.muted}>Streaming response...</Text>
@@ -450,8 +680,9 @@ const SessionTranscript = memo(function SessionTranscript({ items }: { readonly 
 
 							{item.error ? <Text className={styles.badgeError}>{item.error}</Text> : null}
 
-							{doneTime || timing ? (
+							{doneTime || timing || (item.status !== "streaming" && item.text) ? (
 								<div className={styles.turnFoot} data-acp-turn-foot="">
+									{item.status !== "streaming" && item.text && <Actions text={item.text} quote={quote} />}
 									{doneTime ? (
 										<time dateTime={doneTime.iso} title={doneTime.iso}>
 											{doneTime.label}

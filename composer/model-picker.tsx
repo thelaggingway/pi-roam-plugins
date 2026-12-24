@@ -48,7 +48,7 @@ import {
 	toggleFavoritePreset,
 	updateFavoriteThinking,
 } from "./picker-logic.ts";
-import { Presets } from "./presets.ts";
+import { acpPreset, freeAlias, PRESETS_MAX, Presets } from "./presets.ts";
 
 const NO_ACP: readonly never[] = [];
 const DEFAULT_THINKING: ThinkingLevel = "medium";
@@ -114,8 +114,15 @@ export function TabbedModelPicker({
 
 	const hasAnyModel = models.some((row) => row.models.length > 0) || (acpBridge?.providers.length ?? 0) > 0;
 
-	const displayLabel = chosen !== undefined ? chosen.info.name : value !== null ? value.model : "Choose model";
-	const displayProvider = chosen?.providerLabel;
+	const active = acpBridge?.editingPreset ? acpBridge.active : undefined;
+	const displayLabel = active
+		? active.modelName
+		: chosen !== undefined
+			? chosen.info.name
+			: value !== null
+				? value.model
+				: "Choose model";
+	const displayProvider = active?.providerName ?? chosen?.providerLabel;
 	const canReason = showsThinking(chosen, value);
 	const summary = [displayLabel, chosen?.providerName, canReason ? value?.thinking : undefined]
 		.filter(Boolean)
@@ -318,7 +325,9 @@ function PickerPanel({
 			acpBridge?.onClearAcp();
 			onChange({ provider: item.provider, model: item.model.model, thinking });
 			if (level !== undefined) {
-				const updated = updateFavoriteThinking(presets, item.provider, item.model.model, level);
+				const updated = acpBridge?.editingPreset
+					? undefined
+					: updateFavoriteThinking(presets, item.provider, item.model.model, level);
 				if (updated !== undefined) void overlap((ctx) => setPresets(updated, ctx));
 			}
 			onClose();
@@ -335,7 +344,11 @@ function PickerPanel({
 				harness: item.acp.harness,
 				model: item.modelId,
 				modelName: item.modelName,
-				thoughtLevel: level ?? item.thoughtLevels[0] ?? "",
+				thoughtLevel:
+					level ??
+					(item.preset?.acpLevel && item.thoughtLevels.includes(item.preset.acpLevel)
+						? item.preset.acpLevel
+						: (item.thoughtLevels[0] ?? "")),
 				thoughtLevels: item.thoughtLevels,
 			});
 			onClose();
@@ -344,7 +357,23 @@ function PickerPanel({
 	);
 
 	const toggleStar = useCallback(
-		(item: NativePickerItem) => {
+		(item: PickerItem) => {
+			if (item.kind === "acp") {
+				if (!item.modelId) return;
+				const next = item.preset
+					? presets.filter((p) => p !== item.preset)
+					: [
+							...presets,
+							acpPreset(
+								freeAlias(item.modelId, presets),
+								item.acp.providerId,
+								item.modelId,
+								item.thoughtLevels[0] ?? "",
+							),
+						];
+				if (next.length <= PRESETS_MAX) void overlap((ctx) => setPresets(next, ctx));
+				return;
+			}
 			const next = toggleFavoritePreset(presets, {
 				provider: item.provider,
 				model: item.model.model,
@@ -560,7 +589,9 @@ function PickerPanel({
 									key={level}
 									onClick={() => {
 										onChange({ ...value, thinking: level });
-										const updated = updateFavoriteThinking(presets, value.provider, value.model, level);
+										const updated = acpBridge?.editingPreset
+											? undefined
+											: updateFavoriteThinking(presets, value.provider, value.model, level);
 										if (updated !== undefined) void overlap((ctx) => setPresets(updated, ctx));
 									}}
 									type="button"
@@ -573,7 +604,9 @@ function PickerPanel({
 				) : (
 					<span className={styles.footerHint}>
 						{acpProviders.length > 0
-							? "ACP tabs start a dedicated ACP session"
+							? acpBridge?.editingPreset
+								? "Choose an ACP model or thinking level"
+								: "ACP tabs start a dedicated ACP session"
 							: "Star any model to save a preset"}
 					</span>
 				)}
@@ -614,12 +647,26 @@ const PickerRow = memo(function PickerRow({
 	readonly showProviderMeta: boolean;
 	readonly pickAcp: (item: Extract<PickerItem, { kind: "acp" }>, level?: string) => void;
 	readonly pickNative: (item: NativePickerItem, level?: ThinkingLevel) => void;
-	readonly toggleStar: (item: NativePickerItem) => void;
+	readonly toggleStar: (item: PickerItem) => void;
 	readonly setHighlight: (index: number) => void;
 }) {
 	if (item.kind === "acp") {
 		return (
 			<div className={styles.row} ref={highlighted} data-highlighted={highlighted ? "" : undefined}>
+				{item.modelId && (
+					<button
+						type="button"
+						className={styles.starBtn}
+						data-starred={item.preset ? "" : undefined}
+						aria-pressed={!!item.preset}
+						aria-label={
+							item.preset ? `Remove ${item.modelName} from favorites` : `Save ${item.modelName} as favorite`
+						}
+						onClick={() => toggleStar(item)}
+					>
+						{item.preset ? "★" : "☆"}
+					</button>
+				)}
 				<button
 					className={styles.rowMain}
 					data-picker-acp={item.modelId || "default"}
@@ -631,7 +678,10 @@ const PickerRow = memo(function PickerRow({
 						<SmartToyIcon />
 					</span>
 					<span className={styles.rowTitle}>
-						<span>{item.modelName}</span>
+						<span>
+							<span className={styles.modelNameText}>{item.modelName}</span>
+							{item.preset && <b className={styles.aliasTag}>@{item.preset.alias}</b>}
+						</span>
 						{searching || item.description !== undefined ? (
 							<small>{searching ? `${item.acp.name} · ACP` : item.description}</small>
 						) : null}
@@ -643,7 +693,8 @@ const PickerRow = memo(function PickerRow({
 							<button
 								key={lvl}
 								onClick={() => pickAcp(item, lvl)}
-								title={`Start with ${lvl} reasoning`}
+								aria-pressed={lvl === item.preset?.acpLevel}
+								title={`Use ${lvl} reasoning`}
 								type="button"
 							>
 								{shortLevel(lvl)}

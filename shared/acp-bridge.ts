@@ -26,6 +26,7 @@ export type AcpLaunchPick = {
 };
 
 export type AcpPickerBridge = {
+	readonly editingPreset?: boolean;
 	readonly providers: readonly AcpBridgeProvider[];
 	readonly active: AcpLaunchPick | undefined;
 	readonly onPickAcp: (pick: AcpLaunchPick) => void;

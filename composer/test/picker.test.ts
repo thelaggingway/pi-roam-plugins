@@ -16,7 +16,7 @@ import {
 	toggleFavoritePreset,
 	updateFavoriteThinking,
 } from "../picker-logic.ts";
-import type { Preset } from "../presets.ts";
+import { acpPreset, choiceOf, type Preset } from "../presets.ts";
 
 const ZERO_COST = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
 
@@ -73,7 +73,7 @@ const ACP: readonly AcpBridgeProvider[] = [
 		harness: "mistral-vibe",
 		ready: true,
 		statusLabel: "Ready",
-		models: [{ id: "devstral-2", name: "Devstral 2" }],
+		models: [{ id: "devstral-2", name: "Devstral 2", thoughtLevels: ["off", "low", "high"] }],
 	},
 ];
 
@@ -220,4 +220,50 @@ it("pages a 5,000-model catalog in keyboard order without dropping split vendor 
 	const found = filterPickerItems({ ...options, query: "model-4999" });
 	assert.equal(found.length, 1);
 	assert.equal(found[0]?.key, items[4999]?.key);
+});
+
+describe("ACP presets", () => {
+	const fast = acpPreset("fast", "acp-agy", "gemini-4-neon", "low");
+	const deep = acpPreset("deep", "acp-agy", "gemini-4-neon", "high");
+	const presets = [...PRESETS, fast, deep];
+	it("retains aliases and provider thinking levels in Favorites and search", () => {
+		const options = { models: MODELS, presets, acpProviders: ACP };
+		assert.equal(buildProviderTabs(MODELS, presets, ACP)[0]?.count, 3);
+		const favs = filterPickerItems({ ...options, tabId: "favorites", query: "" });
+		assert.deepEqual(
+			favs.map((item) => item.preset?.alias),
+			["flash", "fast", "deep"],
+		);
+		const results = buildPickerSearch(options)("@deep");
+		assert.equal(results.length, 1);
+		assert.equal(results[0]?.preset?.acpLevel, "high");
+	});
+	it("keeps Mistral Vibe presets selectable alongside Antigravity, including explicit off", () => {
+		const vibe = acpPreset("vibe-fast", "acp-vibe", "devstral-2", "off");
+		const options = { models: MODELS, acpProviders: ACP, presets: [deep, vibe] };
+		const favorites = filterPickerItems({ ...options, tabId: "favorites", query: "" });
+		assert.deepEqual(
+			favorites.map((item) => item.kind === "acp" && [item.acp.harness, item.modelId, item.preset?.acpLevel]),
+			[
+				["antigravity", "gemini-4-neon", "high"],
+				["mistral-vibe", "devstral-2", "off"],
+			],
+		);
+		const [hit] = buildPickerSearch(options)("@vibe-fast");
+		assert.equal(hit?.kind, "acp");
+		assert.equal(hit.acp.providerId, "acp-vibe");
+		assert.deepEqual(hit.thoughtLevels, ["off", "low", "high"]);
+		assert.equal(hit.preset?.acpLevel, "off");
+		assert.equal(buildProviderTabs(MODELS, options.presets, ACP.slice(1))[0]?.count, 1);
+	});
+	it("never routes ACP aliases to a native provider, another ACP provider or an unavailable model or level", () => {
+		assert.equal(choiceOf({ ...fast, model: "claude-sonnet-4-6" }, MODELS), undefined);
+		const stale = [
+			{ ...fast, provider: "acp:acp-vibe" },
+			{ ...deep, model: "gone" },
+			{ ...fast, acpLevel: "removed" },
+		];
+		assert.equal(buildProviderTabs(MODELS, stale, ACP)[0]?.count, 0);
+		assert.equal(buildProviderTabs(MODELS, presets, [])[0]?.count, 1);
+	});
 });

@@ -386,6 +386,28 @@ describe("AcpSupervisor with Antigravity (ACP v1) mock profile", () => {
 });
 
 describe("AcpSupervisor with Mistral Vibe (ACP v1) mock profile", () => {
+	it("applies a Mistral model and its actual thinking option before sending a turn", async () => {
+		const supervisor = new AcpSupervisor({ saveSession: async () => {} });
+		try {
+			const provider = makeProviderCfg("mistral-vibe", MOCK_VIBE);
+			let state = await supervisor.setModel(
+				"vibe-preset",
+				provider,
+				makeInitialSession("mistral-vibe", scratchRoot),
+				"mistral-large-3",
+			);
+			const option = state.configOptions.find((c) => c.category === "thought_level");
+			assert.equal(option?.id, "thinking");
+			for (const level of ["high", "off"]) {
+				state = await supervisor.setOption("vibe-preset", provider, state, option.id, level);
+				state = await supervisor.prompt("vibe-preset", provider, state, "verify preset");
+				assert.equal(state.status, "idle");
+				assert.ok(state.transcript.at(-1)?.text.includes(`model=mistral-large-3 thought=${level} `));
+			}
+		} finally {
+			await supervisor.closeAll();
+		}
+	});
 	it("accepts v1 handshake, legacy thinking category, _session/retrying, -31001 rate limit, API key injection, and usage metrics", async () => {
 		let latestState: AcpSessionState = makeInitialSession("mistral-vibe", scratchRoot);
 		const retryMessages: string[] = [];

@@ -13,12 +13,17 @@ import {
 import { usePreference } from "@earendil-works/pi-roam/v1/web/preferences";
 import { firstOffered, ModelPicker, useSessionModels } from "@earendil-works/pi-roam/v1/web/providers";
 import { useState } from "react";
+import { type AcpLaunchPick, AcpPickerBridgeContext } from "../shared/acp-bridge.ts";
+import { useAcpProviders } from "../shared/acp-providers.tsx";
 import styles from "./composer.module.css";
 import {
+	acpKey,
+	acpPreset,
 	aliasOf,
 	choiceOf,
 	formatPresetCompactAt,
 	freeAlias,
+	isAcp,
 	PRESETS_MAX,
 	type Preset,
 	Presets,
@@ -31,82 +36,151 @@ export function PresetSection() {
 	const root = useWorkspace(PI_WORKSPACE, INFO);
 	const models = useSessionModels(root.kind === "ready" ? root.held.data.info.workspace : undefined, "new");
 	const rows = models.kind === "ready" ? models.rows : undefined;
+	const { providers, watch } = useAcpProviders(root.kind === "ready" ? root.held.data.info.workspace : PI_WORKSPACE);
+	const available = providers.filter((p) => p.models.length > 0);
 	const [presets, setPresets] = usePreference(Presets);
 	const save = useAction();
 	// The latest edit wins: each writes the whole list as it shows.
 	const write = (next: readonly Preset[]) => void save.overlap((ctx) => setPresets([...next], ctx));
 	const change = (at: number, preset: Partial<Preset>) =>
 		write(presets.map((one, each) => (each === at ? { ...one, ...preset } : one)));
+	const replace = (at: number, next: Preset) => write(presets.map((p, i) => (i === at ? next : p)));
 	const first = firstOffered(rows);
+	const add = () => {
+		const alias = freeAlias("new", presets);
+		if (first) return write([...presets, { ...first, alias }]);
+		const provider = available[0];
+		const model = provider?.models[0];
+		if (provider && model)
+			write([...presets, acpPreset(alias, provider.providerId, model.id, model.thoughtLevels?.[0] ?? "")]);
+	};
 	return (
 		<div className={styles.section} data-composer-section="">
+			{watch}
 			<p>
 				A preset is a model, thinking level, and optional compaction limit under a short name. In a session,{" "}
-				<b>@</b> below the message applies it in one click.
+				<b>@</b> below the message applies it in one click.{" "}
+				{providers.length > 0 &&
+					"ACP presets work in matching ACP sessions and in Home favorites. ACP manages its own context."}
 			</p>
+			{providers.some((p) => !p.models.length) && (
+				<small>
+					Refresh Models in the ACP provider to list models for{" "}
+					{providers
+						.filter((p) => !p.models.length)
+						.map((p) => p.name)
+						.join(", ")}
+					.
+				</small>
+			)}
 			<ul>
-				{presets.map((preset, at) => (
-					<li data-composer-preset={preset.alias} key={preset.alias}>
-						<Alias
-							onRename={(alias) => change(at, { alias })}
-							preset={preset}
-							taken={presets.map(({ alias }) => alias)}
-						/>
-						<span className={styles.model}>
-							<ModelPicker
-								models={rows}
-								onChange={({ provider, model, thinking }) => change(at, { provider, model, thinking })}
-								value={rows === undefined ? null : (choiceOf(preset, rows) ?? null)}
-								variant="ghost"
+				{presets.map((preset, at) => {
+					const provider = available.find((p) => acpKey(p.providerId) === preset.provider);
+					const model = provider?.models.find((m) => m.id === preset.model);
+					const active: AcpLaunchPick | undefined =
+						provider && model
+							? {
+									providerId: provider.providerId,
+									providerName: provider.name,
+									harness: provider.harness,
+									model: model.id,
+									modelName: model.name,
+									thoughtLevel: preset.acpLevel ?? "",
+									thoughtLevels: model.thoughtLevels ?? [],
+								}
+							: undefined;
+					return (
+						<li data-composer-preset={preset.alias} key={preset.alias}>
+							<Alias
+								onRename={(alias) => change(at, { alias })}
+								preset={preset}
+								taken={presets.map(({ alias }) => alias)}
 							/>
-							{rows !== undefined && choiceOf(preset, rows) === undefined ? (
-								<small>{preset.model} isn't offered</small>
-							) : null}
-						</span>
-						<CompactLimit
-							alias={preset.alias}
-							compactAt={preset.compactAt}
-							onChange={(compactAt) => {
-								const next = { ...preset };
-								if (compactAt === undefined) delete next.compactAt;
-								else next.compactAt = compactAt;
-								write(presets.map((one, each) => (each === at ? next : one)));
-							}}
-						/>
-						<IconButton
-							aria-label={`Move @${preset.alias} up`}
-							density="compact"
-							disabled={at === 0}
-							hierarchy="tertiary"
-							onClick={() => write(moved(presets, at, -1))}
-						>
-							<ArrowUpwardIcon />
-						</IconButton>
-						<IconButton
-							aria-label={`Move @${preset.alias} down`}
-							density="compact"
-							disabled={at === presets.length - 1}
-							hierarchy="tertiary"
-							onClick={() => write(moved(presets, at, 1))}
-						>
-							<ArrowDownwardIcon />
-						</IconButton>
-						<IconButton
-							aria-label={`Remove @${preset.alias}`}
-							density="compact"
-							hierarchy="tertiary"
-							onClick={() => write(presets.filter((one) => one !== preset))}
-						>
-							<DeleteIcon />
-						</IconButton>
-					</li>
-				))}
+							<span className={styles.model}>
+								<AcpPickerBridgeContext.Provider
+									value={{
+										editingPreset: true,
+										providers: available,
+										active,
+										onClearAcp: () => {},
+										onPickAcp: (pick) =>
+											replace(at, acpPreset(preset.alias, pick.providerId, pick.model, pick.thoughtLevel)),
+									}}
+								>
+									<ModelPicker
+										models={rows ?? (available.length ? [] : undefined)}
+										onChange={({ provider, model, thinking }) =>
+											replace(at, {
+												alias: preset.alias,
+												provider,
+												model,
+												thinking,
+												...(preset.compactAt === undefined ? {} : { compactAt: preset.compactAt }),
+											})
+										}
+										value={rows === undefined ? null : (choiceOf(preset, rows) ?? null)}
+										variant="ghost"
+									/>
+								</AcpPickerBridgeContext.Provider>
+								{isAcp(preset) ? (
+									!active ? (
+										<small>{preset.model} · ACP unavailable</small>
+									) : preset.acpLevel && !active.thoughtLevels.includes(preset.acpLevel) ? (
+										<small>Choose an available thinking level</small>
+									) : null
+								) : rows !== undefined && choiceOf(preset, rows) === undefined ? (
+									<small>{preset.model} isn't offered</small>
+								) : null}
+							</span>
+							{isAcp(preset) ? (
+								<small>ACP · {preset.acpLevel || "default"}</small>
+							) : (
+								<CompactLimit
+									alias={preset.alias}
+									compactAt={preset.compactAt}
+									onChange={(compactAt) => {
+										const next = { ...preset };
+										if (compactAt === undefined) delete next.compactAt;
+										else next.compactAt = compactAt;
+										write(presets.map((one, each) => (each === at ? next : one)));
+									}}
+								/>
+							)}
+							<IconButton
+								aria-label={`Move @${preset.alias} up`}
+								density="compact"
+								disabled={at === 0}
+								hierarchy="tertiary"
+								onClick={() => write(moved(presets, at, -1))}
+							>
+								<ArrowUpwardIcon />
+							</IconButton>
+							<IconButton
+								aria-label={`Move @${preset.alias} down`}
+								density="compact"
+								disabled={at === presets.length - 1}
+								hierarchy="tertiary"
+								onClick={() => write(moved(presets, at, 1))}
+							>
+								<ArrowDownwardIcon />
+							</IconButton>
+							<IconButton
+								aria-label={`Remove @${preset.alias}`}
+								density="compact"
+								hierarchy="tertiary"
+								onClick={() => write(presets.filter((one) => one !== preset))}
+							>
+								<DeleteIcon />
+							</IconButton>
+						</li>
+					);
+				})}
 			</ul>
 			<Button
 				density="compact"
-				disabled={first === null || first === undefined || presets.length >= PRESETS_MAX}
+				disabled={(!first && !available.length) || presets.length >= PRESETS_MAX}
 				hierarchy="secondary"
-				onClick={() => first && write([...presets, { ...first, alias: freeAlias("new", presets) }])}
+				onClick={add}
 			>
 				Add preset
 			</Button>

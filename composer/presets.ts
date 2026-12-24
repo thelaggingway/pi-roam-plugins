@@ -18,6 +18,8 @@ export const Preset = obj({
 	provider: str({ max: 200 }),
 	model: str({ min: 1, max: 200 }),
 	thinking: ThinkingLevel,
+	// ACP uses provider-defined values rather than Pi's closed ThinkingLevel enum.
+	acpLevel: opt(str({ max: 100 })),
 	compactAt: opt(int({ min: 0, max: 10_000_000 })),
 });
 export type Preset = Static<typeof Preset>;
@@ -33,8 +35,20 @@ export const Presets = composerPlugin.preference<Preset[]>("presets", {
 	],
 });
 
+/** ACP provider ids are never offered to a native Pi conversation. */
+export function acpKey(id: string) {
+	return `acp:${id}`;
+}
+export function isAcp(preset: Preset) {
+	return preset.provider.startsWith("acp:");
+}
+export function acpPreset(alias: string, id: string, model: string, level: string): Preset {
+	return { alias, provider: acpKey(id), model, thinking: "off", acpLevel: level };
+}
+
 /** The choice `preset` makes among `rows`; `undefined` while no provider here offers its model. */
 export function choiceOf(preset: Preset, rows: readonly ProviderRows[]): ModelChoice | undefined {
+	if (isAcp(preset)) return undefined;
 	for (const row of rows) {
 		if (preset.provider !== "" && preset.provider !== row.provider) continue;
 		const model = row.models.find((info) => info.model === preset.model);

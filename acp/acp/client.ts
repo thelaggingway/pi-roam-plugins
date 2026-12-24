@@ -4,11 +4,13 @@
 // elicitation/create (including qN + qN_other fields), thought_level & legacy thinking config options,
 // usage_update (including cost & _meta metrics), _session/retrying, and -31001 rate limits.
 
+import { maxBytes, maxFiles } from "../attachments.ts";
 import type {
 	AcpCapabilities,
 	AcpConfigChoice,
 	AcpConfigOption,
 	AcpElicitationField,
+	AcpImage,
 	AcpModeInfo,
 	AcpModelInfo,
 	AcpPendingElicitation,
@@ -109,6 +111,7 @@ export class AcpClient {
 	readonly #hooks: AcpClientHooks;
 	readonly #rpcTimeoutMs: number;
 	#nextId = 1;
+	#canImage = false;
 	readonly #pendingCalls = new Map<number, PendingCall>();
 	readonly #pendingInbound = new Map<string, PendingInbound>();
 	#capabilities: AcpCapabilities = {
@@ -167,6 +170,7 @@ export class AcpClient {
 		}
 
 		const capsRaw = asRecord(raw.agentCapabilities);
+		this.#canImage = asRecord(capsRaw.promptCapabilities ?? capsRaw.prompt_capabilities).image === true;
 		const sessionCaps = asRecord(capsRaw.sessionCapabilities ?? capsRaw.session_capabilities);
 		const loadSession = Boolean(capsRaw.loadSession ?? capsRaw.load_session ?? sessionCaps.load);
 		const resumeSession = Boolean(sessionCaps.resume);
@@ -249,17 +253,45 @@ export class AcpClient {
 		return parseSessionOpened(raw);
 	}
 
+	checkImages(images: readonly AcpImage[]) {
+		if (!images.length) return;
+		if (!this.#canImage)
+			throw new Error("This ACP agent does not support image prompts. Remove the images or switch agents.");
+		if (
+			images.length > maxFiles ||
+			images.reduce((sum, i) => sum + i.data.length, 0) > 4 * (Math.ceil(maxBytes / 3) + maxFiles - 1)
+		)
+			throw new Error("Image attachments exceed the limit.");
+		let total = 0;
+		for (const { data, mimeType } of images) {
+			const bytes = Buffer.from(data, "base64");
+			total += bytes.length;
+			const valid =
+				mimeType === "image/png"
+					? bytes.subarray(0, 8).toString("hex") === "89504e470d0a1a0a"
+					: mimeType === "image/jpeg"
+						? bytes.subarray(0, 3).toString("hex") === "ffd8ff"
+						: bytes.toString("latin1", 0, 4) === "RIFF" && bytes.toString("latin1", 8, 12) === "WEBP";
+			if (!valid || data !== bytes.toString("base64") || total > maxBytes)
+				throw new Error("Invalid or oversized image attachment.");
+		}
+	}
 	/** Sends a user prompt turn (no short RPC timeout; bounded by cancel or process exit). */
 	async prompt(
 		sessionId: string,
 		text: string,
+		images: readonly AcpImage[] = [],
 	): Promise<{ readonly stopReason: string; readonly usage?: Partial<AcpUsageMetrics> }> {
+		this.checkImages(images);
 		const raw = asRecord(
 			await this.#request(
 				"session/prompt",
 				{
 					sessionId,
-					prompt: [{ type: "text", text }],
+					prompt: [
+						{ type: "text", text },
+						...images.map(({ mimeType, data }) => ({ type: "image", mimeType, data })),
+					],
 				},
 				0,
 			),

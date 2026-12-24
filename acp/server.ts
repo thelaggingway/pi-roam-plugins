@@ -848,11 +848,19 @@ export default defineFacet((host) => {
 
 			return {
 				session: () => objSelf.derive([rowWatch], ([page]) => page.rows[0]?.session ?? emptySessionState()),
-				prompt: async ({ text }, ctx) => {
+				prompt: async ({ text, images }, ctx) => {
 					const { state, runtimeCfg, liveGate } = await loadSessionAndProvider(ctx, { verifyFolder: true });
-					const next = await supervisor.prompt(thing, runtimeCfg, state, text, liveGate, async (metrics) => {
-						await bridge.recordStats(metrics, ctx);
-					});
+					const next = await supervisor.prompt(
+						thing,
+						runtimeCfg,
+						state,
+						text,
+						liveGate,
+						async (metrics) => {
+							await bridge.recordStats(metrics, ctx);
+						},
+						images,
+					);
 					await syncSessionFacts(thing, next, ctx);
 					return next;
 				},
