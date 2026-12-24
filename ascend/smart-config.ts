@@ -1,5 +1,7 @@
 export type SmartConfig = {
 	titles: boolean;
+	acp?: boolean;
+	engine?: string;
 	labels: boolean;
 	threshold: number;
 	limit: number;

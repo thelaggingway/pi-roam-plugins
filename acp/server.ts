@@ -51,6 +51,7 @@ import { redactSecrets } from "./acp/redact.ts";
 import { AcpProviderKind, type AcpSessionId, AcpSessionKind, type AcpSessionState } from "./contract.ts";
 import { messages } from "./messages.ts";
 import { acpPlugin } from "./plugin.ts";
+import { AcpSmartHook } from "./smart.server.ts";
 import { AcpStore, emptyProviderInfo, emptySessionState, type StoredProviderRecord, serveAcpStore } from "./store.ts";
 import { AcpSupervisor, type AssertAuthorizedCallback, type ProviderRuntimeConfig } from "./supervisor.ts";
 
@@ -862,6 +863,25 @@ export default defineFacet((host) => {
 						images,
 					);
 					await syncSessionFacts(thing, next, ctx);
+					const last = next.transcript.at(-1);
+					if (
+						caller.kind === "person" &&
+						next.status === "idle" &&
+						last?.role === "assistant" &&
+						last.status === "done" &&
+						last.id !== state.transcript.at(-1)?.id
+					) {
+						try {
+							const hook = await ctx.get(AcpSmartHook, {}, { readyTimeout: 100 });
+							try {
+								await hook.completed({ person: caller.person, id: thing, revision: last.id }, ctx);
+							} finally {
+								hook.release();
+							}
+						} catch {
+							// Optional integration; never turn a completed prompt into a failure.
+						}
+					}
 					return next;
 				},
 				// Keep `cancel` open to anyone with the session's `stop` tick (no owner block!).

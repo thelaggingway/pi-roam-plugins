@@ -1,10 +1,8 @@
 import { json } from "@earendil-works/pi-roam/v1";
-import { callerKey, OwnerAccess } from "@earendil-works/pi-roam/v1/server";
+import { callerKey, OwnerAccess, ServerRuntime } from "@earendil-works/pi-roam/v1/server";
+import { createHistory } from "./history.server.ts";
+import { defaults } from "./smart-config.ts";
 import { classifyChanges, manualChanges, validSmart } from "./smart-policy.ts";
-export function jevKey() {
-	return process.env.TYPESAFE_API_KEY?.trim() || process.env.JEV_API_KEY?.trim();
-}
-
 // What people keep about their sessions, in two tables: a row per person and session, a row per person and group. A row
 // that says nothing any more is deleted, and a session removed for good takes its rows with it.
 
@@ -102,14 +100,25 @@ export const TriageStore = ascendPlugin.local("triage-store", {
 	version: 1,
 	params: {},
 	members: {
-		settings: queries(obj({ json: str() }), { of: obj({ person: PersonId }) }),
+		settings: queries(obj({ json: str() }), { all: obj({}), of: obj({ person: PersonId }) }),
 		saveSmart: method(obj({ person: PersonId, json: str() })),
 		smartState: method(
 			obj({ person: PersonId, session: SessionId, entry: opt(int()) }),
 			obj({ json: str(), due: bool(), last: int() }),
 		),
+		inspectSmart: method(
+			obj({ person: PersonId, session: SessionId }),
+			obj({ json: str(), labels: arr(str()), automatic: arr(str()), blocked: arr(str()), last: int() }),
+		),
 		applySmart: method(
-			obj({ person: PersonId, session: SessionId, entry: int(), json: str(), suggested: LABELS_CHANGE.labels }),
+			obj({
+				person: PersonId,
+				session: SessionId,
+				entry: int(),
+				json: str(),
+				manualPreview: opt(bool()),
+				suggested: LABELS_CHANGE.labels,
+			}),
 		),
 		rows: queries(Triage, { of: obj({ person: PersonId }) }),
 		groups: queries(SessionGroup, { of: obj({ person: PersonId }) }),
@@ -171,7 +180,10 @@ export function serveTriage(host: FacetHost<PiRoamPrincipal>): void {
 			settings: self.queries(
 				settings,
 				{ reads: ["json"], map: ({ json }) => ({ json }) },
-				{ of: ({ person }: { person: PersonId }) => query(Settings).where((r) => eq(r.person, person)) },
+				{
+					all: (_args: Record<string, never>) => query(Settings).orderBy((r) => r.person, "asc"),
+					of: ({ person }: { person: PersonId }) => query(Settings).where((r) => eq(r.person, person)),
+				},
 			),
 			saveSmart: ({ person, json }, ctx) =>
 				self.tx(async (tx) => {
@@ -188,12 +200,25 @@ export function serveTriage(host: FacetHost<PiRoamPrincipal>): void {
 					tx.put(smart, { ...prev, person, session, last: entry, turns: prev.turns + 1 });
 					return { json, due: prev.turns % 5 === 0, last: entry };
 				}, ctx),
-			applySmart: ({ person, session, entry, json, suggested }, ctx) =>
+			inspectSmart: ({ person, session }, ctx) =>
 				self.tx(async (tx) => {
-					const prev = await tx.get(smart, { person, session });
-					if (!prev || prev.last !== entry || (await tx.get(settings, { person }))?.json !== json) return null;
-					const cfg = validSmart(json);
-					if (!cfg?.labels) return null;
+					const json = (await tx.get(settings, { person }))?.json ?? "";
+					const { automatic, blocked, last } = (await tx.get(smart, { person, session })) ?? fresh;
+					const labels: string[] = [];
+					for await (const row of tx.rows(
+						labelsTable,
+						query(SessionLabels).where((r) => and(eq(r.person, person), eq(r.session, session))),
+					))
+						labels.push(row.label);
+					return { json, labels: labels.sort(), automatic, blocked, last };
+				}, ctx),
+			applySmart: ({ person, session, entry, json, suggested, manualPreview }, ctx) =>
+				self.tx(async (tx) => {
+					const prev = (await tx.get(smart, { person, session })) ?? { person, session, ...fresh };
+					if (prev.last !== entry || ((await tx.get(settings, { person }))?.json ?? "") !== json)
+						throw invalid("args", "Settings changed; preview again.");
+					const cfg = validSmart(json) ?? defaults;
+					if (!cfg.labels && !manualPreview) return null;
 					const current: string[] = [];
 					for await (const row of tx.rows(
 						labelsTable,
@@ -431,6 +456,7 @@ export function serveTriage(host: FacetHost<PiRoamPrincipal>): void {
 		MyTriage,
 		(_params, _principal, { person }, self) => {
 			const store = self.get(TriageStore, {});
+			const runtime = self.registry(ServerRuntime);
 			const config = self.liveQuery(store.settings.of, { person }, { first: 1 });
 			const access = self.get(OwnerAccess, { callerKey: callerKey(_principal) });
 			const rows = self.liveQuery(store.rows.of, { person }, { first: ROWS_MAX });
@@ -440,11 +466,10 @@ export function serveTriage(host: FacetHost<PiRoamPrincipal>): void {
 			return {
 				smart: self.derive([config], ([now]) => now.rows[0]?.json ?? ""),
 				smartOwner: self.derive([access.owner], ([owner]) => owner === true),
-				jevReady: self.derive([access.owner], ([owner]) => owner === true && !!jevKey()),
+				...createHistory(runtime.value, person),
 				saveSmart: ({ json }, ctx) => {
 					const cfg = validSmart(json);
-					if (!cfg || ((cfg.labels || cfg.titles) && access.owner.value !== true))
-						throw invalid("args", "Invalid automation settings");
+					if (!cfg || access.owner.value !== true) throw invalid("args", "Invalid automation settings");
 					return store.saveSmart({ person, json }, ctx);
 				},
 				rows: self.derive([rows], ([now]) => now.rows),

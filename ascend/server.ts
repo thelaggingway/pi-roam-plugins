@@ -1,3 +1,4 @@
+import { serveAcpAutomation } from "./history.server.ts";
 // Ascend on the server: its list of sessions, what a person set of its look, and what they keep about their sessions.
 
 import { defineFacet } from "@earendil-works/pi-roam/v1";
@@ -16,6 +17,7 @@ export default defineFacet((host, self) => {
 	serveTriage(host);
 	servePulls(host);
 	serveAgentTriage(host);
+	serveAcpAutomation(host);
 	self.contribute(SessionRemoved, async (session, ctx) => {
 		await forgetSession(session, ctx);
 		await forgetPulls(session, ctx);

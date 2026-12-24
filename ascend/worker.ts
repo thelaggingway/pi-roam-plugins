@@ -1,9 +1,12 @@
 // Main conversations only, behind code mode. Every call runs under the worker principal.
 import {
+	allow,
 	BACKGROUND_CONTEXT,
 	type Context,
+	constant,
 	contribute,
 	defineFacet,
+	deny,
 	obj,
 	type RegistryValue,
 	SessionId,
@@ -18,7 +21,14 @@ import {
 	WorkerBusy,
 	WorkerRuntime,
 } from "@earendil-works/pi-roam/v1/worker";
-import { answered, defineTool, HarnessPlugins, SessionSettings } from "@earendil-works/pi-roam/v1/worker/harness";
+import {
+	answered,
+	defineTool,
+	HarnessPlugins,
+	SessionHarness,
+	SessionSettings,
+} from "@earendil-works/pi-roam/v1/worker/harness";
+import { TypedModels } from "@earendil-works/pi-roam/v1/worker/providers";
 import {
 	AgentTriage,
 	type Change,
@@ -31,14 +41,16 @@ import {
 	Nest,
 	Pin,
 	Settle,
+	SmartEngine,
 	SmartWorker,
 	Snooze,
 } from "./agent-triage.ts";
+import { createBoundlessWorker } from "./boundless.worker.ts";
 import { ascendPlugin } from "./plugin.ts";
 import { pullCommand, pullsNamed, pullsRun } from "./pulls.ts";
 import { PullRecorder } from "./pulls-contract.ts";
-import { seedTitle } from "./smart-policy.ts";
-import { generateSmartTitle } from "./smart-title.ts";
+import { seedTitle, validSmart } from "./smart-policy.ts";
+import { classifyWithProvider } from "./typesafe.worker.ts";
 
 const namespace = {
 	name: "ascend__triage",
@@ -162,18 +174,65 @@ export const pullHooks = [
 	}),
 ];
 export default defineFacet((host, self) => {
+	const bridge = createBoundlessWorker();
+	host.serve(
+		SmartEngine,
+		(_params, _principal, _admit, scope) => {
+			const typed = scope.registry(TypedModels);
+			const harness = scope.registry(SessionHarness);
+			const worker = scope.registry(WorkerRuntime);
+			return {
+				infer: async ({ choice, excerpt, rules }, ctx) => {
+					const open = harness.value;
+					if (!open || open.closing || worker.value.ending) return { ready: false };
+					await open.ready(ctx);
+					const models = bridge.models();
+					if (!models) return { ready: false };
+					const cfg = rules ? validSmart(rules) : undefined;
+					const [title, labels] = await Promise.all([
+						choice ? bridge.title(choice, excerpt, ctx) : undefined,
+						cfg ? classifyWithProvider(models, typed.value, excerpt, cfg, ctx) : undefined,
+					]);
+					return { ready: true, ...(title ? { title } : {}), ...(labels ? { labels } : {}) };
+				},
+			};
+		},
+		{ admit: (_params, principal) => constant(principal.kind === "server" ? allow({}) : deny("Server only")) },
+	);
+	let refresh = () => {};
 	let runtime: RegistryValue<WorkerRuntime> | undefined;
 	let settings: RegistryValue<SessionSettings | undefined | null> | undefined;
 	let busy: { value: number; set(n: number): void } | undefined;
 	contribute(host, ascendPlugin.id("smart-activity"), (scope) => {
 		runtime = scope.registry(WorkerRuntime);
+		const open = scope.registry(SessionHarness);
+		const warm = scope.writable(0);
+		let selected = false;
+		refresh = () => warm.set(selected && bridge.models() ? 1 : 0);
+		scope.on(scope.get(SmartWorker, {}).keepWarm, (ev) => {
+			selected = ev.kind === "value" && ev.value;
+			refresh();
+		});
+		scope.on(open, () => {
+			bridge.bind(undefined);
+			refresh();
+		});
 		settings = scope.registry(SessionSettings);
 		const count = scope.writable(0);
 		busy = count;
-		scope.contribute(WorkerBusy, count);
+		scope.contribute(
+			WorkerBusy,
+			scope.derive([count, warm], ([n, w]) => n + w),
+		);
 	});
 	const smartHook = hook(GenerationTask, {
+		beforeRequest: (_request, api, context) => {
+			bridge.beforeRequest(api, context);
+			return undefined;
+		},
 		onRunEnd: async (end, api, context) => {
+			bridge.bind(api);
+			refresh();
 			const current = settings?.value;
 			if (
 				!current?.known ||
@@ -209,18 +268,10 @@ export default defineFacet((host, self) => {
 				void runtime.value.host
 					.root(async (ctx) => {
 						const remote = await ctx.get(SmartWorker, {});
-						const plan = await remote.plan({ entry, seed }, ctx);
-						await Promise.allSettled([
-							plan.labels ? remote.label({ entry, excerpt }, ctx) : undefined,
-							(async () => {
-								if (!plan.model) return;
-								const title = await generateSmartTitle(api.models, plan.model, excerpt, ctx.abortSignal);
-								if (title) await remote.title({ entry, seed, title }, ctx);
-							})(),
-						]);
+						await remote.completed({ entry, seed, excerpt: excerpt.toWellFormed() }, ctx);
 					}, BACKGROUND_CONTEXT)
-					.catch(() => {})
-					.finally(() => count.set(count.value - 1));
+					.finally(() => count.set(count.value - 1))
+					.catch(() => {});
 			} catch {
 				/* Never affect the main response. */
 			}

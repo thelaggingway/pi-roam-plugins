@@ -1,0 +1,30 @@
+.controls {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	flex-wrap: wrap;
+	font-size: 13px;
+}
+.rows {
+	max-block-size: 28dvh;
+	overflow: auto;
+}
+.row {
+	display: flex;
+	align-items: start;
+	gap: 8px;
+	padding: 8px 0;
+	border-block-start: 1px solid var(--semantic-color-text-secondary);
+}
+.row > span {
+	display: grid;
+	gap: 2px;
+	min-width: 0;
+}
+.status {
+	font-size: 13px;
+	overflow-wrap: anywhere;
+}
+.status:empty {
+	display: none;
+}

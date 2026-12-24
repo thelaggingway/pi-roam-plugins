@@ -747,7 +747,12 @@ it("edits smart label descriptions without enabling external requests", async ()
 		await press("[data-ascend-menu] [role=menuitem]", "Labels");
 		await press("[data-ascend-labels] button", "Smart titles");
 		await browser.wait(`document.querySelector('[data-ascend-smart] textarea')`);
-		assert.equal(await browser.evaluate(`document.querySelectorAll('[data-ascend-smart] select option').length`), 27);
+		assert.equal(
+			await browser.evaluate(
+				`document.querySelectorAll('[data-ascend-smart] select[aria-label="Label rules"] option').length`,
+			),
+			27,
+		);
 		await browser.type("[data-ascend-smart] textarea", "New criterion");
 		await press("[data-ascend-smart] button", "Save settings");
 		await browser.wait(`document.querySelector('[data-ascend-labels]')`);
@@ -757,6 +762,15 @@ it("edits smart label descriptions without enabling external requests", async ()
 			assert.equal(settings.labels, false);
 			assert.match(settings.rules[0].description, /New criterion/);
 		}, context);
+		await press("[data-ascend-labels] button", "Smart titles");
+		await press("[data-ascend-smart] button", "Review existing sessions");
+		await browser.wait(`document.querySelector('[data-ascend-history]')?.innerText.includes('Label test')`);
+		await browser.click("[data-ascend-history] input[type=checkbox]");
+		await press("[data-ascend-history] button", "Select page");
+		await press("[data-ascend-history] button", "Send for preview");
+		await browser.wait(
+			`document.querySelector('[data-ascend-history]')?.innerText.includes('No completed exchange')`,
+		);
 	} finally {
 		await page.close(context);
 	}

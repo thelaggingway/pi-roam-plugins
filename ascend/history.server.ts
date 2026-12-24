@@ -1,0 +1,242 @@
+import {
+	BACKGROUND_CONTEXT,
+	type Context,
+	type Ctx,
+	callerKeyOf,
+	type FacetHost,
+	forbidden,
+	invalid,
+	type PersonId,
+	type PiRoamPrincipal,
+	type SessionId,
+	uuidv7,
+	Workspace,
+} from "@earendil-works/pi-roam/v1";
+import { ThisDevice } from "@earendil-works/pi-roam/v1/environments";
+import { OneThing, OwnerAccess, ServerRuntime } from "@earendil-works/pi-roam/v1/server";
+import { redactSecrets } from "../acp/acp/redact.ts";
+import { AcpSmartHook, readAcp, renameAcp } from "../acp/smart.server.ts";
+import { SmartEngine } from "./agent-triage.ts";
+import { readPi, renamePi } from "./history-pi.server.ts";
+import { defaults } from "./smart-config.ts";
+import { classifyChanges, validSmart } from "./smart-policy.ts";
+import { resolveTitleModel } from "./smart-title.server.ts";
+import type { TitleModel } from "./smart-title.ts";
+import { TriageStore } from "./triage.server.ts";
+import { smartAccess } from "./triage-agent.server.ts";
+
+type Root = Ctx<PiRoamPrincipal>;
+type Target = { person: PersonId; session: SessionId; acp: boolean };
+type Request = { id: string; acp: boolean; engine: string; titles: boolean; labels: boolean };
+const stale = () => invalid("args", "Thread or rules changed. Preview again.");
+const denied = () => forbidden("Only private sessions belonging to the Pi owner are eligible.");
+function asOwner<T>(runtime: ServerRuntime, root: Root, person: PersonId, fn: (client: Root) => Promise<T>) {
+	return runtime.host.root(fn, root, { principal: { kind: "person", person, name: "Owner" } });
+}
+async function authorize(root: Root, target: Target) {
+	const { session, person, acp } = target;
+	if (!(await root.get(OwnerAccess, { callerKey: callerKeyOf({ kind: "person", person }) })).owner.value)
+		throw denied();
+	if (!acp && (await smartAccess(session, root)).person !== person) throw denied();
+}
+async function read(runtime: ServerRuntime, root: Root, target: Target) {
+	await authorize(root, target);
+	return asOwner(runtime, root, target.person, (client) => (target.acp ? readAcp : readPi)(client, target.session));
+}
+async function inspect(root: Root, { person, session }: Target) {
+	return (await root.get(TriageStore, {})).inspectSmart({ person, session }, root);
+}
+type Snapshot = Awaited<ReturnType<typeof inspect>>;
+function equal(a: string[], b: string[]) {
+	return JSON.stringify([...a].sort()) === JSON.stringify([...b].sort());
+}
+async function infer(root: Root, engine: SessionId, input: { excerpt: string; choice?: TitleModel; rules?: string }) {
+	const remote = await root.get(SmartEngine, { session: engine });
+	return remote.infer(input, root);
+}
+async function suggest(
+	runtime: ServerRuntime,
+	root: Root,
+	target: Target,
+	state: Snapshot,
+	thread: { name: string; seed: string; excerpt: string },
+	options: { titles: boolean; labels: boolean },
+	request = infer,
+) {
+	const cfg = validSmart(state.json) ?? defaults;
+	const { person, session, acp } = target;
+	const notes: string[] = [];
+	const output = { title: "", labels: state.labels, suggested: undefined as string[] | undefined, notes };
+	if (!thread.excerpt) {
+		notes.push("No completed exchange.");
+		return output;
+	}
+	const titles = options.titles && !!thread.seed && thread.seed === thread.name;
+	if (options.titles && !titles) notes.push("Existing custom title kept.");
+	const choice = titles
+		? await asOwner(runtime, root, person, (client) => resolveTitleModel(client, person))
+		: undefined;
+	if (titles && !choice) notes.push("Check @qwen4-bless in Composer.");
+	if (!options.labels && !choice) return output;
+	if (acp && !cfg.engine) throw invalid("args", "Select a private local Pi worker first.");
+	const engine = (cfg.engine || session) as SessionId;
+	const access = await smartAccess(engine, root);
+	if (access.person !== person) throw denied();
+	if (cfg.engine) {
+		const device = (await root.get(OneThing, { kind: ThisDevice.name })).thing.value;
+		if (!device || (await access.locationOf(engine))?.machine !== device)
+			throw invalid("args", "Select a private Pi session on This device.");
+	}
+	const result = await request(root, engine, {
+		excerpt: redactSecrets(thread.excerpt).slice(0, 2000).toWellFormed(),
+		...(choice ? { choice } : {}),
+		...(options.labels ? { rules: JSON.stringify({ ...cfg, labels: true }) } : {}),
+	});
+	if (!result.ready) {
+		notes.push("Send a short message to the selected Pi worker with @qwen4-bless, then retry.");
+		return output;
+	}
+	if (choice) {
+		if (!result.title) notes.push("Qwen unavailable. Check the worker model.");
+		else if (result.title !== thread.name) output.title = result.title;
+	}
+	if (options.labels) {
+		if (!result.labels) notes.push("Jev unavailable. Check the TypeSafe provider and enabled rules.");
+		else {
+			const enabled = new Set(cfg.rules.filter((r) => r.enabled).map((r) => r.name));
+			const suggested = [...new Set(result.labels.filter((label) => enabled.has(label)))].slice(0, cfg.limit);
+			output.labels = classifyChanges(state.labels, state.automatic, state.blocked, suggested).labels;
+			if (!equal(output.labels, state.labels)) output.suggested = suggested;
+		}
+	}
+	return output;
+}
+type Proposal = {
+	target: Target;
+	state: Snapshot;
+	name: string;
+	revision: string;
+	title: string;
+	suggested?: string[];
+	expires: number;
+};
+async function apply(runtime: ServerRuntime, root: Root, proposal: Proposal, manualPreview: boolean) {
+	const { target, state, name, revision, title, suggested } = proposal;
+	const { person, session, acp } = target;
+	const current = await read(runtime, root, target);
+	if (
+		current.name !== name ||
+		current.revision !== revision ||
+		JSON.stringify(await inspect(root, target)) !== JSON.stringify(state)
+	)
+		throw stale();
+	if (title) {
+		if (
+			current.seed !== name ||
+			!(await asOwner(runtime, root, person, (c) => (acp ? renameAcp : renamePi)(c, session, name, title)))
+		)
+			throw stale();
+	}
+	if (suggested)
+		await (await root.get(TriageStore, {})).applySmart(
+			{ person, session, json: state.json, entry: state.last, suggested, manualPreview },
+			root,
+		);
+}
+export function createHistory(runtime: ServerRuntime, person: PersonId, request = infer) {
+	// Keep only proposed changes, never excerpts. Tokens are scoped to the requesting person and hold.
+	const pending = new Map<string, Proposal>();
+	return {
+		previewSmart: (args: Request, ctx: Context) =>
+			runtime.host.root(async (root) => {
+				const target = { person, session: args.id as SessionId, acp: args.acp };
+				const thread = await read(runtime, root, target);
+				const state = await inspect(root, target);
+				if ((validSmart(state.json)?.engine ?? "") !== args.engine) throw stale();
+				const { title, labels, suggested, notes } = await suggest(
+					runtime,
+					root,
+					target,
+					state,
+					thread,
+					args,
+					request,
+				);
+				for (const [key, item] of pending) if (item.expires < Date.now()) pending.delete(key);
+				const token = title || suggested ? uuidv7() : "";
+				if (token) {
+					if (pending.size >= 1000) throw invalid("args", "Apply the current batch first.");
+					pending.set(token, {
+						target,
+						state,
+						name: thread.name,
+						revision: thread.revision,
+						title,
+						suggested,
+						expires: Date.now() + 3600000,
+					});
+				}
+				return { name: thread.name, title, labels, token, note: notes.join(" ") };
+			}, ctx),
+		applyPreview: ({ token }: { token: string }, ctx: Context) =>
+			runtime.host.root(async (root) => {
+				const item = pending.get(token);
+				pending.delete(token);
+				if (!item || item.expires < Date.now()) throw stale();
+				await apply(runtime, root, item, true);
+				return null;
+			}, ctx),
+	};
+}
+export async function automaticPi(
+	runtime: ServerRuntime,
+	root: Root,
+	session: SessionId,
+	args: { entry: number; seed: string; excerpt: string },
+) {
+	const { person, store } = await smartAccess(session, root);
+	const { due, json } = await store.smartState({ person, session, entry: args.entry }, root);
+	const cfg = validSmart(json);
+	if (!due || !cfg) return null;
+	const target = { person, session, acp: false };
+	const state = await inspect(root, target);
+	if (state.last !== args.entry || state.json !== json) return null;
+	const info = (await root.get(Workspace, { workspace: session })).info.value;
+	if (!info.present) return null;
+	const { title, suggested } = await suggest(runtime, root, target, state, { ...args, name: info.name }, cfg);
+	if (!title && !suggested) return null;
+	await authorize(root, target);
+	if (JSON.stringify(await inspect(root, target)) !== JSON.stringify(state)) return null;
+	if (title) await asOwner(runtime, root, person, (c) => renamePi(c, session, info.name, title));
+	if (suggested) await store.applySmart({ person, session, json, entry: args.entry, suggested }, root);
+	return null;
+}
+export function serveAcpAutomation(host: FacetHost<PiRoamPrincipal>) {
+	host.serve(AcpSmartHook, (_params, self) => {
+		const runtime = self.registry(ServerRuntime);
+		return {
+			completed: async ({ person, id, revision }) => {
+				const run = runtime.value;
+				void run.host
+					.root(async (root) => {
+						const target = { person, session: id as SessionId, acp: true };
+						const state = await inspect(root, target);
+						const cfg = validSmart(state.json);
+						if (!cfg?.acp || !cfg.engine || (!cfg.labels && !cfg.titles)) return;
+						const thread = await read(run, root, target);
+						if (thread.revision !== revision || (thread.turns - 1) % 5 !== 0) return;
+						const { title, suggested } = await suggest(run, root, target, state, thread, cfg);
+						if (title || suggested)
+							await apply(
+								run,
+								root,
+								{ target, state, name: thread.name, revision, title, suggested, expires: 0 },
+								false,
+							);
+					}, BACKGROUND_CONTEXT)
+					.catch(() => {});
+				return null;
+			},
+		};
+	});
+}

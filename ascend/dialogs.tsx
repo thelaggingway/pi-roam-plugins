@@ -294,7 +294,7 @@ function MoveProjectSheet({ session, onClose }: { readonly session: Session; rea
 function LabelsSheet({
 	id,
 	name,
-	shell: { triage },
+	shell,
 	onClose,
 }: {
 	readonly id: SessionId;
@@ -302,31 +302,36 @@ function LabelsSheet({
 	readonly shell: Shell;
 	readonly onClose: () => void;
 }) {
+	const { triage } = shell;
 	const [settings, setSettings] = useState(false);
-	const [selected, setSelected] = useState<string[]>(() => [...(triage.labelsOf.get(id) ?? [])]);
+	const current = triage.labelsOf.get(id) ?? [];
+	// Keep unsaved edits without overwriting labels applied from the history preview.
+	const [changes, setChanges] = useState(new Map<string, boolean>());
+	const selected = [...new Set([...current, ...changes.keys()])].filter((label) => changes.get(label) !== false);
+	const mark = (labels: string[], checked: boolean) =>
+		setChanges((before) => {
+			const next = new Map(before);
+			for (const label of labels) next.set(label, checked);
+			return next;
+		});
 	const [draft, setDraft] = useState("");
 	const known = [...new Set([...triage.allLabels, ...selected])].sort((a, b) => a.localeCompare(b));
-	const toggle = (label: string) =>
-		setSelected((current) =>
-			current.includes(label) ? current.filter((one) => one !== label) : [...current, label],
-		);
+	const toggle = (label: string) => mark([label], !selected.includes(label));
 	const addDraft = () => {
 		const parts = draft
 			.split(",")
 			.map((part) => part.trim().replace(/^#+/, "").slice(0, 32))
 			.filter(Boolean);
 		if (parts.length === 0) return;
-		setSelected((current) => {
-			const seen = new Set(current.map((one) => one.toLowerCase()));
-			const next = [...current];
-			for (const part of parts) {
-				if (!seen.has(part.toLowerCase())) {
-					seen.add(part.toLowerCase());
-					next.push(part);
-				}
-			}
-			return next;
-		});
+		const seen = new Set(selected.map((one) => one.toLowerCase()));
+		mark(
+			parts.filter((part) => {
+				if (seen.has(part.toLowerCase())) return false;
+				seen.add(part.toLowerCase());
+				return true;
+			}),
+			true,
+		);
 		setDraft("");
 	};
 	const save = () => {
@@ -341,7 +346,7 @@ function LabelsSheet({
 	if (settings)
 		return (
 			<SheetFrame onClose={onClose} title="Smart titles & labels">
-				<SmartSettings known={known} back={() => setSettings(false)} />
+				<SmartSettings shell={shell} known={known} back={() => setSettings(false)} />
 			</SheetFrame>
 		);
 	return (

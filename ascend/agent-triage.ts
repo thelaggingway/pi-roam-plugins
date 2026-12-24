@@ -10,6 +10,7 @@ import {
 	oneOf,
 	opt,
 	Server,
+	Session,
 	SessionId,
 	type Static,
 	str,
@@ -88,13 +89,23 @@ export const SmartWorker = ascendPlugin.remote("smart-worker", {
 	params: {},
 	hostAddress: () => Server(),
 	admission: obj({ from: SessionId }),
+	state: { keepWarm: bool() },
+	methods: { completed: method(obj({ entry: int(), seed: str({ max: 100 }), excerpt: str({ max: 2000 }) })) },
+});
+export const SmartEngine = ascendPlugin.remote("smart-engine", {
+	version: 1,
+	params: { session: SessionId },
+	hostAddress: ({ session }) => Session({ session }),
+	admission: obj({}),
 	state: {},
 	methods: {
-		plan: method(
-			obj({ entry: int(), seed: str({ max: 100 }) }),
-			obj({ model: opt(obj({ provider: str(), model: str() })), labels: bool() }),
+		infer: method(
+			obj({
+				excerpt: str({ max: 2000 }),
+				choice: opt(obj({ provider: str(), model: str() })),
+				rules: opt(str({ max: 64000 })),
+			}),
+			obj({ ready: bool(), title: opt(str({ max: 80 })), labels: opt(LABELS_CHANGE.labels) }),
 		),
-		label: method(obj({ entry: int(), excerpt: str({ max: 2000 }) })),
-		title: method(obj({ entry: int(), seed: str({ max: 100 }), title: str({ max: 100 }) })),
 	},
 });

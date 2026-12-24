@@ -3,6 +3,8 @@ export function validSmart(json: string): SmartConfig | undefined {
 	try {
 		const x: SmartConfig = JSON.parse(json);
 		if (
+			(x.acp !== undefined && typeof x.acp !== "boolean") ||
+			(x.engine !== undefined && (typeof x.engine !== "string" || x.engine.length > 80)) ||
 			typeof x.titles !== "boolean" ||
 			typeof x.labels !== "boolean" ||
 			!Number.isFinite(x.threshold) ||

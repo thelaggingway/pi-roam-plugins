@@ -86,13 +86,18 @@ it("executes the eight tools as the calling worker and checks current access to 
 		}, context);
 		await worker.root(async (root) => {
 			const smart = await root.get(SmartWorker, {});
-			const result = await smart.plan({ entry: 1, seed: "Caller" }, root);
-			assert.deepEqual(result.model, choice);
+			const { resolveTitleModel } = await import("../smart-title.server.ts");
+			assert.deepEqual(
+				await server.host.root((r) => resolveTitleModel(r, alice.person), context, {
+					principal: { kind: "person", person: alice.person, name: "Owner" },
+				}),
+				choice,
+			);
 			await client.root(async (r) => {
 				const ws = await r.get(Workspace, { workspace: from });
 				await ws.setName!({ name: "Manual name" }, r);
 			}, context);
-			await smart.title({ entry: 1, seed: "Caller", title: "Generated" }, root);
+			await smart.completed({ entry: 1, seed: "Caller", excerpt: "example" }, root);
 			await client.root(async (r) => {
 				const ws = await r.get(Workspace, { workspace: from });
 				const info = ws.info.value;
