@@ -5,8 +5,9 @@ import { Button, Input } from "@earendil-works/elanor-react";
 import { defineFacet, Translations } from "@earendil-works/pi-roam/v1";
 import { ErrorLine, LockIcon, thingPage, useAction, useHeld } from "@earendil-works/pi-roam/v1/web";
 import { preferenceSection } from "@earendil-works/pi-roam/v1/web/preferences";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { AscendViews } from "../ascend/contract.web.ts";
+import { ContextProviders, type SourceProps } from "../context-hub/contract.web.ts";
 import { ApiKeyManager, ApiSettingsKind } from "./contract.ts";
 import { messages } from "./messages.ts";
 import { ALL_API_SCOPES, type ApiScope, ENDPOINT_CATALOG, SCOPE_PRESETS } from "./scopes.ts";
@@ -26,7 +27,41 @@ function RoamApiAscendView() {
 	);
 }
 
+// Static documentation only. Never mount the owner key manager or fetch data for a completion.
+const references = [
+	["", "Roam API", "capabilities"],
+	["threads", "Roam threads", "threads list"],
+	["acp", "Roam ACP sessions", "acp list"],
+	["automations", "Roam automations", "automations list"],
+	["fleet", "Roam fleet", "fleet list"],
+	["stats", "Roam usage stats", "stats summary"],
+].map(([topic, label, command]) => ({
+	id: topic || "api",
+	label,
+	alias: topic ? `roam-${topic}` : "roam",
+	text: topic ? `@roam:${topic}` : "@roam",
+	hint: `CLI: roam ${command}`,
+}));
+
+function RoamReferences({ report }: SourceProps) {
+	useEffect(() => {
+		report({ items: references });
+	}, [report]);
+	return null;
+}
+
 export default defineFacet((_host, self) => {
+	self.contribute(ContextProviders, [
+		{
+			id: "roam-api.capabilities",
+			title: "Roam API",
+			description: "Orchestration references and example CLI commands. Availability depends on permissions.",
+			category: "workflows",
+			surfaces: ["home", "session", "acp"],
+			inline: true,
+			source: RoamReferences,
+		},
+	]);
 	thingPage(self, ApiSettingsKind, {
 		title: messages.message("preferencesTitle"),
 		icon: LockIcon,

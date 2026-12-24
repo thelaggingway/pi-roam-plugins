@@ -55,6 +55,9 @@ it("completes saved aliases in the typed @ menu on Home and in a native session 
 			await browser.wait(
 				`document.querySelector('main [data-providers-model-trigger]')?.textContent.includes('high')`,
 			);
+			await browser.type("main [data-message]", " @roam-threads");
+			await browser.click('[data-suggestion="Roam threads"]');
+			await browser.wait(`document.querySelector('main [data-message]')?.textContent.includes('@roam:threads')`);
 		}
 		assert.deepEqual(browser.errors, []);
 		assert.deepEqual(server.pageErrors, []);

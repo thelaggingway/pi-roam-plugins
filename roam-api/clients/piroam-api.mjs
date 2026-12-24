@@ -71,7 +71,7 @@ function parseJsonFlag(val, name) {
 	}
 }
 
-const HELP = `piroam-api — Pi Roam v1 Orchestration CLI
+const HELP = `roam (piroam-api) — Pi Roam v1 Orchestration CLI
 
 Environment:
   PIROAM_API_URL   Pi Roam base URL (e.g. https://roam.example.org)

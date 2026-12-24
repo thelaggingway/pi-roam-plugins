@@ -17,3 +17,11 @@ node roam-api/clients/piroam-api.mjs capabilities
 For MCP, configure your client to launch `node` with the absolute path to [piroam-mcp.mjs](clients/piroam-mcp.mjs) as its argument. Pass the same two environment variables to that process. It communicates over stdio.
 
 The [Executor pi-roam app](https://github.com/thelaggingway/executor-apps/tree/main/apps/pi-roam#setup) calls Pi Roam from Executor. Connect it with the HTTPS URL and a dedicated scoped key. The [Executor plugin](../executor/README.md) works in the other direction, letting Pi sessions use the host’s Executor CLI.
+
+## Local CLI and @ references
+
+The suite's npm `roam` executable points directly at this plugin's CLI. From a trusted checkout, `npm link --ignore-scripts` at the suite root exposes it in the current npm prefix (put its bin directory on PATH). Pi plugin loading alone does not install shell commands. `roam --help` works offline; `roam capabilities` requires the scoped client configuration above. Do not put an owner key in a shared shell profile.
+
+On Home, in a Pi session or in ACP, type `@roam` and pick Roam API or a topic: `@roam:threads`, `@roam:acp`, `@roam:automations`, `@roam:fleet`, `@roam:stats`. Search by topic or e.g. `@roam-threads`. Context Hub inserts editable text only, not a live resource, command or permission grant. Suggestions describe the CLI, not the current key's access. Without Context Hub the CLI and API panel still work.
+
+The Pi worker facet supplies a tool guide for `@roam` to local and remote Pi workers. Use the main thread's native tools for authenticated orchestration. This keeps native permissions, approval and tool switches in force; an OS shell sharing a Unix account is not proof of a thread identity. No owner credentials are injected into shells, VMs or ACP. External REST clients (including shell commands such as `roam stats summary`) still require scoped credentials.

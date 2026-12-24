@@ -89,6 +89,7 @@ it("completes cross-project sessions and projects in Pi and both mock ACP provid
 			for (const [query, text] of [
 				["deploy-fix", "session:deploy-fix"],
 				["shop-portal", "project:shop-portal"],
+				["roam-threads", "roam:threads"],
 			]) {
 				const existing = query === "shop-portal";
 				await browser.type(input, ` @${query}${existing ? " " : ""}`);

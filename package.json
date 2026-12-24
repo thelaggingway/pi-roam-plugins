@@ -2,6 +2,9 @@
 	"name": "pi-roam-plugins",
 	"version": "0.1.0",
 	"private": true,
+	"bin": {
+		"roam": "roam-api/clients/piroam-api.mjs"
+	},
 	"type": "module",
 	"chord": {
 		"plugins": [
