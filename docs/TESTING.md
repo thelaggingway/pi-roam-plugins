@@ -85,3 +85,9 @@ Release validation: 202 checks passed in an isolated source copy, including a te
 ### Inline Executor references — v1.2
 
 `context-hub/test/auto-apps.browser.ts` uses a temporary mock CLI: a cold owner lookup with both preferences enabled loads one inventory, two typed queries select slug-only references, and neither query reaches the CLI. `executor/test/apps-server.test.ts` checks that a failed refresh blocks further automatic retries. Disposable Antigravity and Mistral Vibe mock sessions exercised Settings and Tab completion of `@firecrawl` → `@executor:firecrawl` without opening the directory.
+
+### Inline InstaBox references — v1.2
+
+`context-hub/test/fleet.browser.ts` creates a suspended mock registration, completes `@sleeping-box` and checks that VM resume, start and SSH-token counters remain zero. `fleet-instabox/test/references.test.ts` covers hidden records, name normalization, collisions and filtering before result limits. No production VM is used.
+
+Combined release gate: 208/208 checks passed across 46 suites in an isolated source copy, including the native inline browser tests. As with v1.1, installed ACP binary probes were excluded.

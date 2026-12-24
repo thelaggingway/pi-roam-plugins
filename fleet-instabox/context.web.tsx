@@ -5,11 +5,12 @@ import { AscendApp } from "../ascend/contract.ts";
 import type { SourceProps } from "../context-hub/contract.web.ts";
 import { usePi } from "../shared/sessions/sessions.ts";
 import { InstaboxMachineKind } from "./contract.ts";
+import { machineReferences } from "./references.ts";
 
 function open() {
 	navigate(homePath(["fleet"], AscendApp));
 }
-export function FleetReferences({ report }: SourceProps) {
+export function FleetReferences({ report, query }: SourceProps) {
 	const me = useMe();
 	const owner = me?.kind === "person" && me.owner;
 	const pi = usePi();
@@ -20,10 +21,10 @@ export function FleetReferences({ report }: SourceProps) {
 				notice: owner ? "Fleet workspace unavailable." : "Fleet references require owner access.",
 			});
 	}, [owner, pi, report]);
-	return owner && pi !== PI_WORKSPACE ? <Devices workspace={pi} report={report} /> : null;
+	return owner && pi !== PI_WORKSPACE ? <Devices workspace={pi} query={query} report={report} /> : null;
 }
 // Only directory metadata: no machine status, controller settings or connection probes.
-function Devices({ workspace, report }: Pick<SourceProps, "workspace" | "report">) {
+function Devices({ workspace, report, query }: Pick<SourceProps, "workspace" | "report" | "query">) {
 	const machines = useThings(workspace, { kind: InstaboxMachineKind });
 	const kind = machines.kind;
 	const rows = machines.kind === "ready" ? machines.rows : undefined;
@@ -37,11 +38,13 @@ function Devices({ workspace, report }: Pick<SourceProps, "workspace" | "report"
 			return;
 		}
 		const result = {
-			items: rows.slice(0, 80).map(({ thing, name }) => ({
-				id: thing,
-				label: name,
-				hint: "InstaBox VM",
-				text: `InstaBox machine ${JSON.stringify(name)} (Pi Roam thing: ${thing})`,
+			items: machineReferences(rows, query).map(({ id, label, text, alias }) => ({
+				id,
+				label,
+				text,
+				alias,
+				hint: `InstaBox VM · ${text}`,
+				preview: `Registered machine: ${label} · ${id}`,
 				open,
 				openLabel: "Review Fleet",
 			})),
@@ -51,6 +54,6 @@ function Devices({ workspace, report }: Pick<SourceProps, "workspace" | "report"
 		if (key === last.current) return;
 		last.current = key;
 		report(result);
-	}, [kind, rows, report]);
+	}, [kind, rows, report, query]);
 	return null;
 }

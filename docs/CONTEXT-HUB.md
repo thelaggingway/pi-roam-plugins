@@ -9,13 +9,13 @@
 | ascend | `ascend.projects`, `ascend.devices`, `ascend.linked-pulls` | Accessible projects, ready machines, and local session-linked PR/repository URLs. No GitHub refresh. |
 | checkpoints | `checkpoints.snapshots`, `checkpoints.revisions` | Native session snapshot/tree references; explicit Pi VCS lookup for current conversation branch, up to 40 stack entries and working paths. No patches or file content. |
 | context-hub | `context-hub.plugins` | Explicit loaded plugin metadata via owner control API. |
-| fleet.instabox | `fleet-instabox.devices` | Explicit owner directory of registered VMs, no probes. |
+| fleet.instabox | `fleet-instabox.devices` | Owner-only, inline and browser. Matches visible registered VM names locally; inserts `@instabox:<name-slug>` with an ID suffix for otherwise ambiguous names. No VM probes. |
 | automations | `automations.tasks` | Explicit owner task names, enabled state and review navigation. |
 | swarm | `swarm.delegation`, `swarm.agents` | Explicit planning drafts, existing swarms, native-session worker references and review links. |
 | executor | `executor.apps` | Owner-only, explicit app directory. Load/Refresh fetches the inventory; Inspect requests bounded tool and skill metadata. See [cache and privacy](../executor/README.md). |
 | executor | `executor.app-refs` | Owner-only cached references on Home, in Pi and ACP. Enable inline matching under Settings → Executor. Optional separate lazy refresh loads the authorized inventory if missing/expired; filtering stays local. Both surfaces insert `@executor:<slug>` as draft text. |
 | executor | `executor.tools`, `executor.memory`, `executor.notion` | Explicit owner searches with existing Executor bridge, separate query and deliberate submission. |
 
-Inline-enabled providers are projects, devices, ACP sessions, linked PRs, snapshots and opt-in cached Executor app names. Other local providers may be available only via the button. The dialog's top-level search ranks bounded local items and category titles, not a federated search of private services. Native mentions are separate categories. Not implemented: automatic session excerpt ingestion, global GitHub issue search, Slack, hidden execution, or custom `@category:` syntax.
+Inline-enabled providers are projects, devices, ACP sessions, linked PRs, snapshots, registered InstaBox machines and opt-in cached Executor app names. Other local providers may be available only via the button. The dialog's top-level search ranks bounded local items and category titles, not a federated search of private services. Native mentions are separate categories. Not implemented: automatic session excerpt ingestion, global GitHub issue search, Slack, hidden execution, or custom `@category:` syntax.
 
 Use the repository's [development policy](../AGENTS.md) and [provider guide](CONTEXT-PROVIDER-GUIDE.md). The suite can be rolled back by disabling `context-hub`; provider registrations remain passive when its web facet is absent.

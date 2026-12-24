@@ -6,6 +6,12 @@ I’m an InstaBox Ambassador in a personal capacity and receive compute credits.
 
 Standalone, zero-fork Pi Roam 1.10.0 execution-machine provider plugin (`fleet.instabox`) that registers InstaBox cloud sandboxes as first-class Pi Roam execution machines (`Machine` v1) while keeping model workers, OAuth tokens, Bifrost keys, and Durable session stores strictly on the Pi Roam host.
 
+## Inline machine references
+
+With Context Hub enabled, type `@instabox` or at least two characters of a registered machine name in Pi or ACP. Choose the **InstaBox devices** result. For example, **Sleeping Box** inserts `@instabox:sleeping-box`. The owner-only picker reads the Pi directory, not a remote cloud inventory. A VM not registered in Pi won't appear. Hidden registrations are excluded. Names that normalize to the same slug or have no usable slug get a Pi thing ID suffix. Renaming a machine can change its reference.
+
+This is editable text, not an execution target, credential or wake command. The similarly named `@executor:instabox` refers to the Executor app, not a machine. Use Fleet for lifecycle operations.
+
 ## Architecture & Safety Guarantees
 
 - **Strict passive vs. authorized-wake boundary:**

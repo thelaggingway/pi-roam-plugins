@@ -30,7 +30,8 @@ export default defineFacet((_host, self) => {
 			description: "Reference registered fleet machines without connecting.",
 			category: "development",
 			surfaces: ["home", "session", "acp"],
-			explicit: true,
+			inline: true,
+			localQuery: true,
 			source: FleetReferences,
 		},
 	]);
