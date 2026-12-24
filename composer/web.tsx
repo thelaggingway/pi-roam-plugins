@@ -8,8 +8,10 @@ import { BoltIcon, Components, command, componentOf } from "@earendil-works/pi-r
 import { preferenceSection } from "@earendil-works/pi-roam/v1/web/preferences";
 import { ModelPicker } from "@earendil-works/pi-roam/v1/web/providers";
 import { composerPart } from "@earendil-works/pi-roam/v1/web/transcript";
+import { ContextProviders } from "../context-hub/contract.web.ts";
 import { PresetButton } from "./button.tsx";
 import { OpenModelPickerCommand } from "./commands.web.ts";
+import { PresetReferences } from "./context.tsx";
 import { ComposerHistoryBridge } from "./history.tsx";
 import { InlinePreset, PresetSource } from "./inline.tsx";
 import { messages } from "./messages.ts";
@@ -19,6 +21,16 @@ import { PresetSection } from "./section.tsx";
 
 export default defineFacet((_host, self) => {
 	command(self, OpenModelPickerCommand);
+	self.contribute(ContextProviders, [
+		{
+			id: "composer.presets",
+			title: "Presets",
+			description: "Insert an alias, then choose Apply or New ACP.",
+			category: "models",
+			surfaces: ["home", "session"],
+			source: PresetReferences,
+		},
+	]);
 	self.contribute(Components, [componentOf(ModelPicker, TabbedModelPicker, { replaces: true })]);
 	preferenceSection(self, {
 		name: "presets",

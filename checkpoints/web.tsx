@@ -1,18 +1,41 @@
 // Web facet for `checkpoints`: session side pane listing per-turn git-object checkpoints with copyable / agent rewind.
 
 import { Button } from "@earendil-works/elanor-react";
-import { defineFacet, Translations } from "@earendil-works/pi-roam/v1";
+import { defineFacet, type SessionId, Translations } from "@earendil-works/pi-roam/v1";
 import { ErrorLine, HistoryIcon, useAction, useHeld, plugin as webPlugin } from "@earendil-works/pi-roam/v1/web";
 import { SessionParts, type SidePartProps, sidePart } from "@earendil-works/pi-roam/v1/web/transcript";
 import { useEffect, useEffectEvent, useState } from "react";
+import { ContextProviders, type SourceProps } from "../context-hub/contract.web.ts";
 import { type CheckpointEntry, SessionCheckpoints } from "./contract.ts";
 import { messages } from "./messages.ts";
+import { Revisions } from "./revisions.tsx";
 
 const checkpointsWeb = webPlugin("checkpoints");
 const CheckpointsPaneToken = checkpointsWeb.sidePart<undefined>("pane");
 const READ_REV = ["revision"] as const;
 
 export default defineFacet((_host, self) => {
+	self.contribute(ContextProviders, [
+		{
+			id: "checkpoints.revisions",
+			title: "Repository changes",
+			category: "development",
+			description:
+				"Read branch, recent commits and changed paths at this conversation’s location. No file contents.",
+			explicit: true,
+			surfaces: ["session"],
+			source: Revisions,
+		},
+		{
+			id: "checkpoints.snapshots",
+			title: "Checkpoints",
+			description: "Recent tree snapshots in this session · references only",
+			category: "development",
+			surfaces: ["session"],
+			inline: true,
+			source: CheckpointSource,
+		},
+	]);
 	self.contribute(SessionParts, [
 		sidePart({
 			token: CheckpointsPaneToken,
@@ -23,6 +46,46 @@ export default defineFacet((_host, self) => {
 	]);
 	self.contribute(Translations, messages.translations);
 });
+
+function CheckpointSource({ session, report }: SourceProps) {
+	return session ? <SessionSnapshots session={session} report={report} /> : null;
+}
+
+function SessionSnapshots({ session, report }: { session: SessionId; report: SourceProps["report"] }) {
+	const hold = useHeld(SessionCheckpoints, { session }, READ_REV);
+	const held = hold.kind === "ready" ? hold.held : undefined;
+	const revision = held?.data.revision;
+	const { overlap } = useAction(held);
+	useEffect(() => {
+		if (!held || revision === undefined) {
+			report({ items: [], loading: hold.kind === "loading" });
+			return;
+		}
+		let active = true;
+		report({ items: [], loading: true });
+		void overlap((ctx) => held.plain.list({ limit: 80 }, ctx)).then((result) => {
+			if (!active) return;
+			if (result.kind !== "done") {
+				report({ items: [], notice: "Could not read checkpoints." });
+				return;
+			}
+			// Omit tool arguments, paths and arbitrary labels; insert only identifiers.
+			const items = result.value
+				.filter((row) => row.session === session)
+				.map((row) => ({
+					id: row.id,
+					label: `Checkpoint · ${new Date(row.at).toLocaleString()}`,
+					hint: `Tree ${row.treeHash.slice(0, 12)} · ${row.id}`,
+					text: `Checkpoint ${row.id} (Git tree ${row.treeHash})`,
+				}));
+			report({ items });
+		});
+		return () => {
+			active = false;
+		};
+	}, [held, hold.kind, revision, overlap, session, report]);
+	return null;
+}
 
 function CheckpointsPane({ session }: SidePartProps<undefined>) {
 	const hold = useHeld(SessionCheckpoints, { session }, READ_REV);

@@ -5,6 +5,8 @@ import { BACKGROUND_CONTEXT, defineFacet, Translations } from "@earendil-works/p
 import { ErrorLine, TerminalIcon, useAction, useHeld } from "@earendil-works/pi-roam/v1/web";
 import { preferenceSection } from "@earendil-works/pi-roam/v1/web/preferences";
 import { useEffect, useEffectEvent, useState } from "react";
+import { ContextProviders } from "../context-hub/contract.web.ts";
+import { executorSources } from "./context.web.tsx";
 import { DEFAULT_EXECUTOR_HOST, ExecutorBridge, type ExecutorLoginState, type ExecutorStatus } from "./contract.ts";
 import { messages } from "./messages.ts";
 
@@ -18,6 +20,7 @@ export default defineFacet((_host, self) => {
 		icon: TerminalIcon,
 		component: ExecutorSettings,
 	});
+	self.contribute(ContextProviders, executorSources);
 	self.contribute(Translations, messages.translations);
 });
 

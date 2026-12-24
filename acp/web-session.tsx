@@ -9,12 +9,14 @@ import {
 	type MakeProps,
 	type ThingViewProps,
 	useAction,
+	useComponent,
 	useMakeState,
 	useThings,
 } from "@earendil-works/pi-roam/v1/web";
 import { usePreference } from "@earendil-works/pi-roam/v1/web/preferences";
 import { memo, useCallback, useId, useRef, useState } from "react";
 import { acpKey, Presets } from "../composer/presets.ts";
+import { BrowseContext, CompleteContext, type Completion } from "../context-hub/contract.web.ts";
 import { checkFiles, preparePrompt, quoteDraft } from "./attachments.ts";
 import {
 	type AcpPendingElicitation,
@@ -107,7 +109,7 @@ export function AcpSessionMake({ workspace, blocked, onState }: MakeProps<AcpSes
 export function AcpSessionScreen(props: ThingViewProps<typeof AcpSessionKind, typeof SESSION_READ>) {
 	return <Session key={props.thing} {...props} />;
 }
-function Session({ held }: ThingViewProps<typeof AcpSessionKind, typeof SESSION_READ>) {
+function Session({ held, workspace }: ThingViewProps<typeof AcpSessionKind, typeof SESSION_READ>) {
 	const { session } = held.data;
 	const operate = held.can.operate;
 	const stop = held.can.stop;
@@ -147,10 +149,45 @@ function Session({ held }: ThingViewProps<typeof AcpSessionKind, typeof SESSION_
 		["running", "waiting_permission", "waiting_elicitation"].includes(session.status);
 	const canSend = !busy && operate !== undefined && !!(promptText.trim() || files.length) && !reading;
 	const [suggest, setSuggest] = useState<{ start: number; end: number; index: number } | null>(null);
-	const matches =
+	const Complete = useComponent(CompleteContext);
+	const [context, setContext] = useState<{ query: string; items: readonly Completion[] }>({ query: "", items: [] });
+	const receive = useCallback((query: string, items: readonly Completion[]) => setContext({ query, items }), []);
+	const typed =
 		suggest && promptText[suggest.start] === "@" && !busy && !reading
-			? offered.filter((p) => p.alias.startsWith(promptText.slice(suggest.start + 1, suggest.end).toLowerCase()))
-			: [];
+			? promptText.slice(suggest.start + 1, suggest.end).toLowerCase()
+			: undefined;
+	const matches =
+		typed === undefined
+			? []
+			: [
+					...offered
+						.filter((p) => p.alias.startsWith(typed))
+						.map((p) => ({
+							key: p.alias,
+							label: `@${p.alias} · ${p.model} ${p.acpLevel ?? ""}`,
+							pick: () => void applyPreset(p.alias, true),
+						})),
+					...(Complete && context.query === typed && typed.length >= 2
+						? context.items.map((item) => ({
+								key: item.key,
+								label: `${item.label} · ${item.hint}`,
+								pick: () => insertReference(item.insert, true),
+							}))
+						: []),
+				];
+	function insertReference(text: string, inline = false) {
+		const field = input.current;
+		if (!field || !operate) return;
+		const start = inline && suggest ? suggest.start : field.selectionStart;
+		const end = inline && suggest ? suggest.end : field.selectionEnd;
+		const value = `${start && !/\s/.test(promptText[start - 1] ?? "") ? " " : ""}${text}${promptText[end] === " " ? "" : " "}`;
+		setSuggest(null);
+		setPromptText(promptText.slice(0, start) + value + promptText.slice(end));
+		requestAnimationFrame(() => {
+			field.focus();
+			field.setSelectionRange(start + value.length, start + value.length);
+		});
+	}
 	function matchCaret(el: HTMLTextAreaElement) {
 		const end = el.selectionStart;
 		const token = el.value.slice(0, end).match(/(?<!\S)@[a-z0-9.-]*$/i);
@@ -481,18 +518,21 @@ function Session({ held }: ThingViewProps<typeof AcpSessionKind, typeof SESSION_
 						{notice && <output>{notice}</output>}
 					</>
 				)}
+				{Complete && typed !== undefined && typed.length >= 2 && (
+					<Complete surface="acp" workspace={workspace} query={typed} receive={receive} />
+				)}
 				{suggest && matches.length > 0 && (
 					<div className={styles.aliasList} data-acp-inline-presets="">
 						{matches.map((p, i) => (
 							<button
 								type="button"
-								key={p.alias}
+								key={p.key}
 								aria-pressed={i === suggest.index}
 								disabled={busy || reading}
 								onMouseDown={(e) => e.preventDefault()}
-								onClick={() => void applyPreset(p.alias, true)}
+								onClick={p.pick}
 							>
-								@{p.alias} · {p.model} {p.acpLevel}
+								{p.label}
 							</button>
 						))}
 					</div>
@@ -547,7 +587,7 @@ function Session({ held }: ThingViewProps<typeof AcpSessionKind, typeof SESSION_
 							if (e.key === "Enter" || e.key === "Tab") {
 								e.preventDefault();
 								const choice = matches[suggest.index];
-								if (choice) void applyPreset(choice.alias, true);
+								choice?.pick();
 								return;
 							}
 						}
@@ -576,6 +616,7 @@ function Session({ held }: ThingViewProps<typeof AcpSessionKind, typeof SESSION_
 				<div className={styles.spaceBetween}>
 					{operate && (
 						<div className={styles.row}>
+							{!reading && <BrowseContext workspace={workspace} surface="acp" insert={insertReference} />}
 							<button type="button" className={styles.action} disabled={reading} onClick={pasteText}>
 								Paste text
 							</button>

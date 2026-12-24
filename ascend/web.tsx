@@ -17,9 +17,11 @@ import { type HomeTileProps, homePart, type PixelGlyph } from "@earendil-works/p
 import { preferenceSection } from "@earendil-works/pi-roam/v1/web/preferences";
 import { SessionParts, sidePart } from "@earendil-works/pi-roam/v1/web/transcript";
 import { useLayoutEffect } from "react";
+import { ContextProviders } from "../context-hub/contract.web.ts";
 import { Appearance } from "./appearance.tsx";
 import { BtwSidePane } from "./btw-pane.tsx";
 import { ASCEND_COMMANDS } from "./commands.web.ts";
+import { Devices, LinkedPulls, Projects } from "./context.tsx";
 import { AscendApp } from "./contract.ts";
 import { type AscendView, AscendViews, BtwPane, PreviewPane } from "./contract.web.ts";
 import { messages } from "./messages.ts";
@@ -32,6 +34,35 @@ import { AscendShell } from "./shell.tsx";
 const OWN = new Set(["home", "session", "new", "settings"]);
 
 export default defineFacet((host, self) => {
+	self.contribute(ContextProviders, [
+		{
+			id: "ascend.projects",
+			title: "Projects",
+			description: "Accessible coding projects",
+			category: "development",
+			surfaces: ["home", "session", "acp"],
+			inline: true,
+			source: Projects,
+		},
+		{
+			id: "ascend.devices",
+			title: "Devices",
+			description: "Available machines in this workspace",
+			category: "development",
+			surfaces: ["home", "session", "acp"],
+			inline: true,
+			source: Devices,
+		},
+		{
+			id: "ascend.linked-pulls",
+			title: "Pull requests & repositories",
+			description: "GitHub links recorded in this session",
+			category: "development",
+			surfaces: ["session"],
+			inline: true,
+			source: LinkedPulls,
+		},
+	]);
 	host.serve(AscendViews, {
 		compose: (table, { report }) => {
 			const views = new Map<string, { readonly view: AscendView; readonly plugin: string }>();

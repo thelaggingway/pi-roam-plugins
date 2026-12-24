@@ -5,7 +5,9 @@ import { defineFacet, Pi, Translations } from "@earendil-works/pi-roam/v1";
 import { CodingApp, Project } from "@earendil-works/pi-roam/v1/coding";
 import { command, PlugConnectIcon, Recommended, SmartToyIcon, thingPage } from "@earendil-works/pi-roam/v1/web";
 import { CodingRailRows, CodingRailSections } from "@earendil-works/pi-roam/v1/web/coding";
+import { ContextProviders } from "../context-hub/contract.web.ts";
 import { NewAcpSessionCommand } from "./commands.web.ts";
+import { AcpModelSource, AcpSessionSource } from "./context-source.tsx";
 import { AcpProviderKind, AcpProviderView, AcpSessionKind, AcpSessionView } from "./contract.ts";
 import { messages } from "./messages.ts";
 import { acpPlugin } from "./plugin.ts";
@@ -21,6 +23,26 @@ import { AcpSessionMake, AcpSessionScreen, SESSION_READ } from "./web-session.ts
 
 export default defineFacet((_host, self) => {
 	command(self, NewAcpSessionCommand);
+	self.contribute(ContextProviders, [
+		{
+			id: "acp.sessions",
+			title: "ACP sessions",
+			description: "Reference an ACP session in this workspace.",
+			category: "context",
+			surfaces: ["home", "session", "acp"],
+			inline: true,
+			source: AcpSessionSource,
+		},
+		{
+			id: "acp.models",
+			title: "ACP models",
+			description: "Reference cached models and thinking levels from authenticated ACP providers.",
+			category: "models",
+			surfaces: ["home", "session", "acp"],
+			explicit: true,
+			source: AcpModelSource,
+		},
+	]);
 	thingPage(self, AcpProviderKind, {
 		title: messages.message("providerTitle"),
 		icon: PlugConnectIcon,

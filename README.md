@@ -1,6 +1,6 @@
 # pi-roam-plugins
 
-Install 19 plugins from one Git repository on Pi Roam 1.10.0. Choose which ones run in **Settings → Plugins**. For example, use Ascend to triage threads, schedule a weekday review in Automations, or call the same host from a script through Roam API.
+Install 20 plugins from one Git repository on Pi Roam 1.10.0. Choose which ones run in **Settings → Plugins**. For example, use Ascend to triage threads, schedule a weekday review in Automations, or call the same host from a script through Roam API.
 
 I’m an InstaBox Ambassador in a personal capacity and receive compute credits.
 
@@ -8,7 +8,7 @@ I’m an InstaBox Ambassador in a personal capacity and receive compute credits.
 
 > See Desktop & Smartphone screenshots across the core suite in [**`docs/SCREENSHOTS.md`**](docs/SCREENSHOTS.md).
 
-## Plugins (19 total)
+## Plugins (20 total)
 
 ### Core Shell, Productivity & Orchestration (Default On)
 
@@ -18,6 +18,7 @@ I’m an InstaBox Ambassador in a personal capacity and receive compute credits.
 | [`feed/`](feed/README.md) | `feed` | Single action-first triage queue (`All` / `For you` / `Working` / `Settled`) synchronized with Ascend's shared Filter dropdown, next-action cues, flanking desktop navigation arrows, mobile-fit layout, and Settle/Unsettle & Archive integration | `ascend` |
 | [`swarm/`](swarm/README.md) | `swarm` | Spaces-inspired Lead + parallel workers orchestration with per-worker model, reasoning, machine/VM, tool scope (`All` / `Read-only` / `Chat only`), `Fresh`/`Fork` context, **Shared box + parallel git worktrees** (incl. 1-click sized InstaBox VM provisioning), and **ACP Brains-on-Host / Hands-in-InstaBox VM** lanes | `ascend` |
 | [`composer/`](composer/README.md) | `composer` | Horizontal provider-tabbed `ModelPicker` with incremental batch rendering for large catalogs (★ Favorites, native/Bifrost provider tabs, `+` Add Model Provider trigger, ACP launch tabs on Home, cross-provider search, inline reasoning levels), terminal-style `↑`/`↓` composer prompt history, and `@alias` quick presets (model + thinking + compaction) | — (standalone) |
+| [`context-hub/`](context-hub/README.md) | `context-hub` | Optional **@ Context** browser and local completions across Pi and ACP. [Register a provider](docs/CONTEXT-PROVIDER-GUIDE.md). | — (optional integrations) |
 | [`stats/`](stats/README.md) | `stats` | Per-turn **`TTFT · tok/s`** inline readout under every finished assistant answer (`AnswerFoot`), ACP turn telemetry ingestion, radial **Context & Compaction** composer popover (`Compact at` threshold controls, global default compaction via `HarnessSettings`, session TTFT/TPS averages, 1-click `Compact now`), **Session Telemetry Dashboard** side pane, cross-session usage & cost history charts, and on-demand host CPU/memory/disk monitor | — (standalone) |
 | [`instabox-ui/`](instabox-ui/README.md) | `instabox-ui` | InstaBox fleet management UI backed by the local authenticated `instabox` CLI (`universal`-preferred creation, labels/metadata, snapshots, ports, secrets, read-only `instabox help` command catalogue with secret redaction; API key management intentionally excluded so keys stay on the official InstaBox dashboard) | — (standalone) |
 | [`acp/`](acp/README.md) | `acp` | Standalone **Agent Client Protocol (ACP v1)** plugin supervising unmodified `agy acp` (Google Antigravity headless OAuth) and `vibe-acp` (Mistral Vibe delegated OIDC device auth or API key), with Enter-to-send composer, full Settings-face auth & model/reasoning controls, Stats telemetry recording, and Ascend sidebar/triage parity while preserving strict single-owner Antigravity TOS enforcement | — (standalone) |
@@ -57,7 +58,7 @@ pi-roam plugin install git:github.com/thelaggingway/pi-roam-plugins
 pi-roam apply
 ```
 
-Or from the Pi Roam web UI: open **Settings → Plugins → Add plugin**, paste `git:github.com/thelaggingway/pi-roam-plugins`, click **Look up**, review the 19 plugins, and click **Install**.
+Or from the Pi Roam web UI: open **Settings → Plugins → Add plugin**, paste `git:github.com/thelaggingway/pi-roam-plugins`, click **Look up**, review the 20 plugins, and click **Install**.
 
 ### Option 2: Install from a Local Checkout
 
@@ -119,13 +120,13 @@ Rebind commands in **Settings → Keybindings**. Disabling a plugin removes its 
 - [**Testing & Independent Audit Ledger (`docs/TESTING.md`)**](docs/TESTING.md) — Complete record of static checks, unit/integration suites, live CLI handshakes, Playwright Firefox E2E walkthroughs, and independent Codex Astra security/OpenAPI audits and fixes.
 - [**Production Deployment & Operations (`docs/DEPLOYMENT.md`)**](docs/DEPLOYMENT.md) — Step-by-step setup on a Pi Roam `1.10.0` host, native vs. ACP vs. CLI authentication flows, multi-machine linking via Tailscale SSH (`pi.ssh`) + `fleet.instabox`, SSH canary verification, and upgrade checklist.
 - [**Starter Prompt Templates (`docs/PROMPT-TEMPLATES.md`)**](docs/PROMPT-TEMPLATES.md) — Four reusable native `pi.prompt` `/` templates (`/audit`, `/parallel-review`, `/handoff`, `/release-check`) ready to copy into `~/.config/pi/prompts/`.
-- [**Screenshots Gallery (`docs/SCREENSHOTS.md`)**](docs/SCREENSHOTS.md) — Desktop (`1440×900`) and Smartphone (`390×844`) screenshots covering all 19 plugins.
+- [**Screenshots Gallery (`docs/SCREENSHOTS.md`)**](docs/SCREENSHOTS.md) — Desktop (`1440×900`) and Smartphone (`390×844`) screenshots of core suite views.
 
 ---
 
 ## Development & Local Checks
 
-The [test record](docs/TESTING.md) covers 160 tests across 44 suites and 14 separate navigation checks.
+See the [test record](docs/TESTING.md) for release checks and the isolated test environment.
 
 Types and test helpers come directly from the locally installed Pi Roam `1.10.0` release (npm carries other versions only).
 
@@ -137,7 +138,7 @@ rm -rf node_modules/@earendil-works
 npm install --ignore-scripts --legacy-peer-deps
 npm run link
 
-# 2. Run strict TypeScript, Biome lint/format, and Pi Roam manifest checks across all 19 plugins
+# 2. Run strict TypeScript, Biome lint/format, and Pi Roam manifest checks across all 20 plugins
 npm run check
 
 # 3. Run all server, supervisor, security, pagination, CLI, UI logic, worker, and pi-env tests

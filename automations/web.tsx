@@ -3,6 +3,8 @@
 import { defineFacet, Translations } from "@earendil-works/pi-roam/v1";
 import { appView, type Command, command, HistoryIcon } from "@earendil-works/pi-roam/v1/web";
 import { type AscendViewProps, AscendViews } from "../ascend/contract.web.ts";
+import { ContextProviders } from "../context-hub/contract.web.ts";
+import { AutomationReferences } from "./context.web.tsx";
 import { AutomationsApp } from "./contract.ts";
 import { AutomationsDashboard } from "./dashboard.tsx";
 import { messages } from "./messages.ts";
@@ -16,6 +18,17 @@ const OpenAutomationsCommand: Command = {
 };
 
 export default defineFacet((_host, self) => {
+	self.contribute(ContextProviders, [
+		{
+			id: "automations.tasks",
+			title: "Automations",
+			description: "Review scheduled tasks and insert references without running them.",
+			category: "workflows",
+			surfaces: ["home", "session", "acp"],
+			explicit: true,
+			source: AutomationReferences,
+		},
+	]);
 	command(self, OpenAutomationsCommand);
 	appView(self, {
 		id: AutomationsApp,

@@ -1,0 +1,7 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "context-hub",
+	"version": "0.1.0",
+	"title": "Context Hub",
+	"description": "Browse plugin-provided context and insert explicit references without sending the draft."
+}
