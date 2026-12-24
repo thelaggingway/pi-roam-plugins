@@ -1,4 +1,6 @@
-# Screenshots of all 19 plugins
+# Plugin screenshots
+
+This gallery covers selected views. For the **@ Context** picker and GitHub repository suggestions, see the [Context Hub guide](../context-hub/README.md) and [GitHub setup guide](../github/README.md).
 
 The first set comes from a disposable Pi Roam 1.10.0 test server in Chromium at 1440×900 and 390×844. The session, model and pull request are fixtures. The API address uses an example domain. Fleet shows a new installation with no VMs. The older Firefox walkthrough follows.
 

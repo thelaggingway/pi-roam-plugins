@@ -82,12 +82,12 @@ Because this repository follows Pi Roam's multi-plugin suite layout (`package.js
 pi-roam plugin list
 
 # Example: use ONLY the tabbed Model Picker, Stats, and InstaBox Fleet on stock Pi Roam
-pi-roam plugin off ascend feed swarm instabox-ui acp executor vision checkpoints auto-continue guardrails automations roam-api council canvas amp capy
+pi-roam plugin off feed swarm council canvas ascend instabox-ui acp executor vision checkpoints auto-continue guardrails automations roam-api github context-hub amp capy
 pi-roam plugin on composer stats fleet.instabox
 pi-roam apply
 
 # Example: turn on optional plugins anytime
-pi-roam plugin on council canvas amp capy
+pi-roam plugin on ascend council canvas amp capy
 pi-roam apply
 ```
 

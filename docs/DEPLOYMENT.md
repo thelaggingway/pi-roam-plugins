@@ -51,7 +51,7 @@ Enable or disable any plugin live in **Settings → Plugins** (zero restart) or 
 
 ```sh
 # Default ON: ascend, feed, swarm, composer, stats, instabox-ui, acp, fleet.instabox
-# Also ON: executor, vision, checkpoints, auto-continue, guardrails, automations, roam-api
+# Also ON: executor, vision, checkpoints, auto-continue, guardrails, automations, roam-api, context-hub, github
 # Default OFF: council, canvas, amp, capy
 
 pi-roam plugin on council canvas amp capy
@@ -59,10 +59,12 @@ pi-roam plugin off <plugin-id>
 pi-roam apply
 ```
 
-Of the 19 plugins, Feed, Swarm, Council and Canvas require Ascend. Turning on a plugin does not automatically enable every policy or sign in to a service.
+Feed, Swarm, Council and Canvas require Ascend. Turning on a plugin does not automatically enable every policy or sign in to a service.
 
 ### After installation
 
+- Open **@ Context** on Home or in a Pi or ACP session. Use [Context Hub](../context-hub/README.md) to preview a project or session reference and insert it into a draft without sending it.
+- For [GitHub repository suggestions](../github/README.md), the owner must first select **Settings → GitHub → Load repositories**. Enable **Suggest cached repositories** for inline completion. Both plugins are on by default, but installation does not fetch repositories.
 - Open **Fleet** (`Alt+B`) to check managed VMs, linked threads, leases, idle suspension and the default template or snapshot. Leave cloud deletion disarmed during setup. The separate Instabox app manages the wider account.
 - Open **Automations** (`Alt+S`). Choose a one-time run, interval or weekday schedule. Check the Sydney and India previews, especially around daylight saving changes. Select the model, reasoning level and target folder or fresh VM. The host must stay running. Check run history after the first scheduled time.
 - In a session, use **Add a view** to open Guardrails, Checkpoints or Auto-Continue. Rules and retries start off. A parent can enforce a locked policy. Checkpoints capture Git trees before the first file mutation in a turn. Review changes before rewinding.
@@ -77,6 +79,7 @@ Nothing needs to be logged in on your laptop, phone, or individual InstaBox VMs 
 
 | Provider / Service | Where to sign in | Custody |
 | --- | --- | --- |
+| **GitHub repositories (`github`)** | Sign in to GitHub.com with `gh auth login` as the Pi Roam host user. | The host CLI manages credentials. Clear the repository cache in **Settings → GitHub** before switching accounts or revoking access. |
 | **Claude Code (`anthropic`)** | Pi Roam UI → **Global Settings → Providers → Anthropic** | Encrypted in Pi Roam's server vault (`store.sqlite` + `0600` file vault key) |
 | **Codex (`openai-codex`)** | Pi Roam UI → **Global Settings → Providers → OpenAI Codex** | Encrypted in Pi Roam's server vault |
 | **Grok (`xai`)** | Pi Roam UI → **Global Settings → Providers → xAI** (SuperGrok / X Premium OAuth or API key) | Encrypted in Pi Roam's server vault |
