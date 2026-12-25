@@ -82,3 +82,23 @@ export const Agent = knowledge.remote("agent", {
 	admission: obj({}),
 	methods: { assisted: method(obj({}), bool()), capture: method(Note, obj({ id })), recall: method(Query, Hits) },
 });
+
+export const embeddingPreset = {
+	provider: "Bifrost",
+	base: "http://127.0.0.1:8083/v1",
+	model: "Neuralwatt/qwen3-embedding-8b",
+	dimensions: 4096,
+} as const;
+export const EmbeddingStatus = obj({ revision: int(), configured: bool() });
+export const Embeddings = knowledge.remote("embeddings", {
+	version: 1,
+	params: {},
+	hostAddress: () => Server(),
+	admission: obj({}),
+	state: { status: EmbeddingStatus },
+	methods: {
+		save: method(obj({ revision: int(), key: str({ min: 1, max: 1024 }) })),
+		remove: method(obj({ revision: int() })),
+		test: method(obj({ revision: int() })),
+	},
+});

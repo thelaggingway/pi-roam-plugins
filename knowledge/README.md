@@ -22,6 +22,12 @@ sh knowledge/shortcuts.sh /path/to/project/.pi remove
 
 Use `"$HOME/.config/pi"` instead of the project path only for intentionally user-wide shortcuts. No shell command is run on plugin load. Try `/capture how we verified the release` and `/recall release procedure`.
 
+## Embedding provider (optional)
+
+Open **Knowledge → Embedding provider**. This preset is for a trusted Bifrost gateway on the same host at `http://127.0.0.1:8083/v1`. Do not save a key if another process might control that port. The address, provider, model (`Neuralwatt/qwen3-embedding-8b`) and output size (4096) are fixed server-side. Enter only a dedicated Bifrost virtual key limited to this model, then **Save securely**. Only the owner can save, replace, remove or test it. Pi Secrets stores the value separately from the WeKnora workspace key. Removing it does not revoke it at Bifrost.
+
+**Test connection** sends only `Knowledge connection test` to the model through Bifrost and checks one finite, nonzero 4096-element vector. It may incur a small charge. Saving, opening settings and local recall do not contact the gateway. This tests the provider only: it does not provision a WeKnora model, copy the key into WeKnora, reindex, or enable automatic publishing. Provider settings are deliberately absent from Context Hub.
+
 ## Optional WeKnora connection
 
 Target: [WeKnora v0.9.3 REST contract](https://github.com/Tencent/WeKnora/blob/v0.9.3/docs/swagger.json). [Lite](https://github.com/Tencent/WeKnora/blob/v0.9.3/docs/LITE.md) was tested on Linux with SQLite and a disposable account. **A successful publish does not prove indexing worked.** A key limited to one base with `ingest` and `retrieve` successfully created and updated a manual document. Without an embedding model, both background indexing jobs failed and search returned HTTP 200 with no matches, even with vector indexing disabled. [This version requires embeddings for keyword indexing too](https://github.com/Tencent/WeKnora/blob/4818e29f8a7dd6d33402181e4eb7441a6691270f/internal/types/indexing_strategy.go#L33-L36). Test retrieval of a unique phrase after updating a disposable document before connecting real pages. Use only a maintained service with scoped API keys and compatible manual-document and retrieval routes. Do not expose a login-free Lite server. If your edition lacks these features, stay local. Do not substitute an unrestricted key.

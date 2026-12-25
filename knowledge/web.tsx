@@ -4,7 +4,17 @@ import { preferenceSection } from "@earendil-works/pi-roam/v1/web/preferences";
 import { useEffect, useState } from "react";
 import { AscendViews } from "../ascend/contract.web.ts";
 import { ContextProviders, type SourceProps } from "../context-hub/contract.web.ts";
-import { Anchor, domains, messages, type Note, Notebook, type Page, type Proposal } from "./contract.ts";
+import {
+	Anchor,
+	domains,
+	Embeddings,
+	embeddingPreset,
+	messages,
+	type Note,
+	Notebook,
+	type Page,
+	type Proposal,
+} from "./contract.ts";
 import { identity, markdown } from "./library.ts";
 import styles from "./web.module.css";
 
@@ -472,9 +482,108 @@ function Library() {
 								</form>
 							)}
 						</details>
+						<EmbeddingSettings />
 					</>
 				)}
 			</div>
 		</div>
+	);
+}
+
+const statusFields = ["status"] as const;
+function EmbeddingSettings() {
+	const h = useHeld(Embeddings, params, statusFields);
+	const held = h.kind === "ready" ? h.held : undefined;
+	const action = useAction(held);
+	const [verified, setVerified] = useState<number>();
+	if (!held) return <p>{h.kind === "failed" ? "Embedding settings unavailable." : "Loading embedding settings…"}</p>;
+	const { revision, configured } = held.data.status;
+	const api = held.plain;
+	return (
+		<details data-embedding="">
+			<summary>Embedding provider · {configured ? "Key saved" : "Not configured"}</summary>
+			<p>
+				Optional Bifrost connection check. Saving makes no request. This does not connect WeKnora or upload notebook
+				pages.
+			</p>
+			<dl>
+				{Object.entries({
+					Provider: embeddingPreset.provider,
+					"Base URL": embeddingPreset.base,
+					Model: embeddingPreset.model,
+					Dimensions: embeddingPreset.dimensions,
+				}).map(([label, value]) => (
+					<div key={label}>
+						<dt>
+							<small>{label}</small>
+						</dt>
+						<dd style={{ margin: 0 }}>{value}</dd>
+					</div>
+				))}
+			</dl>
+			<form
+				key={revision}
+				onSubmit={(e) => {
+					e.preventDefault();
+					const key = String(new FormData(e.currentTarget).get("embeddingKey") ?? "").trim();
+					if (configured && !confirm("Replace the saved Bifrost key?")) return;
+					e.currentTarget.reset();
+					void action.run((ctx) => api.save({ revision, key }, ctx));
+				}}
+			>
+				<label>
+					{configured ? "Replacement key" : "Bifrost virtual key"} · Pi Secrets
+					<input
+						name="embeddingKey"
+						type="password"
+						required
+						maxLength={1024}
+						autoComplete="off"
+						spellCheck={false}
+						placeholder={configured ? "Saved · enter a new key to replace" : "Restricted to this model only"}
+					/>
+				</label>
+				<button type="submit" disabled={action.pending}>
+					{configured ? "Replace key" : "Save securely"}
+				</button>
+			</form>
+			{configured && (
+				<>
+					<small>
+						Testing sends “Knowledge connection test” to NeuralWatt via Bifrost and may incur a small charge. Uses
+						the saved key.
+					</small>
+					<div className={styles.row}>
+						<button
+							type="button"
+							disabled={action.pending}
+							onClick={() => {
+								setVerified(undefined);
+								void action.run(async (ctx) => {
+									await api.test({ revision }, ctx);
+									setVerified(revision);
+								});
+							}}
+						>
+							Test connection
+						</button>
+						<button
+							type="button"
+							disabled={action.pending}
+							onClick={() => {
+								if (confirm("Remove the key from Knowledge? This does not revoke it in Bifrost."))
+									void action.run((ctx) => api.remove({ revision }, ctx));
+							}}
+						>
+							Remove key
+						</button>
+					</div>
+				</>
+			)}
+			<output>
+				{action.pending ? "Working…" : verified === revision ? "Connection verified · 4,096 dimensions." : null}
+			</output>
+			<ErrorLine text={action.error} />
+		</details>
 	);
 }

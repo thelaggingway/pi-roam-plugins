@@ -4,7 +4,8 @@ import { it } from "node:test";
 import { BACKGROUND_CONTEXT as context, sessionOf, Workspace } from "@earendil-works/pi-roam/v1";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { owner, person, refused, testServer, thingsStore } from "@earendil-works/pi-roam/v1/testing";
-import { Agent, type Note, Notebook } from "../contract.ts";
+import { Agent, Embeddings, type Note, Notebook } from "../contract.ts";
+import { testEmbedding } from "../embedding.ts";
 import { empty, propose, recall, save } from "../library.ts";
 
 const note: Note = {
@@ -39,6 +40,7 @@ it("admits only owner, treats agent captures as drafts, checks sharing and persi
 	const visitor = await person(srv, { name: "Other", in: [pi], role: "editor" }, context);
 	await (await srv.client(visitor, context)).root(async (ctx) => {
 		await refused(ctx.get(Notebook, {}));
+		await refused(ctx.get(Embeddings, {}));
 	}, context);
 	const user = await srv.client(who, context);
 	const session = await user.root(async (ctx) => {
@@ -52,12 +54,27 @@ it("admits only owner, treats agent captures as drafts, checks sharing and persi
 	const worker = await srv.client({ kind: "worker", session }, context);
 	await worker.root(async (ctx) => {
 		await refused(ctx.get(Notebook, {}));
+		await refused(ctx.get(Embeddings, {}));
 		const api = await ctx.get(Agent, {});
 		await assert.rejects(api.recall({ query: "Fleet" }, ctx));
 	}, context);
 	await user.root(async (ctx) => {
 		const api = await ctx.get(Notebook, {});
 		await api.enable({ enabled: true, assisted: true }, ctx);
+		const provider = await ctx.get(Embeddings, {});
+		const w = await provider.status.watch(ctx);
+		try {
+			await assert.rejects(provider.test({ revision: 0 }, ctx));
+			await assert.rejects(provider.save({ revision: 0, key: "invalid key" }, ctx));
+			await provider.save({ revision: 0, key: "mock-embedding" }, ctx);
+			assert.deepEqual(provider.status.value, { configured: true, revision: 1 });
+			await assert.rejects(provider.remove({ revision: 0 }, ctx));
+			await provider.save({ revision: 1, key: "replacement" }, ctx);
+			await provider.remove({ revision: 2 }, ctx);
+			assert.equal(provider.status.value.configured, false);
+		} finally {
+			await w.stop();
+		}
 	}, context);
 	const draft = await worker.root(async (ctx) => {
 		const api = await ctx.get(Agent, {});
@@ -170,4 +187,24 @@ it("rejects redirects, unexpected receipts, malformed paths and large responses"
 	assert.equal(count, 1);
 	await assert.rejects(api.publish(b.pages[0]!), /Invalid receipt/);
 	await assert.rejects(api.search("test"), /too large/);
+});
+it("restricts embedding checks to fixed sample, gateway, model and valid vector", async () => {
+	const make = (vector: number[]) => Response.json({ data: [{ embedding: vector }] });
+	await testEmbedding("fixture", async (url, init) => {
+		assert.equal(url, "http://127.0.0.1:8083/v1/embeddings");
+		assert.equal(init?.redirect, "error");
+		assert.equal(new Headers(init?.headers).get("x-bf-vk"), "fixture");
+		assert.deepEqual(JSON.parse(String(init?.body)), {
+			model: "Neuralwatt/qwen3-embedding-8b",
+			input: ["Knowledge connection test"],
+		});
+		return make(Array(4096).fill(0.1));
+	});
+	for (const response of [
+		make([1]),
+		make(Array(4096).fill(0)),
+		new Response("bad", { status: 403 }),
+		new Response("x".repeat(530000)),
+	])
+		await assert.rejects(testEmbedding("fixture", async () => response));
 });

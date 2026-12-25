@@ -36,6 +36,12 @@ it("writes an approved local page on desktop and searches it on a phone", async 
 		await browser.click(`${root} details summary`);
 		await browser.wait(`document.querySelector('${root} details[open] pre')?.textContent.includes('worktrees')`);
 		assert.ok(await browser.evaluate(`document.querySelector('${root}').scrollWidth<=window.innerWidth`));
+		await browser.click(`${root} [data-embedding] summary`);
+		await browser.type(`${root} [name="embeddingKey"]`, "mock-key");
+		await browser.click(`${root} [data-embedding] button[type="submit"]`);
+		await browser.wait(`document.querySelector('[data-embedding] summary')?.textContent.includes('Key saved')`);
+		assert.equal(await browser.evaluate(`document.querySelector('[name="embeddingKey"]').value`), "");
+		assert.ok(await browser.evaluate(`document.querySelector('${root}').scrollWidth<=window.innerWidth`));
 		await browser.size(DESKTOP);
 		await page.open("/?app=ascend.app");
 		await browser.type("main [data-message]", "keep ");

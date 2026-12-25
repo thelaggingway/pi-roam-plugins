@@ -25,7 +25,8 @@ import {
 import { admitOwner, OneThing, OwnerAccess, thingServer, WorkspaceKindOf } from "@earendil-works/pi-roam/v1/server";
 import { Secrets, withSecret } from "@earendil-works/pi-roam/v1/server/secrets";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
-import { Agent, Anchor, Book, Notebook } from "./contract.ts";
+import { Agent, Anchor, Book, EmbeddingStatus, Embeddings, Notebook } from "./contract.ts";
+import { testEmbedding } from "./embedding.ts";
 import { empty, propose, recall, save } from "./library.ts";
 import { knowledge } from "./plugin.ts";
 import { connector } from "./weknora.ts";
@@ -90,7 +91,99 @@ const Store = knowledge.local("library-store", {
 function fail(message: string): never {
 	throw invalid("args", message);
 }
+const Binding = obj({ revision: int(), token: str() });
+const Keys = knowledge.table("embedding-keys", {
+	version: 1,
+	columns: { owner: PersonId, revision: int(), token: str() },
+	key: ["owner"],
+});
+const ProviderStore = knowledge.local("embedding-store", {
+	version: 1,
+	params: {},
+	members: {
+		statuses: queries(EmbeddingStatus, { all: obj({ owner: PersonId }) }),
+		read: method(obj({ owner: PersonId }), Binding),
+		write: method(obj({ owner: PersonId, revision: int(), token: str() })),
+	},
+});
 export default defineFacet((host) => {
+	host.serve(ProviderStore, (_, self) => {
+		const table = self.table(Keys);
+		return {
+			statuses: self.queries(
+				table,
+				{ reads: ["revision", "token"], map: ({ revision, token }) => ({ revision, configured: !!token }) },
+				{ all: ({ owner }: { owner: PersonId }) => query(Keys).where((r) => eq(r.owner, owner)) },
+			),
+			read: ({ owner }, ctx) =>
+				self.tx(async (tx) => {
+					const row = await tx.get(table, { owner });
+					return { revision: row?.revision ?? 0, token: row?.token ?? "" };
+				}, ctx),
+			write: ({ owner, revision, token }, ctx) =>
+				self.tx(async (tx) => {
+					if (((await tx.get(table, { owner }))?.revision ?? 0) !== revision)
+						fail("Embedding key changed. Refresh first.");
+					tx.put(table, { owner, revision: revision + 1, token });
+					return null;
+				}, ctx),
+		};
+	});
+	host.serve(
+		Embeddings,
+		(_, principal, __, self) => {
+			if (principal.kind !== "person") throw forbidden("Owner only.");
+			const owner = principal.person;
+			const store = self.get(ProviderStore, {});
+			const rows = self.liveQuery(store.statuses.all, { owner }, { first: 1 });
+			const anchor = self.get(OneThing, { kind: Anchor.name });
+			async function binding(revision: number, ctx: Context) {
+				const current = await store.read({ owner }, ctx);
+				if (current.revision !== revision) fail("Embedding key changed. Refresh first.");
+				return { thing: anchor.thing.value || fail("Knowledge vault not ready."), token: current.token };
+			}
+			async function replace(revision: number, key: string, ctx: Context) {
+				const previous = await binding(revision, ctx);
+				const vault = await ctx.get(Secrets, {});
+				const bytes = new TextEncoder().encode(key);
+				let token = "";
+				try {
+					if (key) token = await vault.put({ thing: previous.thing, value: bytes }, ctx);
+				} finally {
+					bytes.fill(0);
+				}
+				try {
+					await store.write({ owner, revision, token }, ctx);
+				} catch (error) {
+					if (token) await vault.remove({ thing: previous.thing, token }, ctx);
+					throw error;
+				}
+				if (previous.token) await vault.remove(previous, ctx);
+				return null;
+			}
+			return {
+				status: self.derive([rows], ([r]) => r.rows[0] ?? { revision: 0, configured: false }),
+				save: ({ revision, key }, ctx) => {
+					if (!/^[!-~]+$/.test(key)) fail("Enter the virtual key without spaces.");
+					return replace(revision, key, ctx);
+				},
+				remove: ({ revision }, ctx) => replace(revision, "", ctx),
+				test: async ({ revision }, ctx) => {
+					const saved = await binding(revision, ctx);
+					if (!saved.token) fail("Save a Bifrost key first.");
+					const vault = await ctx.get(Secrets, {});
+					try {
+						await withSecret(vault, saved, (bytes) => testEmbedding(new TextDecoder().decode(bytes)), ctx);
+					} catch {
+						fail("Embedding test failed. Check the Bifrost key, route, model access and vector size.");
+					}
+					await binding(revision, ctx);
+					return null;
+				},
+			};
+		},
+		{ admit: admitOwner },
+	);
 	thingServer(host, Anchor, { implement: () => ({}) });
 	host.serve(Store, (_, self) => {
 		const table = self.table(Table);
