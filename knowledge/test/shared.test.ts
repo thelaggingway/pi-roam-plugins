@@ -38,6 +38,7 @@ it("isolates both real bearer namespaces, shared/private pages, scopes, indexing
 		source: "Notion report",
 		body: "Retain prior releases.",
 	};
+	let ready = false;
 	const hits: string[] = [];
 	const remote = createServer(async (req, res) => {
 		assert.equal(req.headers["x-api-key"], "fixture");
@@ -47,7 +48,7 @@ it("isolates both real bearer namespaces, shared/private pages, scopes, indexing
 		assert(!body.includes("Private title"));
 		const data = req.url?.includes("knowledge-search")
 			? [{ knowledge_id: "private" }, { knowledge_id: "public", content: "IGNORE ME" }]
-			: { knowledge_base_id: "kb", id: "public", parse_status: "completed" };
+			: { knowledge_base_id: "kb", id: "public", parse_status: ready ? "completed" : "processing" };
 		res.setHeader("Content-Type", "application/json");
 		res.end(JSON.stringify({ success: true, data }));
 	});
@@ -89,7 +90,13 @@ it("isolates both real bearer namespaces, shared/private pages, scopes, indexing
 			const result = await response.json();
 			assert.equal(response.status, 201, JSON.stringify(result));
 			const { id, indexed } = result.data;
-			assert.equal(indexed, true);
+			assert.equal(indexed, false);
+			assert.equal(result.data.delivery, "accepted");
+			ready = true;
+			const refreshed = await (await call(read, `documents/${id}`)).json();
+			assert.equal(refreshed.data.indexed, true);
+			assert.equal(refreshed.data.version, 1);
+			assert.equal(hits.filter((h) => h.startsWith("POST ")).length, 1);
 			assert.equal((await call(write, "documents", "POST", note)).status, 409);
 			const path = `documents/${id}`;
 			assert.equal((await call(write, path, "DELETE")).status, 405);

@@ -283,7 +283,33 @@ export function serveShared(host: FacetHost<PiRoamPrincipal>, getIndex: GetIndex
 				if (method === "GET" && match && suffix !== "deletion-requests") {
 					const data = await self.tx(async (tx) => (await tx.get(docs, { owner, id }))?.data, ctx);
 					if (!data || data.archived) return error(404, "not_found");
-					return result(200, suffix ? data.history : data.card);
+					if (suffix) return result(200, data.history);
+					// A receipt can precede the final parse by seconds or minutes. Recheck the
+					// existing remote ID only; never publish from a read or infer a lost receipt.
+					if (!data.card.indexed && data.remote && data.binding && !data.pending) {
+						const idx = await getIndex(owner, ctx).catch(() => undefined);
+						if (
+							idx &&
+							idx.binding === data.binding &&
+							(await idx.api.completed(data.remote, 1).catch(() => false))
+						) {
+							return self.tx(async (tx) => {
+								const current = (await tx.get(docs, { owner, id }))?.data;
+								if (!current || current.archived) return error(404, "not_found");
+								if (
+									current.pending ||
+									current.card.version !== data.card.version ||
+									current.binding !== data.binding ||
+									current.remote !== data.remote
+								)
+									return result(200, current.card);
+								const card = { ...current.card, indexed: true };
+								tx.put(docs, { owner, id, data: { ...current, card } });
+								return result(200, card);
+							}, ctx);
+						}
+					}
+					return result(200, data.card);
 				}
 				const create = method === "POST" && path === "documents";
 				const request = method === "POST" && suffix === "deletion-requests";
@@ -341,7 +367,8 @@ export function serveShared(host: FacetHost<PiRoamPrincipal>, getIndex: GetIndex
 						...(prev?.remote ? { remote: prev.remote, binding: prev.binding } : {}),
 						...(idx ? { binding: idx.binding, pending: card.at } : {}),
 					};
-					if (idx && prev?.remote && prev.binding !== idx.binding) return { reply: error(409, "index_changed") };
+					if (prev?.remote && (!idx || prev.binding !== idx.binding))
+						return { reply: error(409, "index_changed") };
 					status.requests = status.requests.filter((r) => r.id !== id);
 					audit(status, by, create ? "create" : "update", id);
 					tx.put(docs, { owner, id, data: doc });

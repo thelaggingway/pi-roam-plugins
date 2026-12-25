@@ -46,10 +46,10 @@ export function connector(port: number, base: string, key: string) {
 				throw Error("Invalid receipt.");
 			return r.id as string;
 		},
-		async completed(id: string) {
+		async completed(id: string, attempts = 4) {
 			if (!valid(id)) throw Error("Invalid document.");
-			for (let i = 0; i < 4; i++) {
-				await new Promise((resolve) => setTimeout(resolve, 1000));
+			for (let i = 0; i < attempts; i++) {
+				if (attempts > 1) await new Promise((resolve) => setTimeout(resolve, 1000));
 				const row = await request(`knowledge/${id}`, "GET", undefined);
 				if (row?.knowledge_base_id !== base || row.id !== id || row.parse_status === "failed") return false;
 				if (row.parse_status === "completed") return true;
