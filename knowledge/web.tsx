@@ -16,6 +16,7 @@ import {
 	type Proposal,
 } from "./contract.ts";
 import { identity, markdown } from "./library.ts";
+import { SharedPanel } from "./shared.web.tsx";
 import styles from "./web.module.css";
 
 const params = {};
@@ -483,6 +484,7 @@ function Library() {
 							)}
 						</details>
 						<EmbeddingSettings connected={!!book.base} />
+						<SharedPanel />
 					</>
 				)}
 			</div>

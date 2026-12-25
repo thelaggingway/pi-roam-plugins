@@ -30,6 +30,7 @@ import { testEmbedding } from "./embedding.ts";
 import { empty, propose, recall, save } from "./library.ts";
 import { setupLite } from "./lite.ts";
 import { knowledge } from "./plugin.ts";
+import { serveShared } from "./shared.server.ts";
 import { connector } from "./weknora.ts";
 
 type Context = Ctx<PiRoamPrincipal>;
@@ -109,6 +110,24 @@ const ProviderStore = knowledge.local("embedding-store", {
 	},
 });
 export default defineFacet((host) => {
+	serveShared(host, async (owner, ctx) => {
+		const store = await ctx.get(Store, {});
+		const { book, token } = await store.read({ owner }, ctx);
+		if (!token || !book.base) return;
+		const anchor = await ctx.get(OneThing, { kind: Anchor.name });
+		const thing = anchor.thing.value;
+		if (!thing) return;
+		const vault = await ctx.get(Secrets, {});
+		return withSecret(
+			vault,
+			{ thing, token },
+			(bytes) => ({
+				binding: `${book.port}/${book.base}`,
+				api: connector(book.port, book.base, new TextDecoder().decode(bytes)),
+			}),
+			ctx,
+		);
+	});
 	host.serve(ProviderStore, (_, self) => {
 		const table = self.table(Keys);
 		return {

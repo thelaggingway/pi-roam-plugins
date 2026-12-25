@@ -46,6 +46,16 @@ export function connector(port: number, base: string, key: string) {
 				throw Error("Invalid receipt.");
 			return r.id as string;
 		},
+		async completed(id: string) {
+			if (!valid(id)) throw Error("Invalid document.");
+			for (let i = 0; i < 4; i++) {
+				await new Promise((resolve) => setTimeout(resolve, 1000));
+				const row = await request(`knowledge/${id}`, "GET", undefined);
+				if (row?.knowledge_base_id !== base || row.id !== id || row.parse_status === "failed") return false;
+				if (row.parse_status === "completed") return true;
+			}
+			return false;
+		},
 		async search(query: string): Promise<string[]> {
 			const rows = await request("knowledge-search", "POST", { knowledge_base_ids: [base], query, match_count: 10 });
 			if (!Array.isArray(rows)) throw Error("Invalid result.");

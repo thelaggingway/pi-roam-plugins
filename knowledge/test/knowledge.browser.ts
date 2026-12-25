@@ -42,6 +42,13 @@ it("writes an approved local page on desktop and searches it on a phone", async 
 		await browser.wait(`document.querySelector('[data-embedding] summary')?.textContent.includes('Key saved')`);
 		assert.equal(await browser.evaluate(`document.querySelector('[name="embeddingKey"]').value`), "");
 		assert.ok(await browser.evaluate(`document.querySelector('${root}').scrollWidth<=window.innerWidth`));
+		await browser.click(`${root} [data-shared] summary`);
+		await browser.type(`${root} [name="sharedKeyName"]`, "Readonly sample");
+		await browser.click(`${root} [data-shared] button[type="submit"]`);
+		await browser.wait(`document.querySelector('[data-shared-token-reveal] code')?.textContent.startsWith('knw_')`);
+		assert.ok(await browser.evaluate(`document.querySelector('${root}').scrollWidth<=window.innerWidth`));
+		await browser.click(`${root} [data-shared-token-reveal] button:last-child`);
+		await browser.wait(`!document.querySelector('[data-shared-token-reveal]')`);
 		await browser.size(DESKTOP);
 		await page.open("/?app=ascend.app");
 		await browser.type("main [data-message]", "keep ");
