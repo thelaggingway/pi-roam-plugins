@@ -203,3 +203,48 @@ it("creates a private local processing session from the owner-selected provider 
 		await server.close(context);
 	}
 });
+
+it("runs Pi automation on the replying worker without provisioning another session", async () => {
+	const server = await testServer({ plugins: [".", TEST_MODEL_PROVIDER], idleMs: 60000 }, context);
+	try {
+		const alice = await owner(server, context);
+		const client = await server.client(alice, context);
+		const store = await thingsStore(server.host, context);
+		const provider = await testModelProvider(server, { workspace: store.pi, by: alice, script: ["Done."] }, context);
+		const session = sessionOf(
+			await store.makeWorkspace(
+				{
+					kind: SessionWorkspace.name,
+					workspace: store.pi,
+					name: "Test reply",
+					input: { model: { provider, model: "faux-1", thinking: "off" } },
+					by: { kind: "person", person: alice.person },
+				},
+				context,
+			),
+		);
+		await client.root(async (ctx) => {
+			const mine = await ctx.get(MyTriage, {});
+			await mine.saveSmart({ json: JSON.stringify({ ...defaults, labels: true }), provision: false }, ctx);
+			const conv = await ctx.get(AgentConversation, { session, conversation: ROOT_MAIN });
+			await conv.submit!({ parts: ["Test reply"], whenBusy: "followUp", requestId: uuidv7() }, ctx);
+		}, context);
+		await server.host.root(async (root) => {
+			const triage = await root.get(TriageStore, {});
+			for (let i = 0; i < 100; i++) {
+				const state = await triage.inspectSmart({ person: alice.person, session }, root);
+				if (state.last >= 0) {
+					assert.ok(!JSON.parse(state.json).engine);
+					const engine = await root.get(SmartEngine, { session });
+					assert.equal((await engine.infer({ excerpt: "probe" }, root)).ready, true);
+					assert.deepEqual(Object.keys(await server.workers(context)), [session]);
+					return;
+				}
+				await new Promise((r) => setTimeout(r, 100));
+			}
+			assert.fail("The first completed reply never reached automation");
+		}, context);
+	} finally {
+		await server.close(context);
+	}
+});

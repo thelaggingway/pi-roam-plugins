@@ -110,7 +110,11 @@ async function suggest(
 		...(options.labels ? { labelContext: thread.labelContext, rules: JSON.stringify({ ...cfg, labels: true }) } : {}),
 	});
 	if (!result.ready) {
-		notes.push("Send a short message to the selected Pi worker with @qwen4-bless, then retry.");
+		notes.push(
+			cfg.engine
+				? "Send a short message to the selected Pi worker with @qwen4-bless, then retry."
+				: "This session’s worker is not ready. Retry after its next reply.",
+		);
 		return output;
 	}
 	if (choice) {

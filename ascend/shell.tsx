@@ -62,6 +62,7 @@ import {
 	useAcpProviders,
 	useAcpSessions,
 } from "./acp-sessions.tsx";
+import { useActiveFilter } from "./active-filter.ts";
 import { type Agent, useAgents } from "./agents.tsx";
 import styles from "./ascend.module.css";
 import {
@@ -111,7 +112,7 @@ import { AcpSessionMenu, SessionMenu } from "./session-menu.tsx";
 import { Sidebar } from "./sidebar.tsx";
 import { useSnoozeWake } from "./snooze.ts";
 import { Tabs } from "./tabs.tsx";
-import { type Filter, NO_FILTER, tabFrom } from "./tree.ts";
+import { type Filter, tabFrom } from "./tree.ts";
 import { type TriageDesk, useTriage } from "./use-triage.ts";
 
 /** Home as a view among the others: the first everywhere. */
@@ -203,7 +204,7 @@ export function AscendShell({ route, focus, path }: AppProps<Spot>) {
 		latest.current = sessionById;
 	}, [sessionById]);
 	const { agents, watch } = useAgents(sessions.rows);
-	const [filter, setFilter] = useState(NO_FILTER);
+	const [filter, setFilter] = useActiveFilter();
 	const matched = useSessionMatches({ sessions, triage, agents, fleet, filter, acpSessions: acp.items });
 	useSnoozeWake(rawSessions.rows, triage, matched.now, acp.items);
 	const [asked, setAsked] = useState<Asked>();

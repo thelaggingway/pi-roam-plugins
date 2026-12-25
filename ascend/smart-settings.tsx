@@ -43,7 +43,7 @@ export function SmartSettings({ shell, known, back }: Props) {
 		);
 	const save = async (config: SmartConfig, review = false) => {
 		const result = await action.run((ctx) =>
-			mine.plain.saveSmart({ json: JSON.stringify(config), provision: true }, ctx),
+			mine.plain.saveSmart({ json: JSON.stringify(config), provision: !!config.acp }, ctx),
 		);
 		if (result.kind === "done") {
 			if (review) setHistory(true);
@@ -96,7 +96,7 @@ function Editor({
 	const duplicate = rules.some((item) => item.name.toLowerCase() === custom.toLowerCase());
 	const invalid = rules.find((item) => item.enabled && !item.description.trim());
 	const dirty = JSON.stringify(config) !== JSON.stringify(initial);
-	const automatic = !config.engine && (config.acp || config.labels || config.titles);
+	const automatic = !config.engine && config.acp;
 	const stale = json !== original && !pending;
 	const add = () => {
 		update({ rules: [...rules, { name: custom, description: "", enabled: true }] });
@@ -146,13 +146,15 @@ function Editor({
 					Include private ACP sessions in automation
 				</label>
 				<label>
-					Private Pi worker for titles, ACP and history
+					Processing worker
 					<select
 						aria-label="Private Pi worker"
 						value={config.engine ?? ""}
 						onChange={(event) => update({ engine: event.currentTarget.value })}
 					>
-						<option value="">Automatic · create a private Qwen4 worker</option>
+						<option value="">
+							{config.acp ? "Create a private Qwen4 worker" : "Each Pi session’s own worker"}
+						</option>
 						{config.engine && !shell.sessions.rows.some((row) => row.id === config.engine) && (
 							<option value={config.engine}>Saved session (not loaded)</option>
 						)}
@@ -180,7 +182,7 @@ function Editor({
 						? "Saving creates a private local @qwen4-bless session and sends one short startup request. No manual setup needed."
 						: config.engine
 							? "Automation keeps the selected worker awake. After a restart, send it one short message to resume."
-							: "Turn on automation to set up a dedicated worker, or use each Pi session’s own worker for review."}
+							: "Each private Pi session uses its own provider access after it answers. No extra session or startup message. This includes remote Pi sessions."}
 				</p>
 				<Button
 					type="button"

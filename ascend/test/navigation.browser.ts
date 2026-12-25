@@ -771,6 +771,17 @@ it("edits smart label descriptions without enabling external requests", async ()
 			assert.match(settings.rules[0].description, /New criterion/);
 		}, context);
 		await press("[data-ascend-labels] button", "Smart titles");
+		// Pi-only automation needs neither a provisioning preset nor an extra session.
+		await browser.evaluate(`${toggles}[1].click()`);
+		await press("[data-ascend-smart] button", "Save settings");
+		await browser.wait(`document.querySelector('[data-ascend-labels]')`);
+		await (await server.client(page.as, context)).root(async (ctx) => {
+			const settings = JSON.parse((await ctx.get(MyTriage, {})).smart.value);
+			assert.equal(settings.labels, true);
+			assert.ok(!settings.engine);
+		}, context);
+		assert.deepEqual(Object.keys(await server.workers(context)), []);
+		await press("[data-ascend-labels] button", "Smart titles");
 		await press("[data-ascend-smart] button", "Review existing sessions");
 		await browser.wait(`document.querySelector('[data-ascend-history]')?.innerText.includes('Label test')`);
 		await browser.click("[data-ascend-history] input[type=checkbox]");
@@ -778,6 +789,36 @@ it("edits smart label descriptions without enabling external requests", async ()
 		await press("[data-ascend-history] button", "Send for preview");
 		await browser.wait(
 			`document.querySelector('[data-ascend-history]')?.innerText.includes('No completed exchange')`,
+		);
+	} finally {
+		await page.close(context);
+	}
+});
+
+it("keeps the sidebar filter on reload until Reset", async () => {
+	const page = await openPage({ plugins: ["."], as: owner, viewport: DESKTOP, idleMs: 60000 }, context);
+	const { browser } = page;
+	const filters = "aside [data-ascend-filters]";
+	const search = 'aside [aria-label="Search sessions"]';
+	const working = '[data-ascend-status="working"]';
+	try {
+		await page.open(`/?app=${AscendApp}`);
+		await browser.type(search, "filter-test");
+		await browser.click(filters);
+		await browser.click(working);
+		await browser.wait(`document.querySelector('${working}')?.getAttribute('aria-pressed')==='true'`);
+		await browser.reload();
+		await browser.wait(`document.querySelector('${search}')?.value==='filter-test'`);
+		await browser.click(filters);
+		await browser.wait(`document.querySelector('${working}')?.getAttribute('aria-pressed')==='true'`);
+		await browser.evaluate(
+			`[...document.querySelectorAll('[data-ascend-filter-panel] button')].find(b=>b.textContent==='Reset').click()`,
+		);
+		await browser.wait(`document.querySelector('${search}')?.value===''`);
+		await browser.reload();
+		await browser.click(filters);
+		await browser.wait(
+			`document.querySelector('${working}')?.getAttribute('aria-pressed')==='false' && document.querySelector('${search}')?.value===''`,
 		);
 	} finally {
 		await page.close(context);
