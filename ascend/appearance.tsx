@@ -2,7 +2,8 @@
 // custom wallpaper (URL or uploaded image with opacity & blur), and JSON theme export/import.
 
 import { Button, Input, SegmentedControl } from "@earendil-works/elanor-react";
-import { ErrorLine, useAction } from "@earendil-works/pi-roam/v1/web";
+import { MyPreferences } from "@earendil-works/pi-roam/v1/preferences";
+import { ErrorLine, useAction, useHeld } from "@earendil-works/pi-roam/v1/web";
 import { Theme } from "@earendil-works/pi-roam/v1/web/chrome";
 import { usePreference } from "@earendil-works/pi-roam/v1/web/preferences";
 import { type ChangeEvent, useEffect, useRef, useState } from "react";
@@ -24,7 +25,21 @@ import {
 
 import { FORMAT_NAMES, importTheme } from "./theme-import.ts";
 
+const CURRENT = ["current"] as const;
 export function Appearance() {
+	// usePreference shows defaults before it can save. Don't let an early edit overwrite saved preferences.
+	const holds = [
+		useHeld(MyPreferences, { key: ChatDensity.name }, CURRENT),
+		useHeld(MyPreferences, { key: LookPreference.name }, CURRENT),
+		useHeld(MyPreferences, { key: MobileLayout.name }, CURRENT),
+		useHeld(MyPreferences, { key: Theme.name }, CURRENT),
+	];
+	const failed = holds.find((h) => h.kind === "failed");
+	if (failed) return <ErrorLine text={failed.error} />;
+	if (holds.some((h) => h.kind !== "ready")) return <p>Loading appearance…</p>;
+	return <AppearanceEditor />;
+}
+function AppearanceEditor() {
 	const [mobile, setMobile] = usePreference(MobileLayout);
 	const layoutAction = useAction();
 	const layout = (value: typeof MOBILE_DEFAULTS) => void layoutAction.overlap((ctx) => setMobile(value, ctx));
