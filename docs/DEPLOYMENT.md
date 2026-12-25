@@ -52,7 +52,7 @@ Enable or disable any plugin live in **Settings → Plugins** (zero restart) or 
 ```sh
 # Default ON: ascend, feed, swarm, composer, stats, instabox-ui, acp, fleet.instabox
 # Also ON: executor, vision, checkpoints, auto-continue, guardrails, automations, roam-api, context-hub, github
-# Default OFF: council, canvas, amp, capy
+# Default OFF: council, canvas, amp, capy, knowledge
 
 pi-roam plugin on council canvas amp capy
 pi-roam plugin off <plugin-id>
@@ -60,6 +60,8 @@ pi-roam apply
 ```
 
 Feed, Swarm, Council and Canvas require Ascend. Turning on a plugin does not automatically enable every policy or sign in to a service.
+
+**[Knowledge](../knowledge/README.md)** is optional and local-first. Enable separately. Session access, suggested drafts and WeKnora connections are independent opt-ins.
 
 **Swarm Spaces** (`Alt+T`): enabling Swarm does not authorize provider turns or VM provisioning. Start with an analysis objective. For development, the owner must configure Fleet, select a native builder, authorize a trusted snapshot and repository path, then opt in on the objective. Check Fleet for `sw-` machines after interruptions. Preserve linked worktrees before cleanup; suspension does not delete storage. See the [Swarm runbook](../swarm/README.md#optional-development-owner-only).
 

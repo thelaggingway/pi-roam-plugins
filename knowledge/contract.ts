@@ -1,0 +1,84 @@
+import { admin, arr, bool, int, method, obj, oneOf, opt, Server, type Static, str } from "@earendil-works/pi-roam/v1";
+import { knowledge } from "./plugin.ts";
+export const messages = knowledge.messages({ en: { title: "Knowledge" } });
+export const Anchor = knowledge.thing("connector", {
+	version: 1,
+	seed: { name: "Knowledge", input: {} },
+	input: obj({}),
+	ticks: { view: { label: messages.message("title"), atLeast: admin, for: "people", gives: [] } },
+});
+export const domains = [
+	"Projects",
+	"Infrastructure",
+	"Decisions",
+	"Playbooks",
+	"Research",
+	"Personal",
+	"WyrdWerk",
+] as const;
+const note = {
+	domain: oneOf(...domains),
+	project: str({ min: 1, max: 72 }),
+	title: str({ min: 1, max: 120 }),
+	body: str({ min: 1, max: 6000 }),
+	source: str({ min: 1, max: 400 }),
+};
+export const Note = obj(note);
+export type Note = Static<typeof Note>;
+const id = str({ min: 1, max: 128 });
+const revision = { ...note, at: int(), session: str(), version: int() };
+export const Page = obj({
+	...revision,
+	id,
+	history: arr(obj(revision)),
+	remote: opt(id),
+	synced: opt(int()),
+	pending: opt(int()),
+});
+export type Page = Static<typeof Page>;
+export const Proposal = obj({ ...note, id, session: id, at: int(), base: int(), original: opt(id) });
+export type Proposal = Static<typeof Proposal>;
+export const Book = obj({
+	enabled: bool(),
+	assisted: bool(),
+	pages: arr(Page),
+	drafts: arr(Proposal),
+	base: str(),
+	port: int(),
+});
+export type Book = Static<typeof Book>;
+export const Link = obj({
+	port: int({ min: 1024, max: 65535 }),
+	base: str({ min: 1, max: 100, pattern: "^[a-zA-Z0-9_-]+$" }),
+	key: str({ min: 1, max: 1024 }),
+});
+export const Query = obj({ query: str({ min: 1, max: 220 }), project: opt(str({ max: 72 })) });
+export type Query = Static<typeof Query>;
+export const Hits = obj({ pages: arr(obj({ ...revision, id })) });
+export const Change = obj({ note: Note, base: int({ min: 0 }), draft: opt(id), original: opt(id) });
+export const Ref = obj({ id, version: int() });
+export const Notebook = knowledge.remote("notebook", {
+	version: 1,
+	params: {},
+	hostAddress: () => Server(),
+	admission: obj({}),
+	state: { book: Book },
+	methods: {
+		enable: method(obj({ enabled: bool(), assisted: opt(bool()) })),
+		save: method(Change),
+		dismiss: method(obj({ id })),
+		remove: method(Ref),
+		connect: method(Link),
+		disconnect: method(obj({})),
+		publish: method(Ref),
+		unlock: method(Ref),
+		search: method(Query, Hits),
+	},
+});
+export const Agent = knowledge.remote("agent", {
+	version: 1,
+	params: {},
+	hostAddress: () => Server(),
+	admission: obj({}),
+	methods: { assisted: method(obj({}), bool()), capture: method(Note, obj({ id })), recall: method(Query, Hits) },
+});

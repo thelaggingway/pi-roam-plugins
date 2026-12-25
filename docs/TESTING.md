@@ -109,3 +109,7 @@ The expanded `context-hub/test/places.browser.ts` uses a temporary project with 
 `github/test/*.test.ts` covers owner admission, denial to an editor, metadata filtering, limits, pagination, partial failure, single-flight, clearing, expiration and retry gating. `context-hub/test/places.browser.ts` uses a disposable `gh` on the test process PATH: no call on browsing, one fixed GET for the first opted-in lookup, no typed text in CLI arguments, matching local project and repository results, preview, Home and session insertion, both mock ACP agents, and clearing through Settings. No live GitHub data or model prompts required.
 
 Release checks: `npm run check`, 225 non-browser tests (installed-agent probes excluded) and `npm run test:context` 16/16 passed. The initial parallel UI run timed out; the rerun waits for navigation and both same-name sources before selection.
+
+### Knowledge
+
+`npm run test:knowledge` uses a disposable server, loopback mock and Chromium (set `CHROMIUM_BIN` as for the other browser suites). Checks owner/private-session access, proposal review, linked updates, search, restart persistence, and desktop/phone editing. Does not require WeKnora or any production credential.

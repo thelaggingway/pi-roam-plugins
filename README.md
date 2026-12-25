@@ -1,6 +1,6 @@
 # pi-roam-plugins
 
-Install 21 plugins from one Git repository on Pi Roam 1.10.0. Choose which ones run in **Settings → Plugins**. For example, use Ascend to triage threads, schedule a weekday review in Automations, or call the same host from a script through Roam API.
+Install 22 plugins from one Git repository on Pi Roam 1.10.0. Choose which ones run in **Settings → Plugins**. For example, use Ascend to triage threads, schedule a weekday review in Automations, or call the same host from a script through Roam API.
 
 I’m an InstaBox Ambassador in a personal capacity and receive compute credits.
 
@@ -8,7 +8,7 @@ I’m an InstaBox Ambassador in a personal capacity and receive compute credits.
 
 > See Desktop & Smartphone screenshots across the core suite in [**`docs/SCREENSHOTS.md`**](docs/SCREENSHOTS.md).
 
-## Plugins (21 total)
+## Plugins (22 total)
 
 ### Core Shell, Productivity & Orchestration (Default On)
 
@@ -36,6 +36,7 @@ I’m an InstaBox Ambassador in a personal capacity and receive compute credits.
 
 | Folder | Plugin ID | Role | Depends on |
 | --- | --- | --- | --- |
+| [`knowledge/`](knowledge/README.md) | `knowledge` | Owner notebook, reviewed capture, sourced recall and optional WeKnora publishing. | No external service required for local use. |
 | [`council/`](council/README.md) | `council` | Multi-model council with enforced read-only advisors debating up to two rounds before the Chair decides | `ascend` |
 | [`canvas/`](canvas/README.md) | `canvas` | Spatial board showing every session and its subagents, grouped by state or project | `ascend` |
 | [`amp/`](amp/README.md) | `amp` | Live AmpCode threads via server-side Secrets vault & cursor-paginated ETag streaming | — (standalone) |
@@ -59,7 +60,7 @@ pi-roam plugin install git:github.com/thelaggingway/pi-roam-plugins
 pi-roam apply
 ```
 
-Or from the Pi Roam web UI: open **Settings → Plugins → Add plugin**, paste `git:github.com/thelaggingway/pi-roam-plugins`, click **Look up**, review the 21 plugins, and click **Install**.
+Or from the Pi Roam web UI: open **Settings → Plugins → Add plugin**, paste `git:github.com/thelaggingway/pi-roam-plugins`, click **Look up**, review the 22 plugins, and click **Install**.
 
 ### Option 2: Install from a Local Checkout
 
@@ -82,7 +83,7 @@ Because this repository follows Pi Roam's multi-plugin suite layout (`package.js
 pi-roam plugin list
 
 # Example: use ONLY the tabbed Model Picker, Stats, and InstaBox Fleet on stock Pi Roam
-pi-roam plugin off feed swarm council canvas ascend instabox-ui acp executor vision checkpoints auto-continue guardrails automations roam-api github context-hub amp capy
+pi-roam plugin off feed swarm council canvas ascend instabox-ui acp executor vision checkpoints auto-continue guardrails automations roam-api github context-hub amp capy knowledge
 pi-roam plugin on composer stats fleet.instabox
 pi-roam apply
 
@@ -139,7 +140,7 @@ rm -rf node_modules/@earendil-works
 npm install --ignore-scripts --legacy-peer-deps
 npm run link
 
-# 2. Run strict TypeScript, Biome lint/format, and Pi Roam manifest checks across all 21 plugins
+# 2. Run strict TypeScript, Biome lint/format, and Pi Roam manifest checks across all 22 plugins
 npm run check
 
 # 3. Run all server, supervisor, security, pagination, CLI, UI logic, worker, and pi-env tests

@@ -1,0 +1,112 @@
+.shell {
+	height: 100%;
+	min-height: 0;
+	overflow: auto;
+	color: inherit;
+	container-type: inline-size;
+}
+.content {
+	max-width: 760px;
+	margin: auto;
+	padding: 18px 16px 80px;
+	overflow-wrap: anywhere;
+	font-size: 14px;
+	line-height: 1.5;
+}
+.shell header,
+.shell nav,
+.row {
+	display: flex;
+	gap: 8px;
+	align-items: center;
+	flex-wrap: wrap;
+	margin-block: 12px;
+}
+.shell header {
+	justify-content: space-between;
+}
+.shell h2,
+.shell h3 {
+	margin: 0 0 5px;
+}
+.shell small {
+	opacity: 0.74;
+	font-size: 12px;
+	display: block;
+}
+.shell article,
+.shell details,
+.shell form {
+	padding: 12px;
+	border-radius: 12px;
+	margin: 10px 0;
+	border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+}
+.shell summary {
+	cursor: pointer;
+	min-height: 30px;
+}
+.shell summary small {
+	display: inline;
+}
+.shell summary b {
+	display: block;
+	font-size: 16px;
+}
+.shell button,
+.shell input,
+.shell select,
+.shell textarea {
+	color: inherit;
+	font: inherit;
+	background: color-mix(in srgb, currentColor 5%, transparent);
+	border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+	padding: 9px;
+	border-radius: 8px;
+	max-width: 100%;
+	box-sizing: border-box;
+}
+.shell button {
+	cursor: pointer;
+	font-weight: 500;
+}
+.shell button:disabled {
+	opacity: 0.5;
+	cursor: default;
+}
+.shell header button,
+.shell button[aria-pressed="true"],
+.shell button[type="submit"] {
+	color: white;
+	background: #265c57;
+}
+.shell label {
+	display: block;
+	margin: 10px 0;
+}
+.shell form input,
+.shell form select,
+.shell textarea {
+	display: block;
+	width: 100%;
+	margin-top: 5px;
+}
+.row input {
+	flex: 1;
+	min-width: 140px;
+}
+.shell pre {
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	font: inherit;
+}
+@container (width < 500px) {
+	.shell input,
+	.shell select,
+	.shell textarea {
+		font-size: 16px;
+	}
+	.content {
+		padding: 10px 10px 60px;
+	}
+}
