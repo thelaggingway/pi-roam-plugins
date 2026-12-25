@@ -3,7 +3,10 @@
 // Usage:
 //   PIROAM_API_URL=https://roam.example.org PIROAM_API_KEY=piroam_... node roam-api/clients/piroam-api.mjs <command> ...
 
-import { RoamApiClient, RoamApiError } from "./http-client.mjs";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { normalizeBaseUrl, RoamApiClient, RoamApiError } from "./http-client.mjs";
 
 function parseFlags(argv) {
 	const pos = [];
@@ -75,9 +78,12 @@ const HELP = `roam (piroam-api) — Pi Roam v1 Orchestration CLI
 
 Environment:
   PIROAM_API_URL   Pi Roam base URL (e.g. https://roam.example.org)
-  PIROAM_API_KEY   API key minted in Settings -> API (v1)
+  PIROAM_API_KEY   Scoped key minted in Settings -> API (v1); never written by the CLI
+  Roam Secrets: run with the saved secret named PIROAM_API_KEY and a configured host.
 
 Commands:
+  config set-url <origin>                       Save only an HTTPS origin (HTTP allowed for loopback)
+  config url                                    Display the saved origin
   capabilities                                  Show key scopes, integrations & endpoint catalog
   workspaces | projects | machines              List workspaces, projects, or machines
   models [--provider ID]                        List providers, models & reasoning levels
@@ -451,15 +457,65 @@ async function dispatch(client, pos, flags) {
 	}
 }
 
+// Only an origin belongs in the CLI profile, never a token or executable helper.
+const profile = join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "roam");
+const originPath = join(profile, "origin");
+function origin(value) {
+	let url;
+	try {
+		url = new URL(value);
+	} catch {
+		/* reject without echoing input */
+	}
+	if (
+		!url ||
+		url.username ||
+		url.password ||
+		url.pathname !== "/" ||
+		url.search ||
+		url.hash ||
+		!["https:", "http:"].includes(url.protocol)
+	)
+		throw new RoamApiError("Expected a Pi Roam origin without credentials, path, query or fragment.", {
+			code: "invalid_url",
+		});
+	normalizeBaseUrl(url.origin);
+	return url.origin;
+}
+async function savedOrigin() {
+	try {
+		return origin((await readFile(originPath, "utf8")).trim());
+	} catch (error) {
+		if (error.code === "ENOENT")
+			throw new RoamApiError("Set PIROAM_API_URL or run roam config set-url <origin>.", { code: "missing_url" });
+		throw error;
+	}
+}
+
 async function main() {
 	const { pos, flags } = parseFlags(process.argv.slice(2));
 	if (pos.length === 0 || pos[0] === "help" || flags.help) {
 		process.stdout.write(HELP);
 		return;
 	}
+	if (pos[0] === "config") {
+		if (pos[1] === "set-url" && pos.length === 3) {
+			const host = origin(pos[2]);
+			await mkdir(profile, { recursive: true, mode: 0o700 });
+			await writeFile(originPath, `${host}\n`, { mode: 0o600 });
+		} else if (pos[1] !== "url" || pos.length !== 2)
+			throw new RoamApiError("Use config url or config set-url <origin>", { code: "invalid_command" });
+		process.stdout.write(`${await savedOrigin()}\n`);
+		return;
+	}
+	const vaultKey = process.env.ROAM_SECRET_PIROAM_API_KEY;
+	if (vaultKey && (flags.url !== undefined || process.env.PIROAM_API_URL || process.env.PIROAM_API_KEY))
+		throw new RoamApiError("Use the saved origin alone with Roam Secrets; remove URL and key overrides.", {
+			code: "ambiguous_profile",
+		});
 	const client = new RoamApiClient({
-		baseUrl: flags.url ?? process.env.PIROAM_API_URL,
-		apiKey: process.env.PIROAM_API_KEY,
+		baseUrl: flags.url ?? process.env.PIROAM_API_URL ?? (await savedOrigin()),
+		apiKey: vaultKey ?? process.env.PIROAM_API_KEY,
 	});
 	const result = await dispatch(client, pos, flags);
 	if (result === null || result === undefined) return;

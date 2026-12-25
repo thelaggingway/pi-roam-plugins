@@ -18,6 +18,12 @@ For MCP, configure your client to launch `node` with the absolute path to [piroa
 
 The [Executor pi-roam app](https://github.com/thelaggingway/executor-apps/tree/main/apps/pi-roam#setup) calls Pi Roam from Executor. Connect it with the HTTPS URL and a dedicated scoped key. The [Executor plugin](../executor/README.md) works in the other direction, letting Pi sessions use the host’s Executor CLI.
 
+## Persistent host CLI setup
+
+Run `roam config set-url https://roam.example.org` once. `roam config url` prints the saved origin (`$XDG_CONFIG_HOME/roam/origin`, default `~/.config/roam/origin`). This profile contains **no key** and survives CLI and plugin upgrades. The standalone CLI is installed separately from the plugin. Existing `--url` and `PIROAM_API_URL` clients still work with `PIROAM_API_KEY`.
+
+For agents, mint a **dedicated limited key** in API (v1), e.g. just `threads:read` for thread search. Save `PIROAM_API_KEY` using the Roam Secrets dialog, choosing the narrowest appropriate scope and lifetime. Verify the saved origin before use. On the trusted host only, run `roam capabilities` or other approved commands via `roam__secrets__secret__run` with that name. The CLI recognizes only the named secret, not a generic `ROAM_SECRET`. URL or key overrides are rejected in this mode. A plain shell still cannot read the vault. Revoke the key and forget the saved secret before switching servers. Never share a key across untrusted sessions or forward it to a remote machine.
+
 ## Local CLI and @ references
 
 The suite's npm `roam` executable points directly at this plugin's CLI. From a trusted checkout, `npm link --ignore-scripts` at the suite root exposes it in the current npm prefix (put its bin directory on PATH). Pi plugin loading alone does not install shell commands. `roam --help` works offline; `roam capabilities` requires the scoped client configuration above. Do not put an owner key in a shared shell profile.
