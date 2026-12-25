@@ -2,7 +2,7 @@
 
 One streamlined ADE shell around everything: a single crisp **Ridge** sidebar, clean **Home** composer, **Feed** as the one triage queue, unified Pi + ACP session list, live **InstaBox Fleet** VM status chip in the footer, and fully customizable Appearance (custom colors + custom wallpaper + JSON theme export/import).
 
-- **Home** starts a native Pi session or launches an Architecture-C **ACP session** (Antigravity / Mistral Vibe) directly when chosen from the Model Picker's ACP tabs.
+- **Home** starts a native Pi session or launches an Architecture-C **ACP session** (Antigravity / Mistral Vibe) directly when chosen from the Model Picker's ACP tabs. **Start and send** submits the entire first message once and opens the conversation as soon as the turn appears, including while permission is pending. **Delegate for this turn** is optional. Leave the message blank for an empty session. If delivery is uncertain, check the thread before resending; opening an existing thread never submits its title.
 - **Feed** (`feed`) is the single triage queue; Home stays clutter-free instead of duplicating the session list.
 - **Top-left `+` menu** creates a **New session**, **New ACP session**, **New project**, or **New group** upfront.
 - **Sidebar** pins only daily views (**Home**, **Feed**) over ONE unified session list combining native Pi sessions (with subagents, 1-level nesting, status + time-window + project/group/`#label`/machine filters, right-click menu, and collapsible **Settled** & **Archived** buckets) and folded **ACP Agent** sessions (with full right-click/`⋯` menus, Projects, Groups, `#labels`, Pin, Snooze, Settle, and Tabs).

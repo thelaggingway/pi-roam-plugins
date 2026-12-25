@@ -100,7 +100,7 @@ printf '%s\\n' '[{"id":9532,"full_name":"example/shop-portal","visibility":"priv
 		);
 		const client = await server.client(page.as, context);
 		for (const harness of ["antigravity", "mistral-vibe"]) {
-			const id = await client.root(async (ctx) => {
+			const { id, providerId } = await client.root(async (ctx) => {
 				const ws = await ctx.get(Workspace, { workspace: store.pi });
 				try {
 					const provider = await ws.makeThing!(
@@ -124,16 +124,19 @@ printf '%s\\n' '[{"id":9532,"full_name":"example/shop-portal","visibility":"priv
 					} finally {
 						ref.release();
 					}
-					return (
-						await ws.makeThing!(
-							{
-								kind: AcpSessionKind.name,
-								name: `${harness} chat`,
-								input: { providerId: provider.thing, folder },
-							},
-							ctx,
-						)
-					).thing;
+					return {
+						providerId: provider.thing,
+						id: (
+							await ws.makeThing!(
+								{
+									kind: AcpSessionKind.name,
+									name: `${harness} chat`,
+									input: { providerId: provider.thing, folder },
+								},
+								ctx,
+							)
+						).thing,
+					};
 				} finally {
 					ws.release();
 				}
@@ -269,6 +272,35 @@ printf '%s\\n' '[{"id":9532,"full_name":"example/shop-portal","visibility":"priv
 				`document.querySelector('[data-acp-session-status="idle"]')&&Array.from(document.querySelectorAll('[data-acp-assistant-text]')).some(e=>e.textContent.includes('Denied by user'))`,
 			);
 			await browser.size(DESKTOP);
+			await page.open("/?app=ascend.app");
+			await browser.click("main [data-providers-model-trigger]");
+			await browser.click(`[data-picker-tab="acp:${providerId}"]`);
+			await browser.click("[data-picker-acp]");
+			const first = "[data-ascend-acp-composer] textarea";
+			const msg = `ASK_PERMISSION First ${harness} ${"text ".repeat(16)}tail-marker`;
+			await browser.type(first, msg);
+			if (harness === "antigravity") {
+				await browser.size(PHONE);
+				for (const type of ["keyDown", "keyUp"])
+					await browser.call("Input.dispatchKeyEvent", {
+						type,
+						key: "Enter",
+						code: "Enter",
+						windowsVirtualKeyCode: 13,
+					});
+			} else await browser.click('[data-ascend-acp-composer] button[type="submit"]');
+			await browser.wait(`document.querySelector('[data-acp-permission-bar]')`);
+			await browser.click('[data-acp-permission-option="allow_once"]');
+			await browser.size(DESKTOP);
+			await browser.wait(
+				`document.querySelector('[data-acp-assistant-text]')?.textContent.includes('tail-marker')&&document.querySelector('[data-acp-session-status="idle"]')`,
+			);
+			assert.equal(await browser.evaluate(`document.querySelectorAll('[data-acp-turn="user"]').length`), 1);
+			assert.ok(
+				await browser.evaluate(
+					`document.querySelector('[data-acp-turn="user"]').textContent.includes(${JSON.stringify(msg)})`,
+				),
+			);
 		}
 		await page.open("/?app=ascend.app&modal=pi.chrome.me/github");
 		await browser.wait(`document.querySelector('[data-github-settings]')?.textContent.includes('1 repository')`);

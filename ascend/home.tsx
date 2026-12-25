@@ -21,10 +21,12 @@ import {
 	ConfirmSheet,
 	ErrorLine,
 	LayersIcon,
+	PageConnection,
 	SmartToyIcon,
 	useAction,
 	useHeld,
 	usePreHold,
+	useRegistry,
 	useRolePlaces,
 	useTargetNames,
 	useWorkspace,
@@ -33,6 +35,7 @@ import { StartComposer } from "@earendil-works/pi-roam/v1/web/coding";
 import { firstOffered, ModelPicker, useSessionModels } from "@earendil-works/pi-roam/v1/web/providers";
 import { markOf, reasonOf, SessionMark, TimeAgo } from "@earendil-works/pi-roam/v1/web/sessions";
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { maxPrompt } from "../acp/attachments.ts";
 import { AcpSessionKind } from "../acp/contract.ts";
 import {
 	INSTABOX_SIZE_PRESETS,
@@ -1015,7 +1018,19 @@ export function AcpStartComposer({
 	const [folder, setFolder] = useState("/home");
 	const [prompt, setPrompt] = useState("");
 
+	const [created, setCreated] = useState<{
+		thing: ThingId;
+		workspace: WorkspaceId;
+		text: string;
+		delegate: boolean;
+	}>();
+	const [delegate, setDelegate] = useState(false);
+	const connection = useRegistry(PageConnection);
+	const offline = connection !== undefined && connection !== "connected";
+	if (created)
+		return <FirstAcpTurn {...created} offline={offline} open={() => onStarted(created.thing, created.workspace)} />;
 	const launch = async () => {
+		if (offline || action.pending || prompt.length > maxPrompt) return;
 		if (make === undefined || folder.trim() === "") return;
 		const title =
 			prompt.trim() === ""
@@ -1037,7 +1052,14 @@ export function AcpStartComposer({
 			),
 		);
 		if (result.kind === "done") {
-			onStarted(result.value.thing, effectiveWorkspace);
+			if (!prompt.trim()) onStarted(result.value.thing, effectiveWorkspace);
+			else
+				setCreated({
+					thing: result.value.thing,
+					workspace: effectiveWorkspace,
+					text: prompt,
+					delegate: delegate && pick.harness !== "custom",
+				});
 		}
 	};
 
@@ -1075,7 +1097,8 @@ export function AcpStartComposer({
 				</button>
 			</div>
 			<textarea
-				aria-label="Session title or first note"
+				aria-label="First message"
+				readOnly={action.pending}
 				className={styles.acpTextarea}
 				onChange={(event) => setPrompt(event.currentTarget.value)}
 				onKeyDown={(event) => {
@@ -1096,7 +1119,7 @@ export function AcpStartComposer({
 					event.preventDefault();
 					void launch();
 				}}
-				placeholder={`Start an ACP session with ${pick.providerName} (Enter to start, Shift+Enter for new line)…`}
+				placeholder={`Message ${pick.providerName} (Enter to send, Shift+Enter for new line)…`}
 				rows={3}
 				value={prompt}
 			/>
@@ -1128,20 +1151,109 @@ export function AcpStartComposer({
 						value={folder}
 					/>
 				</label>
+				{pick.harness !== "custom" && prompt.trim() !== "" && (
+					<label>
+						<input
+							type="checkbox"
+							checked={delegate}
+							disabled={action.pending}
+							onChange={(e) => setDelegate(e.currentTarget.checked)}
+						/>{" "}
+						Delegate for this turn
+					</label>
+				)}
 				<Button
 					density="compact"
-					disabled={make === undefined || folder.trim() === ""}
+					disabled={offline || prompt.length > maxPrompt || make === undefined || folder.trim() === ""}
 					pending={action.pending}
 					type="submit"
 				>
-					Start ACP session
+					{prompt.trim() ? "Start and send" : "Start empty session"}
 				</Button>
 			</div>
-			<ErrorLine text={action.error} />
+			<ErrorLine
+				text={
+					offline
+						? "Offline — reconnect to start."
+						: prompt.length > maxPrompt
+							? `Message exceeds ${maxPrompt} characters.`
+							: action.error
+				}
+			/>
 		</form>
 	);
 }
 
+// Mounted only by a successful explicit submit, never by opening a thread or restoring a draft.
+const FIRST_READ = ["session"] as const;
+function FirstAcpTurn({
+	thing,
+	workspace,
+	text,
+	delegate,
+	offline,
+	open,
+}: {
+	thing: ThingId;
+	workspace: WorkspaceId;
+	text: string;
+	delegate: boolean;
+	offline: boolean;
+	open: () => void;
+}) {
+	const hold = useHeld(AcpSessionKind.contract, { workspace, thing }, FIRST_READ);
+	const held = hold.kind === "ready" ? hold.held : undefined;
+	const session = held?.data.session;
+	const operate = held?.can.operate;
+	const action = useAction(held);
+	const phase = useRef<"new" | "sent" | "finished">("new");
+	const [error, setError] = useState("");
+	useEffect(() => {
+		if (phase.current === "finished") return;
+		// Navigate as soon as the server records the turn, not after a possibly interactive response.
+		if (phase.current === "sent" && session?.transcript.some((item) => item.role === "user" && item.text === text)) {
+			phase.current = "finished";
+			open();
+			return;
+		}
+		if (offline || hold.kind === "failed") {
+			phase.current = "finished";
+			setError("Connection interrupted. Check the thread before resending.");
+			return;
+		}
+		if (!session || phase.current !== "new") return;
+		if (!operate || session.status !== "idle" || session.transcript.length) {
+			phase.current = "finished";
+			setError("First message not sent: the thread is unavailable or already in use.");
+			return;
+		}
+		phase.current = "sent";
+		void action
+			.run((ctx) => operate.prompt({ text, ...(delegate ? { delegate: true } : {}) }, ctx))
+			.then((result) => {
+				if (phase.current !== "sent") return;
+				if (
+					result.kind !== "done" ||
+					!result.value.transcript.some((item) => item.role === "user" && item.text === text)
+				) {
+					phase.current = "finished";
+					setError("Delivery not confirmed. Check the thread before resending.");
+				}
+			});
+	}, [session, offline, hold.kind, operate, text, delegate, action, open]);
+	return (
+		<div className={styles.acpComposer}>
+			<output>{error || "Sending first message…"}</output>
+			<ErrorLine text={action.error} />
+			<textarea aria-label="First message" className={styles.acpTextarea} readOnly value={text} />
+			{error && (
+				<Button type="button" onClick={open}>
+					Open created thread
+				</Button>
+			)}
+		</div>
+	);
+}
 function greeting(): string {
 	const hour = new Date().getHours();
 	return hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
