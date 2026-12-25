@@ -18,6 +18,7 @@ import {
 	toggleFavoritePreset,
 	updateFavoriteThinking,
 } from "../picker-logic.ts";
+import { presetCompletion, presetDisplay, presetReference } from "../preset-labels.ts";
 import { acpPreset, choiceOf, type Preset } from "../presets.ts";
 
 const ZERO_COST = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
@@ -309,5 +310,44 @@ describe("optional Composer reasoning capabilities", () => {
 		assert.deepEqual(levels([[report], [{ ...report, levels: ["high", "max"] }]]), ["high"]);
 		const conflict = levels([[report], [{ ...report, levels: ["max"] }]]);
 		assert.equal(pickEffort(conflict, "low", false), undefined);
+	});
+});
+
+describe("live preset labels", () => {
+	const route = "opencode-go/hy4-flash" as ModelId;
+	const p: Preset = { provider: "go", model: route, alias: "hy4f-ocgo", thinking: "high" };
+	const offer = (name: string, provider = "go"): ProviderRows => ({
+		...MODELS[0],
+		provider: provider as ProviderId,
+		name: provider,
+		models: [{ ...MODELS[0].models[0], model: route, name }],
+	});
+	it("renames across menu, context and @ suggestions without changing pins or target", () => {
+		const old = [offer("Hy4 Flash")];
+		const rows = [offer("Wrong provider", "other"), offer("Hy4.1 flash")];
+		assert.equal(presetDisplay(p, rows).name, "Hy4.1 flash");
+		const before = presetReference(p, old),
+			after = presetReference(p, rows);
+		assert.equal(after.id, before.id);
+		assert.equal(after.text, "@hy4f-ocgo");
+		assert.match(after.hint, /Hy4\.1 flash/);
+		assert.equal(after.alias, "hy4.1-flash");
+		for (const q of ["hy4.1", "hy4.1-flash", "hy4.1 flash", "hy4f-ocgo"]) {
+			const [hit] = presetCompletion(p, rows, q);
+			assert.equal(hit.insert, "@hy4f-ocgo ");
+			assert.equal(hit.hint, after.hint);
+		}
+		assert.deepEqual(choiceOf(p, old), choiceOf(p, rows));
+		assert.equal(presetDisplay(p, [rows[0]]).name, route);
+		assert.equal(presetDisplay({ ...p, provider: "" }, rows).name, "Wrong provider");
+		assert.equal(presetDisplay({ ...p, provider: "acp:go" }, rows).name, route);
+	});
+	it("uses the live name for new favorite aliases, with collision protection", () => {
+		const target = { provider: "go" as ProviderId, model: route, name: "Hy4.1 flash", thinking: "high" as const };
+		const [added] = toggleFavoritePreset([], target);
+		assert.equal(added.alias, "hy4.1-flash");
+		assert.equal(added.model, route);
+		const next = toggleFavoritePreset([added], { ...target, provider: "other" as ProviderId });
+		assert.equal(next[1].alias, "hy4.1-flash-2");
 	});
 });

@@ -71,7 +71,12 @@ export function findPreset(presets: readonly Preset[], provider: ProviderId, mod
 /** Toggles a model in/out of the user's saved `Presets` list, returning the updated array. */
 export function toggleFavoritePreset(
 	presets: readonly Preset[],
-	target: { readonly provider: ProviderId; readonly model: string; readonly thinking: ThinkingLevel },
+	target: {
+		readonly name?: string;
+		readonly provider: ProviderId;
+		readonly model: string;
+		readonly thinking: ThinkingLevel;
+	},
 ): Preset[] {
 	const existing = findPreset(presets, target.provider, target.model);
 	if (existing !== undefined) {
@@ -81,7 +86,7 @@ export function toggleFavoritePreset(
 	return [
 		...presets,
 		{
-			alias: freeAlias(target.model, presets),
+			alias: freeAlias(target.name || target.model, presets),
 			provider: target.provider,
 			model: target.model,
 			thinking: target.thinking,

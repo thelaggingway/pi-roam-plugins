@@ -403,6 +403,7 @@ function PickerPanel({
 			);
 			if (!thinking && !item.preset) return;
 			const next = toggleFavoritePreset(presets, {
+				name: item.model.name,
 				provider: item.provider,
 				model: item.model.model,
 				thinking: thinking ?? DEFAULT_THINKING,

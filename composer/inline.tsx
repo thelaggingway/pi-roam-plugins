@@ -4,7 +4,6 @@
 import { Composer } from "@earendil-works/elanor-react";
 import type { SessionId } from "@earendil-works/pi-roam/v1";
 import type { ConversationKey } from "@earendil-works/pi-roam/v1/harness";
-import { rankLabel } from "@earendil-works/pi-roam/v1/mentions";
 import { ErrorLine, useAction } from "@earendil-works/pi-roam/v1/web";
 import { usePreference } from "@earendil-works/pi-roam/v1/web/preferences";
 import { useSessionModels } from "@earendil-works/pi-roam/v1/web/providers";
@@ -15,27 +14,17 @@ import { useAcpPickerBridge } from "../shared/acp-bridge.ts";
 import styles from "./composer.module.css";
 import { EffortBoundary, useEfforts } from "./effort-feed.tsx";
 import { supported } from "./efforts.ts";
+import { presetCompletion, presetDisplay } from "./preset-labels.ts";
 import { acpKey, choiceOf, compactionForPreset, isAcp, type Preset, Presets } from "./presets.ts";
 
-export function PresetSource({ query, report }: TextSourceProps) {
+export function PresetSource({ where, query, report }: TextSourceProps) {
 	const [presets] = usePreference(Presets);
+	const models = useSessionModels(where.session ?? where.workspace, where.session ? "own" : "new");
+	const rows = models.kind === "ready" ? models.rows : undefined;
 	useEffect(() => {
-		const items = presets.flatMap((p) => {
-			const score = rankLabel(query, p.alias);
-			if ((query !== "" && score < 50) || /\s/.test(query)) return [];
-			const label = `@${p.alias}`;
-			return [
-				{
-					key: p.alias,
-					label,
-					score,
-					insert: `${label} `,
-					hint: `${isAcp(p) ? "ACP · " : ""}${p.model} · ${isAcp(p) ? p.acpLevel || "default" : p.thinking}`,
-				},
-			];
-		});
-		report({ query, done: true, items });
-	}, [query, report, presets]);
+		const items = presets.flatMap((p) => presetCompletion(p, rows ?? [], query));
+		report({ query, done: models.kind !== "loading", items });
+	}, [query, report, presets, rows, models.kind]);
 	return null;
 }
 
@@ -142,7 +131,7 @@ function SessionApply({
 					if (result.kind === "done") clear();
 				}}
 			>
-				Apply @{preset.alias}
+				Apply @{preset.alias} · {presetDisplay(preset, rows).name}
 			</button>
 			<ErrorLine text={action.error} />
 		</>
@@ -177,7 +166,7 @@ function StartApply({
 				}
 			}}
 		>
-			Apply @{preset.alias}
+			Apply @{preset.alias} · {presetDisplay(preset, models.kind === "ready" ? models.rows : []).name}
 		</button>
 	);
 }

@@ -14,6 +14,7 @@ import { type ReactNode, useMemo } from "react";
 import styles from "./composer.module.css";
 import { EffortBoundary, useEfforts } from "./effort-feed.tsx";
 import { supported } from "./efforts.ts";
+import { presetDisplay } from "./preset-labels.ts";
 import { choiceOf, compactionForPreset, formatPresetCompactAt, Presets } from "./presets.ts";
 
 /** Nothing on a new session's screen, which has no agent to set yet. */
@@ -53,7 +54,14 @@ function Button({
 						const choice = choiceOf(preset, models.rows);
 						return choice === undefined
 							? []
-							: [{ preset, choice, compaction: compactionForPreset(preset, models.rows) }];
+							: [
+									{
+										preset,
+										choice,
+										name: presetDisplay(preset, models.rows).name,
+										compaction: compactionForPreset(preset, models.rows),
+									},
+								];
 					}),
 		[presets, models],
 	);
@@ -80,7 +88,7 @@ function Button({
 							<EffortBoundary>
 								<Checked>
 									{(efforts) =>
-										offered.map(({ preset, choice, compaction }) => {
+										offered.map(({ preset, choice, name, compaction }) => {
 											const valid = models.kind === "ready" && supported(efforts, models.rows, choice);
 											const compactLabel = formatPresetCompactAt(preset.compactAt);
 
@@ -101,7 +109,7 @@ function Button({
 												>
 													<span className={styles.item}>
 														<b>@{preset.alias}</b>
-														<span>{preset.model}</span>
+														<span title={name}>{name}</span>
 														<small>
 															{valid ? preset.thinking : "Edit unsupported level"}
 															{compactLabel ? ` · compact ${compactLabel}` : ""}
