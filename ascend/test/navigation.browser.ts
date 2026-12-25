@@ -786,6 +786,22 @@ it("edits smart label descriptions without enabling external requests", async ()
 		await browser.wait(`document.querySelector('[data-ascend-history]')?.innerText.includes('Label test')`);
 		await browser.click("[data-ascend-history] input[type=checkbox]");
 		await press("[data-ascend-history] button", "Select page");
+		const pickWorker = async (index: number) =>
+			browser.evaluate(
+				`(()=>{const s=document.querySelector('[aria-label="Preview worker"]');s.selectedIndex=${index};s.dispatchEvent(new Event('change',{bubbles:true}));})()`,
+			);
+		await pickWorker(1);
+		await press("[data-ascend-history] button", "Send for preview");
+		await browser.wait(
+			`document.querySelector('[data-ascend-history] [role=alert]')?.innerText.includes('selection is preserved')`,
+		);
+		assert.equal(
+			await browser.evaluate(
+				`document.querySelector('[data-ascend-history] input[aria-label="Select Label test"]').checked`,
+			),
+			true,
+		);
+		await pickWorker(0);
 		await press("[data-ascend-history] button", "Send for preview");
 		await browser.wait(
 			`document.querySelector('[data-ascend-history]')?.innerText.includes('No completed exchange')`,

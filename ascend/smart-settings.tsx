@@ -36,6 +36,7 @@ export function SmartSettings({ shell, known, back }: Props) {
 				key={mine.data.smart}
 				shell={shell}
 				config={mine.data.smart ? JSON.parse(mine.data.smart) : defaults}
+				check={(session, ctx) => mine.plain.previewReady({ session }, ctx)}
 				preview={(args, ctx) => mine.plain.previewSmart(args, ctx)}
 				apply={(token, ctx) => mine.plain.applyPreview({ token }, ctx)}
 				back={() => setHistory(false)}

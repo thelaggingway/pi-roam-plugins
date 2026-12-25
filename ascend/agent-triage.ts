@@ -106,7 +106,12 @@ export const SmartEngine = ascendPlugin.remote("smart-engine", {
 				choice: opt(obj({ provider: str(), model: str() })),
 				rules: opt(str({ max: 64000 })),
 			}),
-			obj({ ready: bool(), title: opt(str({ max: 80 })), labels: opt(LABELS_CHANGE.labels) }),
+			obj({
+				ready: bool(),
+				titleIssue: opt(oneOf("unavailable", "timeout", "length", "invalid", "request")),
+				title: opt(str({ max: 80 })),
+				labels: opt(LABELS_CHANGE.labels),
+			}),
 		),
 	},
 });

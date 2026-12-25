@@ -248,3 +248,92 @@ it("runs Pi automation on the replying worker without provisioning another sessi
 		await server.close(context);
 	}
 });
+
+it("reviews a sleeping thread through one active private worker without changing its automation or posting messages", async () => {
+	const server = await testServer({ plugins: [".", TEST_MODEL_PROVIDER], idleMs: 1800 }, context);
+	try {
+		const alice = await owner(server, context);
+		const client = await server.client(alice, context);
+		const store = await thingsStore(server.host, context);
+		const provider = await testModelProvider(
+			server,
+			{ workspace: store.pi, by: alice, script: ["Ready for review.", "Ready for review."] },
+			context,
+		);
+		const answer = async (name: string) => {
+			const session = sessionOf(
+				await store.makeWorkspace(
+					{
+						kind: SessionWorkspace.name,
+						workspace: store.pi,
+						name,
+						input: { model: { provider, model: "faux-1", thinking: "off" } },
+						by: { kind: "person", person: alice.person },
+					},
+					context,
+				),
+			);
+			await client.root(async (ctx) => {
+				const conv = await ctx.get(AgentConversation, { session, conversation: ROOT_MAIN });
+				await conv.submit!({ parts: [name], whenBusy: "followUp", requestId: uuidv7() }, ctx);
+				for (let i = 0; i < 150; i++) {
+					const entries = await conv.entries!({ order: "ascending", limit: 30 }, ctx);
+					if (JSON.stringify(entries).includes("Ready for review.")) return;
+					await new Promise((r) => setTimeout(r, 100));
+				}
+				assert.fail("No reply");
+			}, context);
+			return session;
+		};
+		const old = await answer("Earlier UI investigation");
+		for (let i = 0; i < 150 && (await server.workers(context))[old]; i++)
+			await new Promise((r) => setTimeout(r, 100));
+		assert.ok(!(await server.workers(context))[old]);
+		const active = await answer("Current topic");
+		const args = { id: old, acp: false, titles: false, labels: true, engine: "", previewWorker: active };
+		const runtime = (await server.host.registry(ServerRuntime, context)).value;
+		await client.root(async (ctx) => {
+			const mine = await ctx.get(MyTriage, {});
+			const snapshot = mine.smart.value;
+			assert.equal(await mine.previewReady({ session: active }, ctx), true);
+			const preview = await mine.previewSmart(args, ctx);
+			assert.match(preview.note, /Jev unavailable/); // Reached the active worker (no TypeSafe in this fixture).
+			// Reading entries may open a harness. It must not need a prompt or a bound model on the target.
+			assert.equal(await mine.previewReady({ session: old }, ctx), false);
+			const target = await ctx.get(AgentConversation, { session: old, conversation: ROOT_MAIN });
+			const before = await target.entries!({ order: "ascending", limit: 30 }, ctx);
+			const history = createHistory(runtime, alice.person, async (_, worker, input) => {
+				assert.equal(worker, active);
+				assert.match(input.excerpt, /Earlier UI investigation/);
+				assert.doesNotMatch(input.excerpt, /Current topic/);
+				return { ready: true, labels: ["Design"] };
+			});
+			const result = await history.previewSmart(args, context);
+			assert.ok(result.token);
+			await history.applyPreview({ token: result.token }, context);
+			assert.equal(mine.smart.value, snapshot);
+			assert.deepEqual(await target.entries!({ order: "ascending", limit: 30 }, ctx), before);
+			const conv = await ctx.get(AgentConversation, { session: active, conversation: ROOT_MAIN });
+			assert.doesNotMatch(
+				JSON.stringify(await conv.entries!({ order: "ascending", limit: 30 }, ctx)),
+				/Earlier UI investigation/,
+			);
+			await refused(mine.previewSmart({ ...args, engine: active }, ctx), "invalid");
+		}, context);
+		await server.host.root(async (root) => {
+			const table = await root.get(TriageStore, {});
+			assert.deepEqual((await table.inspectSmart({ session: old, person: alice.person }, root)).labels, ["Design"]);
+			assert.deepEqual((await table.inspectSmart({ session: active, person: alice.person }, root)).labels, []);
+		}, context);
+		const bob = await person(server, { name: "Bob", in: [store.pi], role: "editor" }, context);
+		await refused(
+			(await server.client(bob, context)).root(
+				async (ctx) => (await ctx.get(MyTriage, {})).previewReady({ session: active }, ctx),
+				context,
+			),
+			"forbidden",
+		);
+	} finally {
+		await server.close(context);
+	}
+});

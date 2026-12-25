@@ -23,3 +23,24 @@ it("uses the pinned Boundless model, rejects malformed titles and never falls ba
 	assert.equal(seedTitle("  Demo\n  Session  "), "Demo Session");
 	assert.equal(seedTitle(`${"a".repeat(99)}🚀`), "a".repeat(99));
 });
+
+it("reports safe failure categories without returning provider messages", async () => {
+	const choice = { provider: "boundless", model: TITLE_MODEL };
+	const issues: string[] = [];
+	for (const kind of ["unavailable", "invalid", "length", "request"]) {
+		const models = {
+			getAvailable: async () => (kind === "unavailable" ? [] : [{ provider: choice.provider, id: choice.model }]),
+			streamSimple: () => ({
+				result: async () => {
+					if (kind === "request") throw new Error("sensitive provider data");
+					return { stopReason: kind === "length" ? "length" : "stop", content: [] };
+				},
+			}),
+		} as unknown as Parameters<typeof generateSmartTitle>[0];
+		assert.equal(
+			await generateSmartTitle(models, choice, "Example", undefined, (issue) => issues.push(issue)),
+			undefined,
+		);
+	}
+	assert.deepEqual(issues, ["unavailable", "invalid", "length", "request"]);
+});

@@ -108,11 +108,13 @@ export const MyTriage = ascendPlugin.remote("my-triage", {
 		btwLinks: arr(BtwLink),
 	},
 	methods: {
+		previewReady: method(obj({ session: SessionId }), bool()),
 		previewSmart: method(
 			obj({
 				id: str({ min: 1, max: 80 }),
 				acp: bool(),
 				includeAcpNames: opt(bool()),
+				previewWorker: opt(SessionId),
 				engine: str({ max: 80 }),
 				titles: bool(),
 				labels: bool(),

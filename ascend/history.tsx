@@ -1,9 +1,10 @@
 import { Button, Input } from "@earendil-works/elanor-react";
-import type { Context } from "@earendil-works/pi-roam/v1";
+import type { Context, SessionId } from "@earendil-works/pi-roam/v1";
 import { ErrorLine, useAction } from "@earendil-works/pi-roam/v1/web";
 import { useLayoutEffect, useRef, useState } from "react";
 import styles from "./ascend.module.css";
 import css from "./history.module.css";
+import { shownSession } from "./route.ts";
 import type { Shell } from "./shell.tsx";
 import type { SmartConfig } from "./smart-config.ts";
 
@@ -15,8 +16,15 @@ type Props = {
 	shell: Shell;
 	config: SmartConfig;
 	back: () => void;
+	check: (session: SessionId, ctx: Context) => Promise<boolean>;
 	preview: (
-		args: Target & { includeAcpNames?: boolean; titles: boolean; labels: boolean; engine: string },
+		args: Target & {
+			previewWorker?: SessionId;
+			includeAcpNames?: boolean;
+			titles: boolean;
+			labels: boolean;
+			engine: string;
+		},
 		ctx: Context,
 	) => Promise<Proposal>;
 	apply: (token: string, ctx: Context) => Promise<unknown>;
@@ -24,8 +32,11 @@ type Props = {
 const pageSize = 12;
 const tags = (labels: readonly string[]) => labels.map((label) => `#${label}`).join(" · ");
 
-export function History({ shell, config, back, preview, apply }: Props) {
+export function History({ shell, config, back, check, preview, apply }: Props) {
 	const action = useAction();
+	const current = shownSession(shell.spot);
+	const [worker, setWorker] = useState<SessionId | undefined>(() => (config.engine ? undefined : current));
+	const [warning, setWarning] = useState("");
 	const load = useAction();
 	const [includeAcpNames, setIncludeAcpNames] = useState(false);
 	const [titles, setTitles] = useState(false);
@@ -99,6 +110,22 @@ export function History({ shell, config, back, preview, apply }: Props) {
 		running.current = true;
 		setBusy(true);
 		setStopping(false);
+		if (!reviews && worker && batch.some((row) => !row.acp)) {
+			setProgress("Checking the preview worker…");
+			const ready = await action.run((ctx) => check(worker, ctx));
+			if (ready.kind !== "done" || !ready.value || !running.current) {
+				setWarning(
+					ready.kind === "failed"
+						? "Cannot use this worker. Choose a private Pi session on This device."
+						: "This worker isn’t ready. Choose a private Pi session that just answered, then send again. Your selection is preserved.",
+				);
+				running.current = false;
+				setBusy(false);
+				setProgress("");
+				return;
+			}
+		}
+		setWarning("");
 		if (!reviews) reset();
 		const results = reviews ? [...reviews] : [];
 		let count = 0;
@@ -119,6 +146,7 @@ export function History({ shell, config, back, preview, apply }: Props) {
 						acp: row.acp,
 						includeAcpNames: titles && row.acp && includeAcpNames,
 						engine: config.engine ?? "",
+						...(!row.acp && worker ? { previewWorker: worker } : {}),
 						titles,
 						labels: labels && canLabel,
 					},
@@ -191,11 +219,40 @@ export function History({ shell, config, back, preview, apply }: Props) {
 								? "Save at least one enabled rule to use Jev."
 								: `Preview checks TypeSafe access. Jev also receives ${rules} saved label names and descriptions. Minimum confidence ${Math.round(config.threshold * 100)}%, up to ${config.limit} labels.`}
 						</p>
+						<label>
+							Preview worker · Pi sessions only
+							<select
+								aria-label="Preview worker"
+								value={worker ?? ""}
+								onChange={(event) => {
+									setWorker((event.currentTarget.value as SessionId) || undefined);
+									setWarning("");
+								}}
+							>
+								<option value="">
+									{config.engine
+										? `Saved worker · ${shell.sessionById.get(config.engine)?.name ?? config.engine}`
+										: "Each session’s own worker (active threads only)"}
+								</option>
+								{current && (
+									<option value={current}>
+										Open thread · {shell.sessionById.get(current)?.name ?? current}
+									</option>
+								)}
+								{sessions.rows
+									.filter((row) => row.id !== current && row.id !== config.engine)
+									.map((row) => (
+										<option key={row.id} value={row.id}>
+											{row.name} · {row.id.slice(-6)}
+										</option>
+									))}
+							</select>
+						</label>
 						<p className={styles.quietLine}>
-							{config.engine
-								? `Worker: ${sessions.rows.find((row) => row.id === config.engine)?.name ?? config.engine}. Its worker processes excerpts without adding chat messages.`
-								: "Pi sessions use their own workers. To select ACP sessions, save a private Pi worker in settings first."}
+							For older threads, pick one private Pi session on This device that just answered. Its providers
+							process this batch without posting messages. Automation stays unchanged. ACP uses the saved worker.
 						</p>
+						{warning && <p role="alert">{warning}</p>}
 						<Input
 							aria-label="Search sessions"
 							placeholder="Search title, project, label, Pi or ACP"

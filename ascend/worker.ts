@@ -51,6 +51,7 @@ import { ascendPlugin } from "./plugin.ts";
 import { pullCommand, pullsNamed, pullsRun } from "./pulls.ts";
 import { PullRecorder } from "./pulls-contract.ts";
 import { seedTitle, validSmart } from "./smart-policy.ts";
+import type { TitleIssue } from "./smart-title.ts";
 import { classifyWithProvider } from "./typesafe.worker.ts";
 
 const namespace = {
@@ -190,7 +191,12 @@ export default defineFacet((host, self) => {
 					const models = bridge.models();
 					if (!models) return { ready: false };
 					const cfg = rules ? validSmart(rules) : undefined;
-					const title = choice ? await bridge.title(choice, excerpt, ctx) : undefined;
+					let titleIssue: TitleIssue | undefined;
+					const title = choice
+						? await bridge.title(choice, excerpt, ctx, (issue) => {
+								titleIssue = issue;
+							})
+						: undefined;
 					const conversation =
 						title && labelContext
 							? labelContext
@@ -199,7 +205,12 @@ export default defineFacet((host, self) => {
 									.toWellFormed()
 							: labelContext || excerpt;
 					const labels = cfg ? await classifyWithProvider(models, typed.value, conversation, cfg, ctx) : undefined;
-					return { ready: true, ...(title ? { title } : {}), ...(labels ? { labels } : {}) };
+					return {
+						ready: true,
+						...(titleIssue ? { titleIssue } : {}),
+						...(title ? { title } : {}),
+						...(labels ? { labels } : {}),
+					};
 				},
 			};
 		},

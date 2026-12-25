@@ -1,6 +1,6 @@
 import type { Context } from "@earendil-works/pi-roam/v1";
 import type { HookApi, RunEndApi } from "@earendil-works/pi-roam/v1/worker";
-import { generateSmartTitle, type TitleModel } from "./smart-title.ts";
+import { generateSmartTitle, type TitleIssue, type TitleModel } from "./smart-title.ts";
 
 /**
  * One per worker facet. OpenHarness exposes no models. Unlike task APIs, RunEndApi belongs
@@ -40,12 +40,17 @@ export function createBoundlessWorker() {
 		},
 		models,
 		/** Only for an authorized server request, with the owner's resolved @qwen4-bless choice. */
-		async title(choice: TitleModel, excerpt: string, ctx: Context): Promise<string | undefined> {
+		async title(
+			choice: TitleModel,
+			excerpt: string,
+			ctx: Context,
+			report?: (issue: TitleIssue) => void,
+		): Promise<string | undefined> {
 			if (ctx.abortSignal?.aborted) return undefined;
 			const started = epoch;
 			const current = models();
 			if (!current) return undefined;
-			const result = await generateSmartTitle(current, choice, excerpt, ctx.abortSignal);
+			const result = await generateSmartTitle(current, choice, excerpt, ctx.abortSignal, report);
 			return started === epoch && models() ? result : undefined;
 		},
 	};

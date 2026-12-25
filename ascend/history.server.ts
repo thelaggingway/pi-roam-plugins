@@ -21,13 +21,14 @@ import { readPi, renamePi } from "./history-pi.server.ts";
 import { defaults } from "./smart-config.ts";
 import { classifyChanges, validSmart } from "./smart-policy.ts";
 import { resolveTitleModel } from "./smart-title.server.ts";
-import type { TitleModel } from "./smart-title.ts";
+import { type TitleModel, titleIssues } from "./smart-title.ts";
 import { TriageStore } from "./triage.server.ts";
 import { smartAccess } from "./triage-agent.server.ts";
 
 type Root = Ctx<PiRoamPrincipal>;
 type Target = { person: PersonId; session: SessionId; acp: boolean };
 type Request = {
+	previewWorker?: SessionId;
 	includeAcpNames?: boolean;
 	id: string;
 	acp: boolean;
@@ -65,6 +66,16 @@ async function infer(
 	const remote = await root.get(SmartEngine, { session: engine });
 	return remote.infer(input, root);
 }
+// A review worker is never a new conversation or a change to the automation configuration.
+async function checkWorker(root: Root, person: PersonId, engine: SessionId, local: boolean) {
+	const access = await smartAccess(engine, root);
+	if (access.person !== person) throw denied();
+	if (local) {
+		const device = (await root.get(OneThing, { kind: ThisDevice.name })).thing.value;
+		if (!device || (await access.locationOf(engine))?.machine !== device)
+			throw invalid("args", "Select a private Pi session on This device.");
+	}
+}
 async function suggest(
 	runtime: ServerRuntime,
 	root: Root,
@@ -73,6 +84,7 @@ async function suggest(
 	thread: { name: string; seed: string; excerpt: string; labelContext?: string },
 	options: { titles: boolean; labels: boolean },
 	request = infer,
+	previewWorker?: SessionId,
 ) {
 	const cfg = validSmart(state.json) ?? defaults;
 	const { person, session, acp } = target;
@@ -90,14 +102,8 @@ async function suggest(
 	if (titles && !choice) notes.push("Check @qwen4-bless in Composer.");
 	if (!options.labels && !choice) return output;
 	if (acp && !cfg.engine) throw invalid("args", "Select a private local Pi worker first.");
-	const engine = (cfg.engine || session) as SessionId;
-	const access = await smartAccess(engine, root);
-	if (access.person !== person) throw denied();
-	if (cfg.engine) {
-		const device = (await root.get(OneThing, { kind: ThisDevice.name })).thing.value;
-		if (!device || (await access.locationOf(engine))?.machine !== device)
-			throw invalid("args", "Select a private Pi session on This device.");
-	}
+	const engine = (previewWorker || cfg.engine || session) as SessionId;
+	await checkWorker(root, person, engine, !!(previewWorker || cfg.engine));
 	const result = await request(root, engine, {
 		excerpt: redactSecrets(
 			thread.name === thread.seed && !thread.excerpt.includes(thread.seed)
@@ -111,14 +117,19 @@ async function suggest(
 	});
 	if (!result.ready) {
 		notes.push(
-			cfg.engine
-				? "Send a short message to the selected Pi worker with @qwen4-bless, then retry."
-				: "This session’s worker is not ready. Retry after its next reply.",
+			previewWorker || cfg.engine
+				? "The preview worker is no longer ready. Go back and choose a private Pi session that just answered."
+				: "This session is asleep. Go back and choose a recently active Pi session under Preview worker.",
 		);
 		return output;
 	}
 	if (choice) {
-		if (!result.title) notes.push("Qwen unavailable. Check the worker model.");
+		if (!result.title)
+			notes.push(
+				result.titleIssue
+					? titleIssues[result.titleIssue]
+					: "Qwen did not return a title. Check the preview worker.",
+			);
 		else if (result.title !== thread.name) output.title = result.title;
 	}
 	if (options.labels) {
@@ -169,6 +180,12 @@ export function createHistory(runtime: ServerRuntime, person: PersonId, request 
 	// Keep only proposed changes, never excerpts. Tokens are scoped to the requesting person and hold.
 	const pending = new Map<string, Proposal>();
 	return {
+		previewReady: ({ session }: { session: SessionId }, ctx: Context) =>
+			runtime.host.root(async (root) => {
+				await checkWorker(root, person, session, true);
+				// No choice, rules or content: the bridge checks readiness without calling a provider.
+				return (await infer(root, session, { excerpt: "" })).ready;
+			}, ctx),
 		previewSmart: (args: Request, ctx: Context) =>
 			runtime.host.root(async (root) => {
 				const target = { person, session: args.id as SessionId, acp: args.acp };
@@ -185,6 +202,7 @@ export function createHistory(runtime: ServerRuntime, person: PersonId, request 
 					thread,
 					args,
 					request,
+					args.acp ? undefined : args.previewWorker,
 				);
 				for (const [key, item] of pending) if (item.expires < Date.now()) pending.delete(key);
 				const token = title || suggested ? uuidv7() : "";
