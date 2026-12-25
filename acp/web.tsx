@@ -27,7 +27,7 @@ export default defineFacet((_host, self) => {
 		{
 			id: "acp.sessions",
 			title: "ACP sessions",
-			description: "Reference an ACP session in this workspace.",
+			description: "Reference an accessible ACP session here, in Global or in a project.",
 			category: "context",
 			surfaces: ["home", "session", "acp"],
 			inline: true,

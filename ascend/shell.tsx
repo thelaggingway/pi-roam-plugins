@@ -277,11 +277,13 @@ export function AscendShell({ route, focus, path }: AppProps<Spot>) {
 		ask: setAsked,
 	};
 	const shown = shownSession(at);
-	const phoneSession = narrow && !zen && shown !== undefined;
+	const shownAcpItem = shownAcp(at, pi);
+	const activeAcp = shownAcpItem && acp.items.find((item) => item.id === shownAcpItem.thing);
+	const phoneSession = narrow && !zen && (shown !== undefined || shownAcpItem !== undefined);
 	const [expanded, setExpanded] = useState(false);
 	const [reading, setReading] = useState(false);
 	const mainRef = useRef<HTMLElement>(null);
-	const routeKey = phoneSession ? `${shown}:${at.piece.join("/")}` : "";
+	const routeKey = phoneSession ? `${shown ?? shownAcpItem?.thing}:${at.piece.join("/")}` : "";
 	const [lastRoute, setLastRoute] = useState(routeKey);
 	if (lastRoute !== routeKey) {
 		setLastRoute(routeKey);
@@ -293,7 +295,6 @@ export function AscendShell({ route, focus, path }: AppProps<Spot>) {
 	const readMode = collapsed && mobile.reading && reading;
 	const thread = shown === undefined ? undefined : sessionById.get(shown);
 
-	const shownAcpItem = shownAcp(at, pi);
 	const activeTabId = shown ?? (shownAcpItem?.thing as unknown as SessionId | undefined);
 	const tabSpot = (id: SessionId): Spot => {
 		const acpMatch = acp.items.find((item) => item.id === (id as unknown as ThingId));
@@ -468,7 +469,7 @@ export function AscendShell({ route, focus, path }: AppProps<Spot>) {
 									setReading(false);
 								}}
 							>
-								<span>{thread?.name || "Session"}</span>
+								<span>{thread?.name || activeAcp?.name || "Session"}</span>
 								<ExpandMoreIcon />
 							</button>
 						) : null}
@@ -515,6 +516,8 @@ export function AscendShell({ route, focus, path }: AppProps<Spot>) {
 							</>
 						) : thread ? (
 							<SessionMenu session={thread} shell={shell} />
+						) : activeAcp ? (
+							<AcpSessionMenu item={activeAcp} shell={shell} />
 						) : null}
 					</header>
 				)}
@@ -527,7 +530,7 @@ export function AscendShell({ route, focus, path }: AppProps<Spot>) {
 							!collapsed ||
 							!mobile.reading ||
 							!(e.target instanceof HTMLElement) ||
-							!e.target.matches("[data-transcript-scroller]")
+							!e.target.matches("[data-transcript-scroller], [data-acp-transcript]")
 						)
 							return;
 						const scroller = e.target;
@@ -535,13 +538,15 @@ export function AscendShell({ route, focus, path }: AppProps<Spot>) {
 						if (away <= 16 && mobile.restore) setReading(false);
 						else if (
 							away > 190 &&
-							mainRef.current?.querySelector("[data-composer][data-empty]:not([data-keyboard-up])") &&
+							mainRef.current?.querySelector(
+								"[data-composer][data-empty]:not([data-keyboard-up]), [data-acp-empty]:not(:focus-within)",
+							) &&
 							(window.innerHeight > 380 || !mainRef.current.querySelector("[data-message]:focus"))
 						)
 							setReading(true);
 					}}
 					onFocusCapture={(e) => {
-						if (readMode && e.target.closest("[data-composer]")) setReading(false);
+						if (readMode && e.target.closest("[data-composer], [data-acp-composer]")) setReading(false);
 					}}
 				>
 					{main}
@@ -551,7 +556,9 @@ export function AscendShell({ route, focus, path }: AppProps<Spot>) {
 							className={styles.reply}
 							aria-label="Show composer"
 							onClick={() => {
-								const editor = mainRef.current?.querySelector<HTMLElement>("[data-message]");
+								const editor = mainRef.current?.querySelector<HTMLElement>(
+									"[data-message], [data-acp-prompt-input]",
+								);
 								setReading(false);
 								requestAnimationFrame(() => editor?.focus({ preventScroll: true }));
 							}}

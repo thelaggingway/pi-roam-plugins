@@ -9,7 +9,7 @@ import { type RailModel, type RailRow, RailRowView } from "@earendil-works/pi-ro
 import { type AcpSessionId, AcpSessionKind } from "./contract.ts";
 import styles from "./web.module.css";
 
-const SESSION_READ = ["session"] as const;
+const SESSION_READ = ["summary"] as const;
 
 /** Body rail section rendering ACP sessions in the rail's root workspace using `RailRowView`. */
 export function AcpSessionsRailSection({ root, model }: { readonly root: WorkspaceId; readonly model: RailModel }) {
@@ -53,7 +53,7 @@ export function AcpSessionRowMark({ row }: { readonly row: RailRow }) {
 function AcpSessionDot({ workspace, thing }: { readonly workspace: WorkspaceId; readonly thing: AcpSessionId }) {
 	const hold = useThing(AcpSessionKind, workspace, thing, SESSION_READ);
 	if (hold.kind !== "ready") return null;
-	const status = hold.held.data.session.status;
+	const status = hold.held.data.summary.status;
 	const dotClass =
 		status === "running"
 			? `${styles.railDot} ${styles.railDotRunning}`
@@ -74,6 +74,6 @@ export function AcpSessionRowLine({ row }: { readonly row: RailRow }) {
 function AcpSessionLineLabel({ workspace, thing }: { readonly workspace: WorkspaceId; readonly thing: AcpSessionId }) {
 	const hold = useThing(AcpSessionKind, workspace, thing, SESSION_READ);
 	if (hold.kind !== "ready") return null;
-	const { model, harness } = hold.held.data.session;
+	const { model, harness } = hold.held.data.summary;
 	return <span className={styles.muted}>{model || harness}</span>;
 }

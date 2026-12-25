@@ -7,10 +7,12 @@ import { Button, Stack, Text } from "@earendil-works/elanor-react";
 import {
 	ErrorLine,
 	type MakeProps,
+	PageConnection,
 	type ThingViewProps,
 	useAction,
 	useComponent,
 	useMakeState,
+	useRegistry,
 	useThings,
 } from "@earendil-works/pi-roam/v1/web";
 import { usePreference } from "@earendil-works/pi-roam/v1/web/preferences";
@@ -111,6 +113,10 @@ export function AcpSessionScreen(props: ThingViewProps<typeof AcpSessionKind, ty
 }
 function Session({ held, workspace }: ThingViewProps<typeof AcpSessionKind, typeof SESSION_READ>) {
 	const { session } = held.data;
+	const connection = useRegistry(PageConnection);
+	const offline = connection !== undefined && connection !== "connected";
+	const [controls, setControls] = useState(false);
+	const [extras, setExtras] = useState(false);
 	const operate = held.can.operate;
 	const stop = held.can.stop;
 	const promptAction = useAction(held);
@@ -147,7 +153,7 @@ function Session({ held, workspace }: ThingViewProps<typeof AcpSessionKind, type
 		controlAction.pending ||
 		promptAction.pending ||
 		["running", "waiting_permission", "waiting_elicitation"].includes(session.status);
-	const canSend = !busy && operate !== undefined && !!(promptText.trim() || files.length) && !reading;
+	const canSend = !offline && !busy && operate !== undefined && !!(promptText.trim() || files.length) && !reading;
 	const [suggest, setSuggest] = useState<{ start: number; end: number; index: number } | null>(null);
 	const Complete = useComponent(CompleteContext);
 	const [context, setContext] = useState<{ query: string; items: readonly Completion[] }>({ query: "", items: [] });
@@ -204,9 +210,9 @@ function Session({ held, workspace }: ThingViewProps<typeof AcpSessionKind, type
 	}
 	function matchCaret(el: HTMLTextAreaElement) {
 		const end = el.selectionStart;
-		const token = el.value.slice(0, end).match(/(?<!\S)@[a-z0-9.-]*$/i);
+		const token = el.value.slice(0, end).match(/(?<!\S)@[\p{L}\p{N}.:_~-]*$/iu);
 		setSuggest(
-			token && end === el.selectionEnd && !/[a-z0-9.-]/i.test(el.value[end] ?? "")
+			token && end === el.selectionEnd && !/[\p{L}\p{N}.:_~-]/iu.test(el.value[end] ?? "")
 				? { start: end - token[0].length, end, index: 0 }
 				: null,
 		);
@@ -312,6 +318,8 @@ function Session({ held, workspace }: ThingViewProps<typeof AcpSessionKind, type
 		<div
 			className={styles.sessionShell}
 			data-acp-session-screen=""
+			data-controls={controls || undefined}
+			data-extras={extras || undefined}
 			onKeyDown={(event) => {
 				if (
 					(event.ctrlKey || event.metaKey) &&
@@ -322,7 +330,15 @@ function Session({ held, workspace }: ThingViewProps<typeof AcpSessionKind, type
 			}}
 		>
 			{/* Header bar with status, folder, and model/thought_level/mode controls */}
-			<div className={styles.spaceBetween}>
+			<div className={`${styles.spaceBetween} ${styles.header}`}>
+				<button
+					type="button"
+					className={styles.mobileToggle}
+					aria-expanded={controls}
+					onClick={() => setControls(!controls)}
+				>
+					{controls ? "Close settings" : "Settings"}
+				</button>
 				<div className={styles.row}>
 					<span className={statusClass} data-acp-session-status={session.status}>
 						{session.status}
@@ -431,6 +447,7 @@ function Session({ held, workspace }: ThingViewProps<typeof AcpSessionKind, type
 				</div>
 			</div>
 
+			{offline && <output>Pi connection interrupted. Reconnecting… Check the last turn before resending.</output>}
 			{session.retryMessage ? (
 				<div className={styles.tosBanner} data-acp-retrying="">
 					<Text>{session.retryMessage}</Text>
@@ -496,7 +513,34 @@ function Session({ held, workspace }: ThingViewProps<typeof AcpSessionKind, type
 			) : null}
 
 			{/* Prompt Composer + Stop/Cancel */}
-			<div className={styles.composerBox}>
+			<div
+				className={styles.composerBox}
+				data-acp-composer=""
+				data-acp-empty={
+					operate &&
+					!busy &&
+					!extras &&
+					!files.length &&
+					!promptText &&
+					!reading &&
+					!notice &&
+					!controlAction.error &&
+					!promptAction.error
+						? ""
+						: undefined
+				}
+			>
+				{operate && (
+					<button
+						type="button"
+						className={styles.mobileToggle}
+						aria-label="Composer tools"
+						aria-expanded={extras}
+						onClick={() => setExtras(!extras)}
+					>
+						{extras ? "−" : "+"}
+					</button>
+				)}
 				{operate && (
 					<>
 						<input
@@ -623,13 +667,14 @@ function Session({ held, workspace }: ThingViewProps<typeof AcpSessionKind, type
 						e.preventDefault();
 						if (canSend) handleSend();
 					}}
-					placeholder="Ask the ACP agent… (Enter to send, Shift+Enter or Ctrl+Enter for new line)"
+					placeholder="Ask the ACP agent…"
+					title="Enter to send, Shift+Enter or Ctrl+Enter for new line"
 					rows={3}
 					value={promptText}
 				/>
-				<div className={styles.spaceBetween}>
+				<div className={styles.spaceBetween} data-acp-actions="">
 					{operate && (
-						<div className={styles.row}>
+						<div className={styles.row} data-acp-extras="">
 							{!reading && <BrowseContext workspace={workspace} surface="acp" insert={insertReference} />}
 							<button type="button" className={styles.action} disabled={reading} onClick={pasteText}>
 								Paste text
@@ -755,8 +800,23 @@ const SessionTranscript = memo(function SessionTranscript({
 	readonly items: readonly AcpTranscriptItem[];
 	quote: ((text: string) => void) | undefined;
 }) {
+	const scroller = useRef<HTMLDivElement>(null);
+	const following = useRef(true);
+	const last = items.at(-1);
+	// Follow streaming output only while the reader is already at the end.
+	useLayoutEffect(() => {
+		const el = scroller.current;
+		if (el && last && following.current) el.scrollTop = el.scrollHeight;
+	}, [last]);
 	return (
-		<div className={styles.transcript} data-acp-transcript="">
+		<div
+			ref={scroller}
+			className={styles.transcript}
+			data-acp-transcript=""
+			onScroll={({ currentTarget: el }) => {
+				following.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 16;
+			}}
+		>
 			{items.length === 0 ? (
 				<Text className={styles.muted}>Send a prompt to start working with this ACP agent.</Text>
 			) : (
@@ -784,7 +844,9 @@ const SessionTranscript = memo(function SessionTranscript({
 						<div className={styles.turnAssistant} data-acp-turn="assistant" key={item.id}>
 							{item.thought ? (
 								<details className={styles.thoughtBox} data-acp-thought="">
-									<summary>Thinking</summary>
+									<summary className={styles.preview}>
+										Thinking · {item.thought.trim().split("\n", 1)[0]?.slice(0, 150)}
+									</summary>
 									<div className={styles.thoughtContent}>{item.thought}</div>
 								</details>
 							) : null}
@@ -830,15 +892,13 @@ const SessionTranscript = memo(function SessionTranscript({
 
 function ToolCard({ tool }: { readonly tool: AcpToolCallItem }) {
 	return (
-		<div className={styles.toolCard} data-acp-tool-card={tool.id}>
-			<div className={styles.spaceBetween}>
-				<Text>
-					<strong>{tool.title}</strong>
-				</Text>
+		<details className={styles.toolCard} data-acp-tool-card={tool.id}>
+			<summary>
+				<span className={styles.preview}>{tool.title || "Tool"}</span>
 				<span className={styles.badge} data-acp-tool-status={tool.status}>
 					{tool.status}
 				</span>
-			</div>
+			</summary>
 			{tool.input ? <pre className={styles.diffBlock}>{tool.input}</pre> : null}
 			{tool.output ? <pre className={styles.diffBlock}>{tool.output}</pre> : null}
 			{tool.diffs.map((diff) => (
@@ -863,7 +923,7 @@ function ToolCard({ tool }: { readonly tool: AcpToolCallItem }) {
 					</pre>
 				</div>
 			))}
-		</div>
+		</details>
 	);
 }
 

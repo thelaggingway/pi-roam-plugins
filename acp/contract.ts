@@ -336,6 +336,7 @@ export const AcpSessionKind = acpPlugin.thing("session", {
 	input: AcpSessionInput,
 	state: {
 		session: AcpSessionState,
+		summary: obj({ harness: AcpHarness, folder: str(), model: str(), status: AcpSessionStatus, updatedAt: int() }),
 	},
 	methods: {
 		/** Sends a prompt turn to the ACP agent (reconnects via session/resume if idle or after crash). */
@@ -381,7 +382,7 @@ export const AcpSessionKind = acpPlugin.thing("session", {
 		fork: method(obj({}), obj({ acpSessionId: str() })),
 	},
 	ticks: {
-		read: { label: messages.message("tickRead"), gives: ["session"], atLeast: viewer },
+		read: { label: messages.message("tickRead"), gives: ["session", "summary"], atLeast: viewer },
 		stop: { label: messages.message("tickStop"), gives: ["read", "cancel"], atLeast: viewer },
 		operate: {
 			label: messages.message("tickOperate"),

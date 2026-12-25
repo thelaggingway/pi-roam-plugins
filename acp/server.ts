@@ -848,6 +848,11 @@ export default defineFacet((host) => {
 			};
 
 			return {
+				summary: () =>
+					objSelf.derive([rowWatch], ([page]) => {
+						const { harness, folder, model, status, updatedAt } = page.rows[0]?.session ?? emptySessionState();
+						return { harness, folder, model, status, updatedAt };
+					}),
 				session: () => objSelf.derive([rowWatch], ([page]) => page.rows[0]?.session ?? emptySessionState()),
 				prompt: async ({ text, images }, ctx) => {
 					const { state, runtimeCfg, liveGate } = await loadSessionAndProvider(ctx, { verifyFolder: true });

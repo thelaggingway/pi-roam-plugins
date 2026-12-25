@@ -63,7 +63,7 @@ export function acpStatusToState(status: AcpSessionStatus): "waiting" | "failed"
 	}
 }
 
-const SESSION_READ = ["session"] as const;
+const SESSION_READ = ["summary"] as const;
 
 const ANY_PLACE = {} as const;
 
@@ -224,7 +224,7 @@ const WatchAcpSession = memo(function WatchAcpSession({
 	readonly onReport: (id: string, meta: SessionMeta | undefined) => void;
 }) {
 	const hold = useThing(AcpSessionKind, workspace, thing as AcpSessionId, SESSION_READ);
-	const session = hold.kind === "ready" ? hold.held.data.session : undefined;
+	const session = hold.kind === "ready" ? hold.held.data.summary : undefined;
 	useEffect(() => {
 		if (session === undefined) return;
 		onReport(thing, {

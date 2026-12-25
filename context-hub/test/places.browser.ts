@@ -10,6 +10,7 @@ import {
 	DESKTOP,
 	openPage,
 	owner,
+	PHONE,
 	TEST_MODEL_PROVIDER,
 	testModelProvider,
 	thingsStore,
@@ -138,6 +139,13 @@ printf '%s\\n' '[{"id":9532,"full_name":"example/shop-portal","visibility":"priv
 				}
 			}, context);
 			await page.open("/?app=ascend.app");
+			await browser.click("aside [data-ascend-session]");
+			await browser.wait(`document.querySelector('aside [data-ascend-session][aria-current="page"]')`);
+			await browser.type("main [data-message]", ` @${harness}-chat`);
+			await browser.click(`[data-suggestion="${harness} chat"]`);
+			await browser.wait(
+				`document.querySelector('main [data-message]')?.textContent.includes('@acp:${harness}-chat')`,
+			);
 			await browser.click(`[data-ascend-acp="${id}"]`);
 			const input = "[data-acp-prompt-input]";
 			await browser.wait(`document.querySelector('${input}')`);
@@ -146,6 +154,7 @@ printf '%s\\n' '[{"id":9532,"full_name":"example/shop-portal","visibility":"priv
 			await browser.wait(`document.querySelector('${input}').value==='@github:example/shop-portal '`);
 			for (const [query, text] of [
 				["deploy-fix", "session:deploy-fix"],
+				[`acp:${harness}-chat`, `acp:${harness}-chat`],
 				["shop-portal", "project:shop-portal"],
 				["roam-threads", "roam:threads"],
 			]) {
@@ -188,6 +197,44 @@ printf '%s\\n' '[{"id":9532,"full_name":"example/shop-portal","visibility":"priv
 				await browser.call("Input.insertText", { text: "now" });
 				assert.ok(await browser.evaluate(`document.querySelector('${input}').value.endsWith('@${text} now')`));
 			}
+			await browser.size(PHONE);
+			await browser.wait(`document.querySelector('[data-mobile-thread] [data-acp-transcript]')`);
+			await browser.click('[aria-label="Composer tools"]');
+			await browser.wait(`document.querySelector('[data-acp-extras]').offsetHeight>0`);
+			await browser.click('[aria-label="Composer tools"]');
+			await browser.click("[data-acp-send]");
+			await browser.wait(`document.querySelector('[data-acp-tool-status="completed"]')`);
+			const height = await browser.evaluate<number>(`document.querySelector('[data-acp-transcript]').clientHeight`);
+			console.log("ACP mobile transcript height", height);
+			assert.ok(height > 640);
+			assert.equal(
+				await browser.evaluate(
+					`document.querySelector('[data-acp-tool-card]').open || document.querySelector('[data-acp-thought]').open`,
+				),
+				false,
+			);
+			await browser.click("[data-acp-tool-card] summary");
+			await browser.wait(`document.querySelector('[data-acp-tool-diff]').offsetHeight>0`);
+			await browser.wait(`document.querySelector('[data-acp-session-status="idle"]')`);
+			await browser.type(input, "Read this line. ".repeat(250));
+			await browser.click("[data-acp-send]");
+			await browser.wait(
+				`document.querySelectorAll('[data-acp-tool-card]').length===2 && document.querySelector('[data-acp-empty]')`,
+			);
+			// Allow the last streamed frame to settle before simulating a reader scrolling back.
+			await browser.wait(`document.querySelector('[data-acp-transcript]').scrollTop>200`);
+			await browser.evaluate(
+				`new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>{document.querySelector('[data-acp-transcript]').scrollTop=0;resolve(true)})))`,
+			);
+			await browser.wait(`document.querySelector('[data-reading] [data-acp-composer]')?.offsetHeight===0`);
+			const readingHeight = await browser.evaluate<number>(
+				`document.querySelector('[data-acp-transcript]').clientHeight`,
+			);
+			console.log("ACP reading height", readingHeight);
+			assert.ok(readingHeight > height);
+			await browser.click('[aria-label="Show composer"]');
+			await browser.wait(`document.activeElement===document.querySelector('${input}')`);
+			await browser.size(DESKTOP);
 		}
 		await page.open("/?app=ascend.app&modal=pi.chrome.me/github");
 		await browser.wait(`document.querySelector('[data-github-settings]')?.textContent.includes('1 repository')`);

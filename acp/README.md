@@ -76,3 +76,11 @@ node test/e2e-playwright.mjs  # Live Playwright Firefox E2E against a throwaway 
 ### Session discovery
 
 Context Hub can complete visible ACP session names in this workspace as `@acp:<slug>` and Pi sessions across projects as `@session:<slug>`. These are draft labels, not transcript imports, permissions or commands.
+
+### Mobile and references
+
+In Ascend on phones, tap the thread name for navigation, **Settings** for model, mode, folder and usage, or **+** for context, paste and attachments. Reading older messages folds an empty, idle composer when reading mode is enabled. Tap Reply to return. Thinking and individual tool calls start closed; expand them for streamed details and diffs. Permission and elicitation prompts remain separate and visible.
+
+Type `@` and at least two characters of a title to find visible ACP sessions here, in Global or in accessible projects. The ACP composer also accepts `@acp:` prefixes. A completion inserts a plain `@acp:<slug>` reference, not the transcript, access rights or a command.
+
+The rail reads a small `summary` under the same read permission instead of subscribing to every transcript. The page-to-Pi connection is separate from the CLI session. A disconnect can leave the outcome of an in-flight prompt unknown. Wait for reconnection and check the latest turn before resending. No prompt is automatically replayed by the UI.

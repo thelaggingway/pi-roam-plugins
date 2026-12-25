@@ -1,6 +1,7 @@
-import { PI_WORKSPACE } from "@earendil-works/pi-roam/v1";
-import { useThings, useWorkspace } from "@earendil-works/pi-roam/v1/web";
-import { useEffect, useRef } from "react";
+import { PI_WORKSPACE, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { Project } from "@earendil-works/pi-roam/v1/coding";
+import { useRolePlaces, useThings, useWorkspace } from "@earendil-works/pi-roam/v1/web";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { ContextItem, ContextReport, SourceProps } from "../context-hub/contract.web.ts";
 import { useAcpProviders } from "../shared/acp-providers.tsx";
 import { namedReferences } from "../shared/named-references.ts";
@@ -20,19 +21,63 @@ function useReferenceReport(report: SourceProps["report"], result: ContextReport
 	}, [report, result]);
 }
 
-export function AcpSessionSource({ workspace, report, query }: SourceProps) {
+type Entry = { id: string; name: string };
+type Publish = (workspace: WorkspaceId, rows: Entry[] | undefined) => void;
+function Directory({ workspace, publish }: { workspace: WorkspaceId; publish: Publish }) {
 	const sessions = useThings(workspace, { kind: AcpSessionKind });
-	const rows = sessions.kind === "ready" ? sessions.rows : [];
-	useReferenceReport(report, {
-		loading: sessions.kind === "loading",
-		items: namedReferences(
-			"acp",
-			"ACP sessions",
-			rows.filter((row) => !row.hidden).map((row) => ({ id: row.thing, name: row.name })),
-			query,
-		),
-	});
+	useEffect(() => {
+		publish(
+			workspace,
+			sessions.kind === "loading"
+				? undefined
+				: sessions.kind === "ready"
+					? sessions.rows.filter((row) => !row.hidden).map((row) => ({ id: row.thing, name: row.name }))
+					: [],
+		);
+	}, [workspace, publish, sessions]);
+	useEffect(() => () => publish(workspace, undefined), [workspace, publish]);
 	return null;
+}
+const ALL = {};
+export function AcpSessionSource({ workspace, report, query }: SourceProps) {
+	const root = useWorkspace(PI_WORKSPACE, INFO);
+	const pi = root.kind === "ready" ? root.held.data.info.workspace : PI_WORKSPACE;
+	const places = useRolePlaces(pi, ALL);
+	const scopes = new Set([workspace]);
+	if (root.kind === "ready") {
+		scopes.add(pi);
+		if (places.kind === "ready")
+			for (const row of places.rows) if (row.kind === Project.name) scopes.add(row.workspace);
+	}
+	const [directory, setDirectory] = useState(() => new Map<WorkspaceId, Entry[]>());
+	const publish = useCallback<Publish>(
+		(scope, rows) =>
+			setDirectory((old) => {
+				if (JSON.stringify(old.get(scope)) === JSON.stringify(rows)) return old;
+				const next = new Map(old);
+				if (rows) next.set(scope, rows);
+				else next.delete(scope);
+				return next;
+			}),
+		[],
+	);
+	const entries = new Map<string, Entry>();
+	for (const scope of scopes) for (const row of directory.get(scope) ?? []) entries.set(row.id, row);
+	const names = namedReferences("acp", "ACP sessions", [...entries.values()], query.replace(/^acp:/i, ""));
+	useReferenceReport(report, {
+		loading: [...scopes].some((scope) => !directory.has(scope)),
+		items: names.map((item) => ({
+			...item,
+			alias: query.toLowerCase().startsWith("acp:") ? `acp:${item.alias}` : item.alias,
+		})),
+	});
+	return (
+		<>
+			{[...scopes].map((scope) => (
+				<Directory key={scope} workspace={scope} publish={publish} />
+			))}
+		</>
+	);
 }
 
 export function AcpModelSource({ report }: SourceProps) {

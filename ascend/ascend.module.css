@@ -3659,6 +3659,10 @@ html:not([data-ascend-shell]) .appearance {
 .reply {
 	display: none;
 }
+.column[data-mobile-thread] .acpMain {
+	padding: 0;
+}
+.column[data-reading] .main:has([data-acp-empty]:not(:focus-within)),
 .column[data-reading]:is([data-manual-reply], :has([data-transcript-to-end][data-shown]))
 	.main:has([data-composer][data-empty]:not([data-keyboard-up])):not(
 		:has(
@@ -3669,6 +3673,7 @@ html:not([data-ascend-shell]) .appearance {
 				[data-roam-todos-toggle][aria-expanded="true"]
 			)
 	) {
+	& [data-acp-empty],
 	& [data-composer][data-empty] > :is([data-composer-field], [data-composer-footer]) {
 		display: none;
 	}
