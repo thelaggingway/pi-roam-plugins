@@ -65,3 +65,57 @@ it("completes saved aliases in the typed @ menu on Home and in a native session 
 		await page.close(context);
 	}
 });
+
+it("keeps the last of 24 favorites and the footer reachable in constrained popovers", async () => {
+	const page = await openPage({ plugins: [".", TEST_MODEL_PROVIDER], as: owner, viewport: DESKTOP }, context);
+	const { server, browser } = page;
+	try {
+		const store = await thingsStore(server.host, context);
+		const provider = await testModelProvider(server, { workspace: store.pi, by: page.as }, context);
+		await (await server.client(page.as, context)).root(async (ctx) => {
+			const prefs = await ctx.get(MyPreferences, { key: Presets.name });
+			await prefs.set(
+				{
+					version: Presets.version,
+					value: Array.from({ length: 24 }, (_, i) => ({
+						provider,
+						alias: `long-example-alias-${i}`,
+						model: "faux-thinking",
+						thinking: "high",
+					})),
+				},
+				ctx,
+			);
+		}, context);
+		await page.open("/?app=ascend.app");
+		await browser.click("main [data-providers-model-trigger]");
+		await browser.click('[data-picker-tab="favorites"]');
+		await browser.wait(`document.querySelectorAll('[data-providers-model="faux-thinking"]').length===24`);
+		for (const [width, height] of [
+			[520, 460],
+			[380, 325],
+			[300, 175],
+		]) {
+			await browser.evaluate(
+				`(() => {const popup=document.querySelector('[data-composer-model-picker]'); popup.style.setProperty('--available-height','${height}px');popup.style.setProperty('--available-width','${width}px');})()`,
+			);
+			await browser.wait(`document.querySelector('[data-composer-model-picker]').offsetHeight<=${height}`);
+			const ok = await browser.evaluate(`(() => {
+ const popup=document.querySelector('[data-composer-model-picker]'),panel=popup.firstElementChild,list=popup.querySelector('[data-providers-models]'),link=popup.querySelector('a'),last=list.querySelectorAll('[data-providers-model]')[23];
+ const fits=(inner,outer)=>{const a=inner.getBoundingClientRect(),b=outer.getBoundingClientRect();return a.top>=b.top-1&&a.bottom<=b.bottom+1&&a.left>=b.left-1&&a.right<=b.right+1};
+ list.scrollTop=list.scrollHeight;last.scrollIntoView({block:'nearest'});
+ const reachable=fits(last,list)&&fits(last,popup);
+ link.scrollIntoView({block:'nearest'});
+ return {reachable,footer:fits(link,popup),horizontal:panel.scrollWidth<=panel.clientWidth+1&&list.scrollWidth<=list.clientWidth+1,ordinary:${height}<300||panel.scrollHeight<=panel.clientHeight+1};})()`);
+			assert.deepEqual(
+				ok,
+				{ reachable: true, footer: true, horizontal: true, ordinary: true },
+				`${width}x${height}: ${JSON.stringify(ok)}`,
+			);
+		}
+		assert.deepEqual(browser.errors, []);
+		assert.deepEqual(server.pageErrors, []);
+	} finally {
+		await page.close(context);
+	}
+});

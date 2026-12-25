@@ -52,7 +52,7 @@ import { SessionAutoContinue } from "../auto-continue/contract.ts";
 import { AutomationsHub } from "../automations/contract.ts";
 import { formatTimestampInZone } from "../automations/schedule.ts";
 import { SessionCheckpoints } from "../checkpoints/contract.ts";
-import { Presets } from "../composer/presets.ts";
+import { choiceOf, Presets } from "../composer/presets.ts";
 import { type InstaboxMachineInput, InstaboxMachineKind } from "../fleet-instabox/contract.ts";
 import { GuardrailsHub, SessionGuardrails } from "../guardrails/contract.ts";
 import { SessionStats, StatsHistory } from "../stats/contract.ts";
@@ -172,6 +172,32 @@ export function createV1HttpHandler(deps: {
 	readonly basePath: string;
 }): (req: HttpRequest, ctx: Context) => Promise<HttpResponse> {
 	const limiter = new KeyRateLimiter();
+	// Resolve labels with exactly the same provider visibility as GET /models.
+	async function visibleModels(ctx: Ctx<PiRoamPrincipal>, workspace: WorkspaceId, queryText = "") {
+		const sm = await ctx.get(SessionModels, { workspace, agents: "new" });
+		let allowedProviders = new Set<string>();
+		try {
+			await until(sm.complete, (done) => done === true, ctx).catch(() => {});
+			const w = await sm.listed.watch(ctx);
+			allowedProviders = new Set(w.value.rows.map((p) => p.provider));
+			await w.stop();
+		} finally {
+			sm.release();
+		}
+		const rt = deps.getRuntime();
+		if (!rt || allowedProviders.size === 0) return [];
+		const allRows = await rt.host.root(async (serverCtx) => {
+			const ssm = await serverCtx.get(SessionModels, { workspace, agents: "new" });
+			try {
+				await until(ssm.complete, (done) => done === true, serverCtx).catch(() => {});
+				if (!ssm.list) return [];
+				return await ssm.list(queryText ? { query: queryText } : {}, serverCtx);
+			} finally {
+				ssm.release();
+			}
+		}, ctx);
+		return allRows.filter((p) => allowedProviders.has(p.provider));
+	}
 
 	const matchRoute = (method: string, subPath: string): RouteMatchResult | null => {
 		const clean = subPath.replace(/\/+$/, "") || "/";
@@ -251,31 +277,9 @@ export function createV1HttpHandler(deps: {
 					const workspace = (req.query.get("workspace")?.trim() || pi) as WorkspaceId;
 					const providerFilter = (req.query.get("provider") || "").trim().toLowerCase();
 					const queryText = (req.query.get("query") || "").trim();
-					const sm = await ctx.get(SessionModels, { workspace, agents: "new" });
-					let allowedProviders = new Set<string>();
-					try {
-						await until(sm.complete, (done) => done === true, ctx).catch(() => {});
-						const w = await sm.listed.watch(ctx);
-						allowedProviders = new Set(w.value.rows.map((p) => p.provider));
-						await w.stop();
-					} finally {
-						sm.release();
-					}
-					const rt = deps.getRuntime();
-					if (!rt || allowedProviders.size === 0) return [];
-					const allRows = await rt.host.root(async (serverCtx) => {
-						const ssm = await serverCtx.get(SessionModels, { workspace, agents: "new" });
-						try {
-							await until(ssm.complete, (done) => done === true, serverCtx).catch(() => {});
-							if (!ssm.list) return [];
-							return await ssm.list(queryText ? { query: queryText } : {}, serverCtx);
-						} finally {
-							ssm.release();
-						}
-					}, ctx);
+					const allRows = await visibleModels(ctx, workspace, queryText);
 					return allRows
 						.filter((p) => {
-							if (!allowedProviders.has(p.provider)) return false;
 							if (!providerFilter) return true;
 							return (
 								p.provider.toLowerCase() === providerFilter ||
@@ -307,7 +311,16 @@ export function createV1HttpHandler(deps: {
 				run: async (ctx) => {
 					const pref = await ctx.get(MyPreferences, { key: Presets.name });
 					try {
-						return readPreferenceValue(Presets, pref.current.value);
+						const presets = readPreferenceValue(Presets, pref.current.value);
+						const rows = await visibleModels(ctx, await resolvePiRoot(ctx)).catch(() => []);
+						return presets.map((p) => {
+							const choice = choiceOf(p, rows);
+							const modelName =
+								choice &&
+								rows.find((row) => row.provider === choice.provider)?.models.find((m) => m.model === p.model)
+									?.name;
+							return { ...p, modelName: modelName ?? p.model };
+						});
 					} finally {
 						pref.release();
 					}

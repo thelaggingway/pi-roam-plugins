@@ -157,6 +157,10 @@ describe("roam-api v1 HTTP orchestration, security, and MCP client", () => {
 		const presets = (await orchClient.get("/presets")) as ApiOk<unknown[]>;
 		assert.equal(presets.ok, true);
 		assert.ok(Array.isArray(presets.data));
+		for (const preset of presets.data as { model: string; modelName: string }[]) {
+			assert.equal(typeof preset.model, "string");
+			assert.equal(preset.modelName, preset.model, "missing provider falls back to the saved ID");
+		}
 
 		const guardPresets = (await orchClient.get("/guardrails/presets")) as ApiOk<unknown[]>;
 		assert.equal(guardPresets.ok, true);

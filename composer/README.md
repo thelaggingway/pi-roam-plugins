@@ -17,3 +17,7 @@ The picker, preset editor, @ menu and explicit inline Apply actions use current 
 ### Live preset names
 
 Native favorites, the @ menu, inline suggestions, Apply and Context Hub resolve model display names from the current session or new-session workspace. Search by the saved alias, the displayed name or its hyphenated form. Context pins, existing shortcuts and routing IDs remain stable: selecting a suggestion inserts the saved alias. New starred models use the current name for the suggested alias. If the matching provider isn't available, the saved ID is shown rather than a name from another provider.
+
+### Constrained popovers
+
+The picker uses the available width and height on the selected side of the trigger. Tabs, search and footer stay outside the scrolling model list. Below 420px the effort pills can occupy a second line. If the controls and one row cannot fit together, the entire panel can also scroll. Run `npm run test:context` with `CHROMIUM_BIN` set to exercise 24 favorites at normal, narrow and short sizes.
