@@ -93,18 +93,19 @@ export function History({ shell, config, back, preview, apply }: Props) {
 		setPage(0);
 		setProgress("");
 	};
-	const run = async () => {
-		if (running.current || busy || !chosen.length) return;
+	const run = async (single?: Review) => {
+		const batch = single ? [single] : chosen;
+		if (running.current || busy || !batch.length || !batch.every(selectable)) return;
 		running.current = true;
 		setBusy(true);
 		setStopping(false);
-		reset();
+		if (!reviews) reset();
 		const results = reviews ? [...reviews] : [];
 		let count = 0;
-		for (const row of chosen) {
+		for (const row of batch) {
 			if (!running.current) break;
 			setProgress(
-				`${reviews ? "Applying" : "Previewing"} ${count + 1} of ${chosen.length} · ${row.name.slice(0, 80)}`,
+				`${reviews ? "Applying" : "Previewing"} ${count + 1} of ${batch.length} · ${row.name.slice(0, 80)}`,
 			);
 			const token = row.proposal?.token;
 			const result = await action.run(async (ctx) => {
@@ -129,13 +130,18 @@ export function History({ shell, config, back, preview, apply }: Props) {
 				result.kind === "done"
 					? result.value
 					: { ...row, error: result.kind === "failed" ? result.error : "Busy. Please try again." };
-			if (reviews) results[results.indexOf(row)] = next;
-			else results.push(next);
+			if (reviews) {
+				results[results.indexOf(row)] = next;
+				choose([row], false);
+			} else results.push(next);
 			setReviews([...results]);
 			count++;
 		}
+		const summary = reviews
+			? `${results.filter((row) => row.applied).length} applied across ${results.length} rows`
+			: `${count} of ${batch.length} processed`;
 		setProgress(
-			`${count < chosen.length ? "Stopped · " : ""}${count} of ${chosen.length} processed · ${results.filter((row) => row.applied).length} applied · ${results.filter((row) => row.error).length} errors`,
+			`${count < batch.length ? "Stopped · " : ""}${summary} · ${results.filter((row) => row.error).length} errors`,
 		);
 		running.current = false;
 		setBusy(false);
@@ -214,7 +220,7 @@ export function History({ shell, config, back, preview, apply }: Props) {
 				)}
 				{reviews && (
 					<p className={styles.quietLine}>
-						Check each proposal you want to apply. Going back discards unapplied proposals.
+						Apply a proposal directly or check rows to apply together. Going back discards unapplied proposals.
 					</p>
 				)}
 				{!busy && (
@@ -236,40 +242,78 @@ export function History({ shell, config, back, preview, apply }: Props) {
 							Clear all
 						</Button>
 						<span>
-							{matches.length} matched · {chosen.length} selected across all pages and searches
+							{reviews
+								? `${reviews.filter(selectable).length} ready of ${reviews.length}`
+								: `${matches.length} matched`}{" "}
+							· {chosen.length} selected across all pages and searches
 						</span>
 					</div>
 				)}
 				{(!busy || reviews) && (
 					<div className={css.rows} key={`${index}:${!!reviews}:${query}`}>
-						{visible.map((row) => (
-							<label key={row.key} className={css.row}>
-								<input
-									type="checkbox"
-									disabled={busy || !selectable(row)}
-									checked={selected.has(row.key)}
-									onChange={(event) => choose([row], event.currentTarget.checked)}
-								/>
-								<span>
-									<small>
-										{row.acp ? "ACP" : "Pi"} · {row.projectName || "Global"} ·{" "}
-										{new Date(row.at).toLocaleDateString()}
-									</small>
-									<b>{row.proposal?.name || row.name}</b>
-									<span className={styles.quietLine}>{tags(row.labels) || "No labels"}</span>
-									{row.proposal && (
-										<>
-											{row.proposal.title && <b>New title: {row.proposal.title}</b>}
-											{labels && <span>Final labels: {tags(row.proposal.labels) || "None"}</span>}
-											{row.proposal.note && <span>{row.proposal.note}</span>}
-											{!row.proposal.token && !row.proposal.note && <span>No changes</span>}
-										</>
+						{visible.map((row) => {
+							const ready = selectable(row);
+							const Line = ready ? "label" : "div";
+							return (
+								<div key={row.key} className={css.item}>
+									<Line className={css.row}>
+										{ready ? (
+											<input
+												type="checkbox"
+												aria-label={`Select ${row.name}`}
+												disabled={busy}
+												checked={selected.has(row.key)}
+												onChange={(event) => choose([row], event.currentTarget.checked)}
+											/>
+										) : null}
+										<span>
+											{!ready && (
+												<strong>
+													{row.applied
+														? "Applied"
+														: row.error
+															? "Failed"
+															: reviews
+																? "No change to apply"
+																: "ACP requires a private Pi worker"}
+												</strong>
+											)}
+											<small>
+												{row.acp ? "ACP" : "Pi"} · {row.projectName || "Global"} ·{" "}
+												{new Date(row.at).toLocaleDateString()}
+											</small>
+											<b>{(row.applied && row.proposal?.title) || row.proposal?.name || row.name}</b>
+											<span className={styles.quietLine}>
+												{tags(row.applied && row.proposal ? row.proposal.labels : row.labels) ||
+													"No labels"}
+											</span>
+											{row.proposal && !row.applied && (
+												<>
+													{row.proposal.title && <b>New title: {row.proposal.title}</b>}
+													{labels && row.proposal.token && (
+														<span>Final labels: {tags(row.proposal.labels) || "None"}</span>
+													)}
+													{row.proposal.note && <span>{row.proposal.note}</span>}
+												</>
+											)}
+
+											<ErrorLine text={row.error} />
+										</span>
+									</Line>
+									{reviews && ready && (
+										<Button
+											type="button"
+											density="compact"
+											hierarchy="secondary"
+											disabled={busy}
+											onClick={() => void run(row)}
+										>
+											{row.proposal?.title ? (labels ? "Apply changes" : "Apply title") : "Apply labels"}
+										</Button>
 									)}
-									{row.applied && <b>Applied</b>}
-									<ErrorLine text={row.error} />
-								</span>
-							</label>
-						))}
+								</div>
+							);
+						})}
 					</div>
 				)}
 				{!busy && pages > 1 && (

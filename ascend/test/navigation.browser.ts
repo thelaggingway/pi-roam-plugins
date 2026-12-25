@@ -790,6 +790,11 @@ it("edits smart label descriptions without enabling external requests", async ()
 		await browser.wait(
 			`document.querySelector('[data-ascend-history]')?.innerText.includes('No completed exchange')`,
 		);
+		await browser.wait(`document.querySelector('[data-ascend-history]')?.innerText.includes('No change to apply')`);
+		assert.equal(
+			await browser.evaluate(`document.querySelectorAll('[data-ascend-history] input[type=checkbox]').length`),
+			0,
+		);
 	} finally {
 		await page.close(context);
 	}

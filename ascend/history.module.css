@@ -9,12 +9,28 @@
 	max-block-size: 28dvh;
 	overflow: auto;
 }
+.item {
+	border-block-start: 1px solid var(--semantic-color-text-secondary);
+	padding: 6px 0;
+}
 .row {
 	display: flex;
 	align-items: start;
 	gap: 8px;
-	padding: 8px 0;
-	border-block-start: 1px solid var(--semantic-color-text-secondary);
+	padding: 6px 0;
+}
+.row:has(input:enabled),
+.row input:enabled {
+	cursor: pointer;
+}
+.row input[type="checkbox"] {
+	flex: none;
+	inline-size: 20px;
+	block-size: 20px;
+	margin: 0;
+}
+.row:has(input:checked) {
+	background: color-mix(in srgb, currentColor 8%, transparent);
 }
 .row > span {
 	display: grid;
