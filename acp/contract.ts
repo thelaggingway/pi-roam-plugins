@@ -23,8 +23,10 @@ import {
 	viewer,
 } from "@earendil-works/pi-roam/v1";
 import { MachineId } from "@earendil-works/pi-roam/v1/environments";
+import { Preset } from "../composer/presets.ts";
 import { maxBytes, maxFiles, maxPrompt } from "./attachments.ts";
 import { messages } from "./messages.ts";
+import { DelegationInfo } from "./orchestration.ts";
 import { acpPlugin } from "./plugin.ts";
 
 export { messages } from "./messages.ts";
@@ -341,9 +343,15 @@ export const AcpSessionKind = acpPlugin.thing("session", {
 	methods: {
 		/** Sends a prompt turn to the ACP agent (reconnects via session/resume if idle or after crash). */
 		prompt: method(
-			obj({ text: str({ min: 1, max: maxPrompt }), images: opt(arr(AcpImage, { max: maxFiles })) }),
+			obj({
+				text: str({ min: 1, max: maxPrompt }),
+				images: opt(arr(AcpImage, { max: maxFiles })),
+				delegate: opt(bool()),
+			}),
 			AcpSessionState,
 		),
+		proposals: method(obj({}), DelegationInfo),
+		decide: method(obj({ id: str({ max: 80 }), allow: bool(), target: opt(Preset) }), nul()),
 		/** Cancels any active turn and answers pending permission/elicitation requests as cancelled. */
 		cancel: method(obj({}), AcpSessionState),
 		/** Responds to a live `session/request_permission` prompt (including `interaction_*` questions). */
@@ -389,6 +397,8 @@ export const AcpSessionKind = acpPlugin.thing("session", {
 			gives: [
 				"stop",
 				"prompt",
+				"proposals",
+				"decide",
 				"respondPermission",
 				"respondElicitation",
 				"setModel",

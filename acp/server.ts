@@ -36,7 +36,7 @@ import {
 	type WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
 import { type MachineId, ThisDevice } from "@earendil-works/pi-roam/v1/environments";
-import { ServerRuntime, setRowFacts, Things, thingServer } from "@earendil-works/pi-roam/v1/server";
+import { ServerRuntime, serveRequestTypes, setRowFacts, Things, thingServer } from "@earendil-works/pi-roam/v1/server";
 import { MachineConnections, reachMachine } from "@earendil-works/pi-roam/v1/server/environments";
 import { placeReachNow, reachablePath } from "@earendil-works/pi-roam/v1/server/files";
 import { Secrets, valueUnavailable, withSecret } from "@earendil-works/pi-roam/v1/server/secrets";
@@ -49,7 +49,10 @@ import {
 } from "./acp/harness.ts";
 import { redactSecrets } from "./acp/redact.ts";
 import { AcpProviderKind, type AcpSessionId, AcpSessionKind, type AcpSessionState } from "./contract.ts";
+import { AcpInbox } from "./inbox.server.ts";
+import { AcpApprovalRequest } from "./inbox.ts";
 import { messages } from "./messages.ts";
+import { Delegation } from "./orchestration.server.ts";
 import { acpPlugin } from "./plugin.ts";
 import { AcpSmartHook } from "./smart.server.ts";
 import { AcpStore, emptyProviderInfo, emptySessionState, type StoredProviderRecord, serveAcpStore } from "./store.ts";
@@ -99,16 +102,53 @@ const AcpHostBridge = acpPlugin.local("host-bridge", {
 	},
 });
 
-export default defineFacet((host) => {
+export default defineFacet((host, self) => {
 	serveAcpStore(host);
+	// Native Pi Roam Inbox request type for pending ACP permissions/elicitation (strict single owner for Antigravity).
+	serveRequestTypes(self, [AcpApprovalRequest]);
 
 	let activeStore: import("@earendil-works/pi-roam/v1").Reference<typeof AcpStore> | undefined;
+	let activeRuntimeHost: (() => import("@earendil-works/pi-roam/v1").Host<PiRoamPrincipal> | undefined) | undefined;
 
+	const teams = new Map<string, Delegation>();
+	const prompting = new Set<string>();
+	const inbox = new AcpInbox({
+		store: () => activeStore,
+		runtimeHost: () => activeRuntimeHost?.(),
+		active: (sessionThing) => supervisor.hasActiveProcess(sessionThing),
+		respondPermission: async (sessionThing, requestId, answer, ctx) => {
+			const store = await ctx.get(AcpStore, {});
+			let sessionRec: import("./store.ts").StoredSessionRecord | null = null;
+			try {
+				sessionRec = await store.getSession({ thing: sessionThing }, ctx);
+			} finally {
+				store.release();
+			}
+			if (!sessionRec) throw new Error("session not found");
+			const next = await supervisor.respondPermission(sessionThing, requestId, answer);
+			await syncSessionFacts(sessionThing as AcpSessionId, next, ctx);
+			return next;
+		},
+		respondElicitation: async (sessionThing, requestId, answer, ctx) => {
+			const store = await ctx.get(AcpStore, {});
+			let sessionRec: import("./store.ts").StoredSessionRecord | null = null;
+			try {
+				sessionRec = await store.getSession({ thing: sessionThing }, ctx);
+			} finally {
+				store.release();
+			}
+			if (!sessionRec) throw new Error("session not found");
+			const next = await supervisor.respondElicitation(sessionThing, requestId, answer);
+			await syncSessionFacts(sessionThing as AcpSessionId, next, ctx);
+			return next;
+		},
+	});
 	const supervisor = new AcpSupervisor({
 		saveSession: async (thing, state) => {
 			if (!activeStore) return;
 			try {
 				await activeStore.saveSession({ thing, session: state }, BACKGROUND_CONTEXT);
+				inbox.note(thing, state);
 			} catch {
 				// Ignore late flush if session was deleted concurrently.
 			}
@@ -159,11 +199,16 @@ export default defineFacet((host) => {
 		self.open(
 			async () => {
 				activeStore = storeRef;
+				activeRuntimeHost = () => runtimeReg.value?.host;
 			},
 			() => {
 				if (activeStore === storeRef) {
 					activeStore = undefined;
 				}
+				activeRuntimeHost = undefined;
+				for (const group of teams.values()) group.close();
+				teams.clear();
+				inbox.close();
 				void supervisor.closeAll();
 			},
 		);
@@ -803,6 +848,8 @@ export default defineFacet((host) => {
 			}
 		},
 		deleted: async (thing, ctx) => {
+			teams.get(thing)?.close();
+			teams.delete(thing);
 			await supervisor.closeSession(thing);
 			const store = await ctx.get(AcpStore, {});
 			try {
@@ -854,40 +901,98 @@ export default defineFacet((host) => {
 						return { harness, folder, model, status, updatedAt };
 					}),
 				session: () => objSelf.derive([rowWatch], ([page]) => page.rows[0]?.session ?? emptySessionState()),
-				prompt: async ({ text, images }, ctx) => {
-					const { state, runtimeCfg, liveGate } = await loadSessionAndProvider(ctx, { verifyFolder: true });
-					const next = await supervisor.prompt(
-						thing,
-						runtimeCfg,
-						state,
-						text,
-						liveGate,
-						async (metrics) => {
-							await bridge.recordStats(metrics, ctx);
-						},
-						images,
-					);
-					await syncSessionFacts(thing, next, ctx);
-					const last = next.transcript.at(-1);
-					if (
-						caller.kind === "person" &&
-						next.status === "idle" &&
-						last?.role === "assistant" &&
-						last.status === "done" &&
-						last.id !== state.transcript.at(-1)?.id
-					) {
-						try {
-							const hook = await ctx.get(AcpSmartHook, {}, { readyTimeout: 100 });
+				proposals: async () => {
+					const group = teams.get(thing);
+					if (!group || caller.kind !== "person" || caller.person !== group.person)
+						return { active: false, children: [], pending: [] };
+					return group.info();
+				},
+				decide: async ({ id, allow, target }, ctx) => {
+					const group = teams.get(thing);
+					if (!group || caller.kind !== "person" || caller.person !== group.person)
+						throw invalid("args", "No active delegation for this person.");
+					if (!id && !allow) {
+						group.close();
+						return null;
+					}
+					const { state, provider } = await loadSessionAndProvider(ctx, { verifyFolder: allow });
+					if (provider.ownerPerson !== caller.person) throw invalid("args", "Provider owner required.");
+					await group.decide(ctx, workspace, state.folder, id, allow, target);
+					return null;
+				},
+				prompt: async ({ text, images, delegate }, ctx) => {
+					if (prompting.has(thing)) throw invalid("args", "A prompt is already in progress.");
+					prompting.add(thing);
+					let group: Delegation | undefined;
+					try {
+						const { state, runtimeCfg, liveGate, provider } = await loadSessionAndProvider(ctx, {
+							verifyFolder: true,
+						});
+						let runtimeCfgForTurn = runtimeCfg;
+						if (delegate) {
+							if (
+								caller.kind !== "person" ||
+								caller.person !== provider.ownerPerson ||
+								provider.harness === "custom"
+							)
+								throw invalid(
+									"args",
+									"Delegation is only available to the signed-in owner of a supported provider.",
+								);
+							if (
+								state.status !== "idle" ||
+								(state.acpSessionId && !state.capabilities.resumeSession && !state.capabilities.loadSession)
+							)
+								throw invalid("args", "Start a fresh idle session with a client that supports MCP and resume.");
+							const existing = teams.get(thing);
+							group = existing?.person === caller.person ? existing : new Delegation(caller.person);
+							teams.set(thing, group);
+							// Standard ACP negotiates MCP servers only on session/new or resume/load.
+							await supervisor.closeSession(thing);
+							runtimeCfgForTurn = { ...runtimeCfg, mcpServers: [await group.open()] };
+						}
+						const next = await supervisor.prompt(
+							thing,
+							runtimeCfgForTurn,
+							state,
+							text,
+							liveGate,
+							async (metrics) => {
+								await bridge.recordStats(metrics, ctx);
+							},
+							images,
+						);
+						await syncSessionFacts(thing, next, ctx);
+						const last = next.transcript.at(-1);
+						if (
+							caller.kind === "person" &&
+							next.status === "idle" &&
+							last?.role === "assistant" &&
+							last.status === "done" &&
+							last.id !== state.transcript.at(-1)?.id
+						) {
 							try {
-								await hook.completed({ person: caller.person, id: thing, revision: last.id }, ctx);
-							} finally {
-								hook.release();
+								const hook = await ctx.get(AcpSmartHook, {}, { readyTimeout: 100 });
+								try {
+									await hook.completed({ person: caller.person, id: thing, revision: last.id }, ctx);
+								} finally {
+									hook.release();
+								}
+							} catch {
+								// Optional integration; never turn a completed prompt into a failure.
 							}
-						} catch {
-							// Optional integration; never turn a completed prompt into a failure.
+						}
+						return next;
+					} finally {
+						try {
+							if (group) {
+								group.close();
+								await supervisor.closeSession(thing);
+							}
+						} finally {
+							prompting.delete(thing);
 						}
 					}
-					return next;
 				},
 				// Keep `cancel` open to anyone with the session's `stop` tick (no owner block!).
 				cancel: async (_args, ctx) => {
@@ -895,6 +1000,7 @@ export default defineFacet((host) => {
 					if (!sessionRec) {
 						throw invalid("args", `acp: session ${thing} not found`);
 					}
+					teams.get(thing)?.close();
 					const next = await supervisor.cancel(thing, sessionRec.session);
 					await syncSessionFacts(thing, next, ctx);
 					return next;

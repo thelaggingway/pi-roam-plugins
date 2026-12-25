@@ -12,6 +12,7 @@ import {
 	useAction,
 	useComponent,
 	useMakeState,
+	useMe,
 	useRegistry,
 	useThings,
 } from "@earendil-works/pi-roam/v1/web";
@@ -19,6 +20,7 @@ import { usePreference } from "@earendil-works/pi-roam/v1/web/preferences";
 import { memo, useCallback, useId, useLayoutEffect, useRef, useState } from "react";
 import { acpKey, Presets } from "../composer/presets.ts";
 import { BrowseContext, CompleteContext, type Completion } from "../context-hub/contract.web.ts";
+import { Activity } from "./activity.tsx";
 import { checkFiles, preparePrompt, quoteDraft } from "./attachments.ts";
 import {
 	type AcpPendingElicitation,
@@ -27,9 +29,11 @@ import {
 	AcpProviderKind,
 	type AcpSessionInput,
 	type AcpSessionKind,
-	type AcpToolCallItem,
 	type AcpTranscriptItem,
 } from "./contract.ts";
+import { Delegates } from "./delegates.tsx";
+import { useFollowUps } from "./follow-ups.tsx";
+import { SessionSheet } from "./session-sheet.tsx";
 import styles from "./web.module.css";
 
 export const SESSION_READ = ["session"] as const;
@@ -109,20 +113,27 @@ export function AcpSessionMake({ workspace, blocked, onState }: MakeProps<AcpSes
 
 /** Main interactive ACP session view. */
 export function AcpSessionScreen(props: ThingViewProps<typeof AcpSessionKind, typeof SESSION_READ>) {
-	return <Session key={props.thing} {...props} />;
+	const me = useMe();
+	const draftKey =
+		me?.kind === "person" && props.held.can.operate ? JSON.stringify([me.person, props.workspace, props.thing]) : "";
+	return <Session key={`${props.thing}:${draftKey}`} draftKey={draftKey} {...props} />;
 }
-function Session({ held, workspace }: ThingViewProps<typeof AcpSessionKind, typeof SESSION_READ>) {
+function Session({
+	held,
+	workspace,
+	draftKey,
+}: ThingViewProps<typeof AcpSessionKind, typeof SESSION_READ> & { draftKey: string }) {
 	const { session } = held.data;
 	const connection = useRegistry(PageConnection);
 	const offline = connection !== undefined && connection !== "connected";
-	const [controls, setControls] = useState(false);
+	const [delegate, setDelegate] = useState(false);
+	const [jump, setJump] = useState(0);
 	const [extras, setExtras] = useState(false);
 	const operate = held.can.operate;
 	const stop = held.can.stop;
 	const promptAction = useAction(held);
 	const controlAction = useAction(held);
 
-	const [promptText, setPromptText] = useState("");
 	const [interactionAnswer, setInteractionAnswer] = useState("");
 	const [elicitValues, setElicitValues] = useState<Record<string, string | boolean | number>>({});
 
@@ -130,20 +141,6 @@ function Session({ held, workspace }: ThingViewProps<typeof AcpSessionKind, type
 	const offered = presets.filter(
 		(p) => p.provider === acpKey(session.providerId) && session.models.some((m) => m.id === p.model),
 	);
-	const thoughtOption = session.configOptions.find(
-		(c) =>
-			c.category === "thought_level" || c.category === "thinking" || c.id === "thought_level" || c.id === "thinking",
-	);
-
-	const statusClass =
-		session.status === "running"
-			? `${styles.badge} ${styles.badgeWarn}`
-			: session.status === "waiting_permission" || session.status === "waiting_elicitation"
-				? `${styles.badge} ${styles.badgeWarn}`
-				: session.status === "error"
-					? `${styles.badge} ${styles.badgeError}`
-					: `${styles.badge} ${styles.badgeOk}`;
-
 	const input = useRef<HTMLTextAreaElement>(null);
 	const picker = useRef<HTMLInputElement>(null);
 	const [files, setFiles] = useState<File[]>([]);
@@ -153,7 +150,16 @@ function Session({ held, workspace }: ThingViewProps<typeof AcpSessionKind, type
 		controlAction.pending ||
 		promptAction.pending ||
 		["running", "waiting_permission", "waiting_elicitation"].includes(session.status);
-	const canSend = !offline && !busy && operate !== undefined && !!(promptText.trim() || files.length) && !reading;
+	const follow = useFollowUps(draftKey, session, !offline, busy || reading, async (text) => {
+		if (!operate) return;
+		const result = await promptAction.run((ctx) => operate.prompt({ text }, ctx));
+		return result.kind === "done" ? result.value : undefined;
+	});
+	const { draft: promptText, setDraft: setPromptText } = follow;
+	const queueMode = session.status === "running" || !!session.pendingPermission || !!session.pendingElicitation;
+	const canSend = queueMode
+		? !delegate && !reading && !files.length && follow.canQueue
+		: !offline && !busy && operate !== undefined && !!(promptText.trim() || files.length) && !reading;
 	const [suggest, setSuggest] = useState<{ start: number; end: number; index: number } | null>(null);
 	const Complete = useComponent(CompleteContext);
 	const [context, setContext] = useState<{ query: string; items: readonly Completion[] }>({ query: "", items: [] });
@@ -166,12 +172,12 @@ function Session({ held, workspace }: ThingViewProps<typeof AcpSessionKind, type
 		typed === undefined
 			? []
 			: [
-					...offered
+					...(delegate ? presets : offered)
 						.filter((p) => p.alias.startsWith(typed))
 						.map((p) => ({
 							key: p.alias,
 							label: `@${p.alias} · ${p.model} ${p.acpLevel ?? ""}`,
-							pick: () => void applyPreset(p.alias, true),
+							pick: () => (delegate ? insertReference(`@${p.alias}`, true) : void applyPreset(p.alias, true)),
 						})),
 					...(Complete && context.query === typed && typed.length >= 2
 						? context.items.map((item) => ({
@@ -249,17 +255,20 @@ function Session({ held, workspace }: ThingViewProps<typeof AcpSessionKind, type
 			});
 		}
 	}
-	const quote = useCallback((text: string) => {
-		setPromptText((draft) => quoteDraft(draft, text));
-		requestAnimationFrame(() => {
-			const el = input.current;
-			if (el) {
-				el.focus();
-				el.setSelectionRange(el.value.length, el.value.length);
-				el.scrollTop = el.scrollHeight;
-			}
-		});
-	}, []);
+	const quote = useCallback(
+		(text: string) => {
+			setPromptText((draft) => quoteDraft(draft, text));
+			requestAnimationFrame(() => {
+				const el = input.current;
+				if (el) {
+					el.focus();
+					el.setSelectionRange(el.value.length, el.value.length);
+					el.scrollTop = el.scrollHeight;
+				}
+			});
+		},
+		[setPromptText],
+	);
 	function addFiles(added: File[]) {
 		try {
 			const next = [...files, ...added];
@@ -292,6 +301,12 @@ function Session({ held, workspace }: ThingViewProps<typeof AcpSessionKind, type
 	}
 	async function handleSend() {
 		if (!operate || !canSend) return;
+		if (queueMode) {
+			follow.enqueue();
+			setSuggest(null);
+			setExtras(false);
+			return;
+		}
 		setReading(true);
 		setNotice("");
 		try {
@@ -300,9 +315,16 @@ function Session({ held, workspace }: ThingViewProps<typeof AcpSessionKind, type
 			setSuggest(null);
 			setPromptText("");
 			setFiles([]);
+			setExtras(false);
+			setDelegate(false);
+			setJump((n) => n + 1);
 			setReading(false);
-			const result = await promptAction.run((ctx) => operate.prompt(payload, ctx));
+			const result = await promptAction.run((ctx) =>
+				operate.prompt({ ...payload, ...(delegate ? { delegate: true } : {}) }, ctx),
+			);
 			if (result.kind !== "done") {
+				follow.dispatch({ type: "hold", reason: "uncertain" });
+				setNotice("Delivery not confirmed. Check the last turn before resending.");
 				setPromptText((now) => [promptText, now].filter(Boolean).join("\n"));
 				setFiles((now) => [...files, ...now]);
 			}
@@ -318,7 +340,6 @@ function Session({ held, workspace }: ThingViewProps<typeof AcpSessionKind, type
 		<div
 			className={styles.sessionShell}
 			data-acp-session-screen=""
-			data-controls={controls || undefined}
 			data-extras={extras || undefined}
 			onKeyDown={(event) => {
 				if (
@@ -329,124 +350,19 @@ function Session({ held, workspace }: ThingViewProps<typeof AcpSessionKind, type
 					event.stopPropagation();
 			}}
 		>
-			{/* Header bar with status, folder, and model/thought_level/mode controls */}
-			<div className={`${styles.spaceBetween} ${styles.header}`}>
-				<button
-					type="button"
-					className={styles.mobileToggle}
-					aria-expanded={controls}
-					onClick={() => setControls(!controls)}
-				>
-					{controls ? "Close settings" : "Settings"}
-				</button>
-				<div className={styles.row}>
-					<span className={statusClass} data-acp-session-status={session.status}>
-						{session.status}
-					</span>
-					<span className={styles.badge}>{session.harness}</span>
-					<span className={styles.muted} data-acp-session-folder-label="">
-						{session.folder}
-					</span>
-				</div>
-
-				<div className={styles.row}>
-					{operate && offered.length > 0 && (
-						<select
-							aria-label="ACP presets"
-							className={styles.selectCompact}
-							value=""
-							disabled={busy || reading}
-							onChange={(e) => void applyPreset(e.currentTarget.value, false)}
-						>
-							<option value="" disabled>
-								@ Presets
-							</option>
-							{offered.map((p) => (
-								<option key={p.alias} value={p.alias}>
-									@{p.alias} · {p.model}
-									{p.acpLevel ? ` · ${p.acpLevel}` : ""}
-								</option>
-							))}
-						</select>
-					)}
-					{operate !== undefined && session.models.length > 0 ? (
-						<select
-							aria-label="Model"
-							className={styles.selectCompact}
-							data-acp-model-picker=""
-							onChange={(e) => void controlAction.run((ctx) => operate.setModel({ model: e.target.value }, ctx))}
-							value={session.model}
-						>
-							{session.models.map((m) => (
-								<option key={m.id} value={m.id}>
-									{m.name}
-								</option>
-							))}
-						</select>
-					) : session.model ? (
-						<span className={styles.badge} data-acp-model-badge="">
-							{session.model}
-						</span>
-					) : null}
-
-					{operate !== undefined && thoughtOption && thoughtOption.choices.length > 0 ? (
-						<select
-							aria-label="Thought level"
-							className={styles.selectCompact}
-							data-acp-thought-picker=""
-							onChange={(e) =>
-								void controlAction.run((ctx) =>
-									operate.setOption({ configId: thoughtOption.id, value: e.target.value }, ctx),
-								)
-							}
-							value={session.thoughtLevel || thoughtOption.current}
-						>
-							{thoughtOption.choices.map((c) => (
-								<option key={c.value} value={c.value}>
-									Thought: {c.name}
-								</option>
-							))}
-						</select>
-					) : null}
-
-					{operate !== undefined && session.modes.length > 0 ? (
-						<select
-							aria-label="Mode"
-							className={styles.selectCompact}
-							data-acp-mode-picker=""
-							onChange={(e) => void controlAction.run((ctx) => operate.setMode({ mode: e.target.value }, ctx))}
-							value={session.mode}
-						>
-							{session.modes.map((m) => (
-								<option key={m.id} value={m.id}>
-									Mode: {m.name}
-								</option>
-							))}
-						</select>
-					) : null}
-
-					{operate !== undefined ? (
-						<Button
-							data-acp-session-refresh=""
-							onClick={() => controlAction.run((ctx) => operate.refreshModels({}, ctx))}
-							pending={controlAction.pending}
-						>
-							Refresh
-						</Button>
-					) : null}
-
-					{operate !== undefined && session.capabilities.forkSession && session.acpSessionId ? (
-						<Button
-							data-acp-session-fork=""
-							onClick={() => controlAction.run((ctx) => operate.fork({}, ctx))}
-							pending={controlAction.pending}
-						>
-							Fork
-						</Button>
-					) : null}
-				</div>
-			</div>
-
+			<SessionSheet
+				session={session}
+				{...(operate ? { operate } : {})}
+				controlAction={controlAction}
+				offered={offered}
+				applyPreset={applyPreset}
+				busy={busy}
+				reading={reading}
+				offline={offline}
+			/>
+			{operate && session.harness !== "custom" && (
+				<Delegates operate={operate} offline={offline} running={queueMode} folder={session.folder} />
+			)}
 			{offline && <output>Pi connection interrupted. Reconnecting… Check the last turn before resending.</output>}
 			{session.retryMessage ? (
 				<div className={styles.tosBanner} data-acp-retrying="">
@@ -461,7 +377,12 @@ function Session({ held, workspace }: ThingViewProps<typeof AcpSessionKind, type
 			) : null}
 
 			{/* Live Streaming Transcript */}
-			<SessionTranscript items={session.transcript} quote={operate ? quote : undefined} />
+			<SessionTranscript
+				positionKey={draftKey}
+				jump={jump}
+				items={session.transcript}
+				quote={operate ? quote : undefined}
+			/>
 
 			{/* Live Permission Bar (never auto-approved) */}
 			{session.pendingPermission && operate !== undefined ? (
@@ -512,6 +433,15 @@ function Session({ held, workspace }: ThingViewProps<typeof AcpSessionKind, type
 				/>
 			) : null}
 
+			{delegate && (
+				<output>
+					Delegation for next send · Each action needs your approval.{" "}
+					<button className={styles.action} type="button" onClick={() => setDelegate(false)}>
+						Remove
+					</button>
+				</output>
+			)}
+			{follow.panel}
 			{/* Prompt Composer + Stop/Cancel */}
 			<div
 				className={styles.composerBox}
@@ -519,6 +449,8 @@ function Session({ held, workspace }: ThingViewProps<typeof AcpSessionKind, type
 				data-acp-empty={
 					operate &&
 					!busy &&
+					!delegate &&
+					!follow.count &&
 					!extras &&
 					!files.length &&
 					!promptText &&
@@ -667,7 +599,7 @@ function Session({ held, workspace }: ThingViewProps<typeof AcpSessionKind, type
 						e.preventDefault();
 						if (canSend) handleSend();
 					}}
-					placeholder="Ask the ACP agent…"
+					placeholder={queueMode ? "Queue a follow-up…" : "Ask the ACP agent…"}
 					title="Enter to send, Shift+Enter or Ctrl+Enter for new line"
 					rows={3}
 					value={promptText}
@@ -675,6 +607,21 @@ function Session({ held, workspace }: ThingViewProps<typeof AcpSessionKind, type
 				<div className={styles.spaceBetween} data-acp-actions="">
 					{operate && (
 						<div className={styles.row} data-acp-extras="">
+							{session.harness !== "custom" && (
+								<button
+									type="button"
+									data-acp-delegate=""
+									className={styles.action}
+									disabled={busy || offline}
+									aria-pressed={delegate}
+									onClick={() => {
+										setDelegate(!delegate);
+										setExtras(false);
+									}}
+								>
+									Delegate
+								</button>
+							)}
 							{!reading && <BrowseContext workspace={workspace} surface="acp" insert={insertReference} />}
 							<button type="button" className={styles.action} disabled={reading} onClick={pasteText}>
 								Paste text
@@ -698,36 +645,27 @@ function Session({ held, workspace }: ThingViewProps<typeof AcpSessionKind, type
 							session.status === "waiting_elicitation") ? (
 							<Button
 								data-acp-cancel=""
-								onClick={() => controlAction.run((ctx) => stop.cancel({}, ctx))}
+								onClick={() => {
+									if (follow.count) follow.dispatch({ type: "hold", reason: "stopped" });
+									return controlAction.run((ctx) => stop.cancel({}, ctx));
+								}}
 								pending={controlAction.pending}
 							>
 								Stop
 							</Button>
 						) : null}
 						{operate !== undefined ? (
-							<Button data-acp-send="" disabled={!canSend} onClick={handleSend} pending={promptAction.pending}>
-								Send
+							<Button
+								data-acp-send=""
+								disabled={!canSend}
+								onClick={handleSend}
+								pending={!queueMode && promptAction.pending}
+							>
+								{queueMode ? "Queue" : "Send"}
 							</Button>
 						) : null}
 					</div>
 				</div>
-			</div>
-
-			{/* Usage & Speed Footer */}
-			<div className={styles.usageFooter} data-acp-usage-footer="">
-				<span data-acp-usage-tokens="">
-					Tokens: in {session.usage.inputTokens.toLocaleString()} · out{" "}
-					{session.usage.outputTokens.toLocaleString()}
-					{session.usage.cachedTokens > 0 ? ` · cached ${session.usage.cachedTokens.toLocaleString()}` : ""}
-				</span>
-				<span data-acp-usage-context="">
-					Context: {session.usage.contextUsed.toLocaleString()} / {session.usage.contextSize.toLocaleString()}
-				</span>
-				<span data-acp-usage-perf="">
-					{session.usage.costUsd > 0 ? `$${session.usage.costUsd.toFixed(4)} · ` : ""}
-					{session.usage.tokensPerSecond > 0 ? `${session.usage.tokensPerSecond.toFixed(1)} tok/s · ` : ""}
-					{session.usage.durationMs > 0 ? `${(session.usage.durationMs / 1000).toFixed(1)}s` : "0.0s"}
-				</span>
 			</div>
 		</div>
 	);
@@ -792,17 +730,37 @@ function Actions({ text, quote }: { text: string; quote: ((text: string) => void
 		</>
 	);
 }
+const positions = new Map<string, number>();
 // Draft typing and permission inputs leave the transcript and formatted tool diffs alone.
 const SessionTranscript = memo(function SessionTranscript({
+	positionKey,
+	jump,
 	items,
 	quote,
 }: {
+	readonly positionKey: string;
+	readonly jump: number;
 	readonly items: readonly AcpTranscriptItem[];
 	quote: ((text: string) => void) | undefined;
 }) {
 	const scroller = useRef<HTMLDivElement>(null);
 	const following = useRef(true);
 	const last = items.at(-1);
+	useLayoutEffect(() => {
+		const el = scroller.current;
+		if (!el) return;
+		const prior = positions.get(positionKey);
+		if (prior !== undefined) {
+			el.scrollTop = prior;
+			following.current = false;
+		}
+	}, [positionKey]);
+	useLayoutEffect(() => {
+		if (jump && scroller.current) {
+			following.current = true;
+			scroller.current.scrollTop = scroller.current.scrollHeight;
+		}
+	}, [jump]);
 	// Follow streaming output only while the reader is already at the end.
 	useLayoutEffect(() => {
 		const el = scroller.current;
@@ -815,6 +773,15 @@ const SessionTranscript = memo(function SessionTranscript({
 			data-acp-transcript=""
 			onScroll={({ currentTarget: el }) => {
 				following.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 16;
+				if (!positionKey) return;
+				positions.delete(positionKey);
+				if (!following.current) {
+					positions.set(positionKey, el.scrollTop);
+					if (positions.size > 50) {
+						const oldest = positions.keys().next().value;
+						if (oldest) positions.delete(oldest);
+					}
+				}
 			}}
 		>
 			{items.length === 0 ? (
@@ -842,19 +809,7 @@ const SessionTranscript = memo(function SessionTranscript({
 					const timing = formatTurnTiming(item);
 					return (
 						<div className={styles.turnAssistant} data-acp-turn="assistant" key={item.id}>
-							{item.thought ? (
-								<details className={styles.thoughtBox} data-acp-thought="">
-									<summary className={styles.preview}>
-										Thinking · {item.thought.trim().split("\n", 1)[0]?.slice(0, 150)}
-									</summary>
-									<div className={styles.thoughtContent}>{item.thought}</div>
-								</details>
-							) : null}
-
-							{item.tools.map((tool) => (
-								<ToolCard key={tool.id} tool={tool} />
-							))}
-
+							<Activity item={item} />
 							{item.text ? (
 								<div data-acp-assistant-text="">
 									<Markdown
@@ -889,43 +844,6 @@ const SessionTranscript = memo(function SessionTranscript({
 		</div>
 	);
 });
-
-function ToolCard({ tool }: { readonly tool: AcpToolCallItem }) {
-	return (
-		<details className={styles.toolCard} data-acp-tool-card={tool.id}>
-			<summary>
-				<span className={styles.preview}>{tool.title || "Tool"}</span>
-				<span className={styles.badge} data-acp-tool-status={tool.status}>
-					{tool.status}
-				</span>
-			</summary>
-			{tool.input ? <pre className={styles.diffBlock}>{tool.input}</pre> : null}
-			{tool.output ? <pre className={styles.diffBlock}>{tool.output}</pre> : null}
-			{tool.diffs.map((diff) => (
-				<div data-acp-tool-diff={diff.path} key={diff.path}>
-					<div className={styles.mono}>{diff.path}</div>
-					<pre className={styles.diffBlock}>
-						{diff.oldText !== undefined ? (
-							<span className={styles.diffDel}>
-								{diff.oldText
-									.split("\n")
-									.map((l) => `- ${l}`)
-									.join("\n")}
-								{"\n"}
-							</span>
-						) : null}
-						<span className={styles.diffAdd}>
-							{diff.newText
-								.split("\n")
-								.map((l) => `+ ${l}`)
-								.join("\n")}
-						</span>
-					</pre>
-				</div>
-			))}
-		</details>
-	);
-}
 
 function PermissionBar({
 	permission,

@@ -47,6 +47,7 @@ export type ProviderRuntimeConfig = {
 	readonly binaryPath: string;
 	readonly profileDir: string;
 	readonly info: AcpProviderInfo;
+	readonly mcpServers?: import("./proposal-mcp.server.ts").ProposalMcpServerConfig[];
 	readonly apiKey?: string | undefined;
 };
 
@@ -1238,10 +1239,12 @@ export class AcpSupervisor {
 
 			await assertAuthorized?.(detectedAntigravity, init.agentInfo);
 
+			if (provider.mcpServers?.length && !init.capabilities.resumeSession && !init.capabilities.loadSession)
+				throw new Error("Delegation requires a resumable ACP session.");
 			let opened =
 				currentState.acpSessionId.length > 0
-					? await client.resumeOrLoadSession(currentState.acpSessionId, currentState.folder)
-					: await client.newSession(currentState.folder);
+					? await client.resumeOrLoadSession(currentState.acpSessionId, currentState.folder, provider.mcpServers)
+					: await client.newSession(currentState.folder, provider.mcpServers);
 
 			if (currentState.model && currentState.model !== opened.currentModel) {
 				try {

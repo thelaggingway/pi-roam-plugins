@@ -1,0 +1,166 @@
+/* Compact activity rows inside an ACP assistant turn. Elanor tokens only. */
+
+.thoughtBox {
+	border-left: 3px solid var(--border-subtle, #94a3b8);
+	padding: 6px 10px;
+	background: var(--surface-subtle, rgba(148, 163, 184, 0.08));
+	border-radius: 0 6px 6px 0;
+	font-size: 13px;
+}
+
+.thoughtContent {
+	margin-top: 6px;
+	white-space: pre-wrap;
+	opacity: 0.85;
+}
+
+.toolCard {
+	border: 1px solid var(--border-subtle, #cbd5e1);
+	border-radius: 8px;
+	padding: 0 8px;
+	background: var(--surface-subtle, rgba(148, 163, 184, 0.06));
+	display: block;
+}
+
+.toolGroup {
+	border: 1px solid var(--border-subtle, #cbd5e1);
+	border-radius: 8px;
+	padding: 0 8px;
+	background: var(--surface-subtle, rgba(148, 163, 184, 0.06));
+	display: block;
+}
+
+.toolGroupBody {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	padding: 2px 0 8px;
+}
+
+.groupSummary,
+.toolCard summary {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	min-height: 36px;
+	font-size: 13px;
+	cursor: pointer;
+}
+
+.groupSummary {
+	flex-wrap: wrap;
+}
+
+.groupSummary::before,
+.toolCard summary::before {
+	content: "";
+	width: 6px;
+	height: 6px;
+	flex: none;
+	border-right: 1.5px solid;
+	border-bottom: 1.5px solid;
+	transform: rotate(-45deg);
+}
+
+.toolGroup[open] > .groupSummary::before,
+.toolCard[open] > summary::before {
+	transform: rotate(45deg);
+}
+
+.groupLabel {
+	flex: 1 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-weight: 500;
+}
+
+.toolGroup[open] .groupLabel {
+	white-space: normal;
+}
+
+.groupMeta {
+	flex: none;
+	font-size: 11px;
+	opacity: 0.75;
+	font-variant-numeric: tabular-nums;
+	max-width: 100%;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.preview {
+	flex: 1;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	cursor: pointer;
+}
+
+.toolCard[open] .preview {
+	white-space: normal;
+}
+
+.toolCard pre {
+	max-height: 45dvh;
+	overflow: auto;
+	margin-bottom: 6px;
+}
+
+.toolCard [data-acp-tool-status="failed"],
+.toolCard [data-acp-tool-status="error"] {
+	color: var(--text-negative, #dc2626);
+}
+
+.badge {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	padding: 2px 8px;
+	border-radius: 999px;
+	font-size: 12px;
+	font-weight: 500;
+	border: 1px solid var(--border-subtle, #cbd5e1);
+	background: var(--surface-subtle, rgba(148, 163, 184, 0.14));
+	flex: none;
+}
+
+.failedBadge {
+	display: inline-flex;
+	align-items: center;
+	padding: 2px 8px;
+	border-radius: 999px;
+	font-size: 12px;
+	font-weight: 500;
+	flex: none;
+	border: 1px solid var(--border-negative, #dc2626);
+	color: var(--text-negative, #b91c1c);
+	background: rgba(220, 38, 38, 0.1);
+}
+
+.mono {
+	font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+	font-size: 12px;
+	word-break: break-all;
+}
+
+.diffBlock {
+	font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+	font-size: 12px;
+	padding: 6px 8px;
+	border-radius: 6px;
+	background: rgba(15, 23, 42, 0.06);
+	overflow-x: auto;
+	white-space: pre;
+	margin: 0;
+}
+
+.diffDel {
+	color: #b91c1c;
+}
+
+.diffAdd {
+	color: #15803d;
+}

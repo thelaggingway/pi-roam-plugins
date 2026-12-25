@@ -1,0 +1,133 @@
+import assert from "node:assert/strict";
+import { join } from "node:path";
+import { it } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
+import { BACKGROUND_CONTEXT as context, Request, RequestInbox, Workspace } from "@earendil-works/pi-roam/v1";
+import { MyPreferences } from "@earendil-works/pi-roam/v1/preferences";
+import {
+	owner,
+	person,
+	TEST_MODEL_PROVIDER,
+	testModelProvider,
+	testServer,
+	thingsStore,
+} from "@earendil-works/pi-roam/v1/testing";
+import { type Preset, Presets } from "../../composer/presets.ts";
+import { AcpProviderKind, AcpSessionKind } from "../contract.ts";
+
+async function waitFor<T>(read: () => Promise<T | undefined>) {
+	for (let i = 0; i < 80; i++) {
+		const v = await read();
+		if (v) return v;
+		await delay(50);
+	}
+	throw new Error("No live request arrived");
+}
+it("checks Inbox authority and single-use approval before creating mock Pi and ACP children", async () => {
+	const srv = await testServer({ plugins: [".", TEST_MODEL_PROVIDER] }, context);
+	try {
+		const { pi } = await thingsStore(srv.host, context);
+		const alice = await owner(srv, context);
+		const other = await person(srv, { name: "B", in: [pi], role: "editor" }, context);
+		const model = await testModelProvider(srv, { workspace: pi, by: alice }, context);
+		const client = await srv.client(alice, context);
+		const bob = await srv.client(other, context);
+		await client.root(async (ctx) => {
+			const ws = await ctx.get(Workspace, { workspace: pi });
+			const provider = (
+				await ws.makeThing!(
+					{
+						kind: AcpProviderKind.name,
+						name: "Test",
+						input: { harness: "antigravity", binaryPath: join(process.cwd(), "acp/test/mock-acp-agent.mjs") },
+					},
+					ctx,
+				)
+			).thing;
+			const pr = await ctx.get(AcpProviderKind.contract, { workspace: pi, thing: provider });
+			const info = await pr.refreshModels!({}, ctx);
+			pr.release();
+			const prefs = await ctx.get(MyPreferences, { key: Presets.name });
+			const targets: Preset[] = [
+				{ alias: "mockpi", provider: model, model: "faux-thinking", thinking: "high" },
+				{ alias: "mockacp", provider: `acp:${provider}`, model: info.models[0]!.id, thinking: "off" },
+			];
+			await prefs.set(
+				{
+					version: Presets.version,
+					value: targets,
+				},
+				ctx,
+			);
+			prefs.release();
+			const thing = (
+				await ws.makeThing!(
+					{ kind: AcpSessionKind.name, name: "Test ACP", input: { providerId: provider, folder: srv.home } },
+					ctx,
+				)
+			).thing;
+			ws.release();
+			const parent = await ctx.get(AcpSessionKind.contract, { workspace: pi, thing });
+			try {
+				const turn = parent.prompt!({ text: "ASK_PERMISSION" }, ctx);
+				const inbox = await ctx.get(RequestInbox, {});
+				const row = await waitFor(async () =>
+					(await inbox.actionablePage({ limit: 10 }, ctx)).rows.find((r) => r.type === "acp.approval"),
+				);
+				inbox.release();
+				await bob.root(async (c) => {
+					const denied = await c.get(RequestInbox, {});
+					assert.equal(
+						(await denied.actionablePage({ limit: 10 }, c)).rows.some((r) => r.request === row.request),
+						false,
+					);
+					denied.release();
+				}, context);
+				const req = await ctx.get(Request, { request: row.request });
+				await req.answer!({ answer: { action: "selected", optionId: "allow_once" } }, ctx);
+				req.release();
+				assert.match((await turn).transcript.at(-1)!.text, /PERM=selected:allow_once/);
+				for (const preset of ["deny", "mockacp", "mockpi"]) {
+					const reply = parent.prompt!({ text: `MOCK_DELEGATE ${preset}`, delegate: true }, ctx);
+					const p = await waitFor(async () => (await parent.proposals!({}, ctx)).pending[0]);
+					assert.equal(p.preset, preset);
+					await parent.decide!(
+						{ id: p.id, allow: preset !== "deny", target: targets.find((t) => t.alias === preset) },
+						ctx,
+					);
+					await assert.rejects(parent.decide!({ id: p.id, allow: true }, ctx));
+					assert.match((await reply).transcript.at(-1)!.text, preset === "deny" ? /Denied by user/ : /handle/);
+				}
+				const refused = parent.prompt!({ text: "MOCK_DELEGATE mockpi", delegate: true }, ctx);
+				const stale = await waitFor(async () => (await parent.proposals!({}, ctx)).pending[0]);
+				await assert.rejects(parent.decide!({ id: stale.id, allow: true, target: targets[1] }, ctx));
+				assert.match((await refused).transcript.at(-1)!.text, /Action failed/);
+				const unknown = await parent.prompt!({ text: "MOCK_DELEGATE unrelated read", delegate: true }, ctx);
+				assert.match(unknown.transcript.at(-1)!.text, /Denied/);
+				const noOptIn = await parent.prompt!({ text: "MOCK_DELEGATE mockpi" }, ctx);
+				assert.doesNotMatch(noOptIn.transcript.at(-1)!.text, /DELEGATE=/);
+				const team = await parent.proposals!({}, ctx);
+				assert.equal(team.active, false);
+				for (const c of team.children) {
+					const turn = parent.prompt!({ text: `MOCK_DELEGATE ${c.handle} read`, delegate: true }, ctx);
+					const request = await waitFor(async () => (await parent.proposals!({}, ctx)).pending[0]);
+					assert.equal(request.action, "read");
+					await parent.decide!({ id: request.id, allow: true }, ctx);
+					const answer = (await turn).transcript.at(-1)!.text;
+					assert.match(answer, /DELEGATE=.*status/);
+					assert.doesNotMatch(answer, /Planning with/);
+					if (c.kind === "acp") assert.match(answer, /child prompt/);
+				}
+
+				assert.deepEqual(
+					team.children.map((c) => c.kind),
+					["acp", "pi"],
+				);
+			} finally {
+				parent.release();
+			}
+		}, context);
+	} finally {
+		await srv.close(context);
+	}
+});

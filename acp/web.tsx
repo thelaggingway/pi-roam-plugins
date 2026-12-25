@@ -3,12 +3,21 @@
 
 import { defineFacet, Pi, Translations } from "@earendil-works/pi-roam/v1";
 import { CodingApp, Project } from "@earendil-works/pi-roam/v1/coding";
-import { command, PlugConnectIcon, Recommended, SmartToyIcon, thingPage } from "@earendil-works/pi-roam/v1/web";
+import {
+	command,
+	PlugConnectIcon,
+	Recommended,
+	requestForm,
+	SmartToyIcon,
+	thingPage,
+} from "@earendil-works/pi-roam/v1/web";
 import { CodingRailRows, CodingRailSections } from "@earendil-works/pi-roam/v1/web/coding";
 import { ContextProviders } from "../context-hub/contract.web.ts";
 import { NewAcpSessionCommand } from "./commands.web.ts";
 import { AcpModelSource, AcpSessionSource } from "./context-source.tsx";
 import { AcpProviderKind, AcpProviderView, AcpSessionKind, AcpSessionView } from "./contract.ts";
+import { AcpApprovalRequest } from "./inbox.ts";
+import { AcpApprovalForm } from "./inbox-form.tsx";
 import { messages } from "./messages.ts";
 import { acpPlugin } from "./plugin.ts";
 import {
@@ -99,6 +108,9 @@ export default defineFacet((_host, self) => {
 		{ place: Pi, app: CodingApp, kinds: [AcpSessionKind, AcpProviderKind] },
 		{ place: Project, kinds: [AcpSessionKind] },
 	]);
+
+	// Native Pi Roam Inbox form for pending ACP permission/elicitation prompts (Inbox detail, sheet and card).
+	requestForm(self, AcpApprovalRequest, AcpApprovalForm);
 
 	self.contribute(Translations, messages.translations);
 });

@@ -144,6 +144,7 @@ try {
 		(await page.locator('[data-acp-tool-diff="hello.ts"]').count()) > 0,
 		"Expected tool diff card for hello.ts",
 	);
+	await page.locator("[data-acp-session-trigger]").click();
 	const usageText = await page.locator("[data-acp-usage-footer]").textContent();
 	assert.match(usageText || "", /1,200/);
 	assert.match(usageText || "", /64\.5 tok\/s/);
@@ -156,6 +157,7 @@ try {
 	await page.locator("[data-acp-thought-picker]").selectOption("high");
 	await page.waitForTimeout(300);
 
+	await page.keyboard.press("Escape");
 	await page.locator("[data-acp-prompt-input]").fill("verify switched model");
 	await page.locator("[data-acp-send]").click();
 	await page.waitForSelector('[data-acp-assistant-text]:has-text("model=claude-sonnet-4-5 thought=high")', {

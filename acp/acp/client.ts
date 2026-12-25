@@ -1,3 +1,4 @@
+import type { ProposalMcpServerConfig } from "../proposal-mcp.server.ts";
 // Full JSON-RPC 2.0 NDJSON ACP v1 client over `AcpTransport`.
 // Requests ACP `protocolVersion: 1` (matching both `agy 1.6.1` and `vibe-acp 3.2.7`), handles
 // session/update streaming, live session/request_permission (including interaction_* questions),
@@ -217,18 +218,22 @@ export class AcpClient {
 	}
 
 	/** Creates a fresh ACP session in `cwd`. */
-	async newSession(cwd: string): Promise<AcpSessionOpenedResult> {
-		const raw = asRecord(await this.#request("session/new", { cwd, mcpServers: [] }));
+	async newSession(cwd: string, mcpServers: ProposalMcpServerConfig[] = []): Promise<AcpSessionOpenedResult> {
+		const raw = asRecord(await this.#request("session/new", { cwd, mcpServers }));
 		return parseSessionOpened(raw);
 	}
 
 	/**
 	 * Reconnects to an existing ACP session, preferring `session/resume` over `session/load`.
 	 */
-	async resumeOrLoadSession(sessionId: string, cwd: string): Promise<AcpSessionOpenedResult> {
+	async resumeOrLoadSession(
+		sessionId: string,
+		cwd: string,
+		mcpServers: ProposalMcpServerConfig[] = [],
+	): Promise<AcpSessionOpenedResult> {
 		if (this.#capabilities.resumeSession) {
 			try {
-				const raw = asRecord(await this.#request("session/resume", { sessionId, cwd, mcpServers: [] }));
+				const raw = asRecord(await this.#request("session/resume", { sessionId, cwd, mcpServers }));
 				const parsed = parseSessionOpened(raw, sessionId);
 				return parsed;
 			} catch (err) {
@@ -238,9 +243,10 @@ export class AcpClient {
 			}
 		}
 		if (this.#capabilities.loadSession) {
-			const raw = asRecord(await this.#request("session/load", { sessionId, cwd, mcpServers: [] }));
+			const raw = asRecord(await this.#request("session/load", { sessionId, cwd, mcpServers }));
 			return parseSessionOpened(raw, sessionId);
 		}
+		if (mcpServers.length) throw new Error("This client cannot resume with delegation. Start a new session instead.");
 		return this.newSession(cwd);
 	}
 

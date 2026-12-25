@@ -75,12 +75,31 @@ node test/e2e-playwright.mjs  # Live Playwright Firefox E2E against a throwaway 
 
 ### Session discovery
 
-Context Hub can complete visible ACP session names in this workspace as `@acp:<slug>` and Pi sessions across projects as `@session:<slug>`. These are draft labels, not transcript imports, permissions or commands.
+Context Hub can complete visible ACP session names here, in Global or in accessible projects as `@acp:<slug>` and Pi sessions across projects as `@session:<slug>`. These are draft labels, not transcript imports, permissions or commands.
 
 ### Mobile and references
 
-In Ascend on phones, tap the thread name for navigation, **Settings** for model, mode, folder and usage, or **+** for context, paste and attachments. Reading older messages folds an empty, idle composer when reading mode is enabled. Tap Reply to return. Thinking and individual tool calls start closed; expand them for streamed details and diffs. Permission and elicitation prompts remain separate and visible.
+In Ascend on phones, tap the thread name for navigation, the **model/status pill** for model, mode, folder and usage, or **+** for context, paste and attachments. Reading older messages folds an empty, idle composer when reading mode is enabled. Tap Reply to return. Thinking and individual tool calls start closed; expand them for streamed details and diffs. Permission and elicitation prompts remain separate and visible.
 
 Type `@` and at least two characters of a title to find visible ACP sessions here, in Global or in accessible projects. The ACP composer also accepts `@acp:` prefixes. A completion inserts a plain `@acp:<slug>` reference, not the transcript, access rights or a command.
 
 The rail reads a small `summary` under the same read permission instead of subscribing to every transcript. The page-to-Pi connection is separate from the CLI session. A disconnect can leave the outcome of an in-flight prompt unknown. Wait for reconnection and check the latest turn before resending. No prompt is automatically replayed by the UI.
+
+### Activity, follow-ups and recovery
+
+A single tool starts closed. Multiple calls in one assistant turn become a single activity group with counts by type, current activity and failures. Expand a group, then a tool for its complete streamed details. Approval prompts remain outside the group. Tap the model pill for supported controls, resume/fork, usage and diagnostics. Unsupported/unknown readings aren't treated as measured costs.
+
+During a turn, **Queue** accepts up to 20 text follow-ups. Pause, remove, or move one back to the composer to edit. Files require a direct send. Automatic dispatch is local to the mounted chat, only after the expected successful assistant turn. Stop, failed or uncertain delivery and reconnect interruptions require review. A queue restored after navigating away always starts held. Check for duplicate delivery before resuming; after a cancelled/error turn use Edit in composer to send deliberately. Draft and queue snapshots are page-memory-only (20 recent threads, 30-minute expiry). Closing/reloading the page loses them. Files aren't cached. Scroll position is best-effort within the page. No simulated steering.
+
+### Native Inbox
+
+Eligible provider owners receive a Pi Roam approval request for live permission and elicitation prompts. A request expires after 15 minutes. Only the current provider owner with the operate permission can apply it. Live prompt identity and offered choices are rechecked, and superseded requests cannot grant anything. An already-handled card may remain in the Inbox until expiry. If the request can't be represented in full, use the live chat. An Inbox decline is not permission to act.
+
+### Opt-in delegation from ACP
+
+1. Save exact Pi or ACP model aliases in Composer. Use a provider and account whose terms permit external MCP servers and the intended delegation. This feature requires a supported local CLI with resumable ACP sessions and standard stdio MCP support, and a host supporting Unix sockets.
+2. In a supported ACP chat as the provider owner, select **+ → Delegate** before sending. This arms **one turn**. While armed, picking a preset inserts the alias as text instead of changing the current model. Example: `Use roam_delegate to launch @research to review the proposal. Ask to read the final reply when done.` Merely pasting an alias or opening a draft cannot initiate delegation.
+3. Review each proposal in that chat. **Approve once** rechecks permissions and the selected preset; **Deny** rejects it. The MCP server accepts no API key and has no general access to Pi. The local socket is only a proposal channel, not proof of who submitted a proposal. Treat prompts as untrusted; inspect the model, destination, folder and text. An ACP child uses this workspace and folder (workspace visibility applies); a Pi child uses a private scratch session. A read shares status and up to 4,000 characters of the latest final answer with the calling ACP provider, not a transcript or reasoning. Open children from **Delegated threads**.
+4. **Revoke** closes the bridge, not already approved work. Stop children separately. Proposals expire in 90 seconds. The bridge closes after the turn or 15 minutes, with at most 32 requests per turn, four simultaneous pending proposals and four children per parent registry. Handles are in server memory only; they don't survive a plugin reload. Only this parent's registered children can be listed, read, sent follow-ups or stopped. The bridge does not arm children, grant Pi permissions, bypass native approvals, or expose a global thread directory. Children retain their own configured tools. Native Pi → ACP delegation still uses `acp.session` worker tools.
+
+No changes to Pi, Pi Roam or agent binaries. Support depends on each installed CLI honoring `mcpServers` on new/resumed sessions. Disabling or ignoring an MCP server does not trigger any alternate credential path. Mock tests are not certification of provider terms or live support.

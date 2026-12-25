@@ -18,8 +18,10 @@
 //     CHECK_API_KEY   -> reports whether `MISTRAL_API_KEY` env var is set (without leaking value)
 //     STREAM_FULL     -> streams thought + tool_call with diff + permission + text + usage_update
 
+import { createConnection } from "node:net";
 import { createInterface } from "node:readline";
 
+let proposalSocket;
 const args = process.argv.slice(2);
 const profile =
 	process.env.MOCK_ACP_PROFILE ||
@@ -238,6 +240,10 @@ function runAcpServer() {
 			return;
 		}
 
+		if (["session/new", "session/resume", "session/load"].includes(method)) {
+			const tool = params.mcpServers?.find((s) => s.name === "roam-delegate");
+			proposalSocket = tool?.env.find((e) => e.name === "ROAM_ACP_PROPOSAL_SOCKET")?.value;
+		}
 		if (method === "session/new") {
 			const st = getOrCreateSession("", false);
 			send({ jsonrpc: "2.0", id, result: makeSessionPayload(st.id, st) });
@@ -381,6 +387,32 @@ function runAcpServer() {
 			});
 
 			let extraNote = "";
+			if (text.startsWith("MOCK_DELEGATE ") && proposalSocket) {
+				const answer = await new Promise((resolve, reject) => {
+					const conn = createConnection(proposalSocket);
+					conn.setTimeout(15000, () => conn.destroy(new Error("Timed out")));
+					conn.on("error", reject);
+					let data = "";
+					conn.on("connect", () =>
+						conn.write(
+							`${JSON.stringify({
+								arguments: {
+									action: text.split(" ")[2] || "launch",
+									child: text.split(" ")[1],
+									preset: text.split(" ")[1],
+									name: "Reviewed child",
+									text: "child prompt",
+								},
+							})}\n`,
+						),
+					);
+					conn.on("data", (chunk) => {
+						data += chunk;
+					});
+					conn.on("end", () => resolve(JSON.parse(data).text));
+				});
+				extraNote += ` DELEGATE=${answer}`;
+			}
 
 			if (text.includes("UNKNOWN_RPC")) {
 				const resp = await sendAgentRequest("custom/nonexistent_method", { sessionId: sid });

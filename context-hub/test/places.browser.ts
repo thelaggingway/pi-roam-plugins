@@ -199,6 +199,15 @@ printf '%s\\n' '[{"id":9532,"full_name":"example/shop-portal","visibility":"priv
 			}
 			await browser.size(PHONE);
 			await browser.wait(`document.querySelector('[data-mobile-thread] [data-acp-transcript]')`);
+			await browser.click("[data-acp-session-trigger]");
+			await browser.wait(
+				`document.querySelector('[data-acp-session-sheet][data-presentation="sheet"] [data-acp-usage-footer]')`,
+			);
+			await browser.evaluate(
+				`new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>Promise.allSettled(document.querySelector('[data-acp-session-sheet]').getAnimations().map(a=>a.finished)).then(()=>resolve(true)))))`,
+			);
+			await browser.click('[aria-label="Close session settings"]');
+			await browser.wait(`!document.querySelector('[data-acp-session-sheet]')`);
 			await browser.click('[aria-label="Composer tools"]');
 			await browser.wait(`document.querySelector('[data-acp-extras]').offsetHeight>0`);
 			await browser.click('[aria-label="Composer tools"]');
@@ -234,6 +243,31 @@ printf '%s\\n' '[{"id":9532,"full_name":"example/shop-portal","visibility":"priv
 			assert.ok(readingHeight > height);
 			await browser.click('[aria-label="Show composer"]');
 			await browser.wait(`document.activeElement===document.querySelector('${input}')`);
+			await browser.type(input, "ASK_PERMISSION");
+			await browser.click("[data-acp-send]");
+			await browser.wait(`document.querySelector('[data-acp-permission-bar]')`);
+			await browser.type(input, "queued note");
+			await browser.click("[data-acp-send]");
+			await browser.wait(`document.querySelector('[data-acp-queue]')`);
+			await browser.click('[data-acp-permission-option="allow_once"]');
+			await browser.wait(
+				`!document.querySelector('[data-acp-queue]')&&document.querySelector('[data-acp-session-status="idle"]')&& Array.from(document.querySelectorAll('[data-acp-assistant-text]')).some(e=>e.textContent.includes('queued note'))`,
+			);
+			assert.equal(
+				await browser.evaluate(
+					`Array.from(document.querySelectorAll('[data-acp-turn="user"]')).filter(e=>e.textContent.includes('queued note')).length`,
+				),
+				1,
+			);
+			await browser.click('[aria-label="Composer tools"]');
+			await browser.click("[data-acp-delegate]");
+			await browser.type(input, "MOCK_DELEGATE unknown");
+			await browser.click("[data-acp-send]");
+			await browser.wait(`document.querySelector('[data-acp-proposal="launch"] button')?.disabled===true`);
+			await browser.click('[data-acp-proposal="launch"] button:last-child');
+			await browser.wait(
+				`document.querySelector('[data-acp-session-status="idle"]')&&Array.from(document.querySelectorAll('[data-acp-assistant-text]')).some(e=>e.textContent.includes('Denied by user'))`,
+			);
 			await browser.size(DESKTOP);
 		}
 		await page.open("/?app=ascend.app&modal=pi.chrome.me/github");
