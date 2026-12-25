@@ -55,3 +55,9 @@ export function pickEffort(levels: readonly Level[], preferred: Level, explicit:
 export function supported(index: Efforts, rows: readonly ProviderRows[], choice: ModelChoice) {
 	return levelsFor(index, rows, choice.provider, choice.model).includes(choice.thinking);
 }
+
+/** New ACP picks prefer an explicit selection, then a matching variant, never array order for Neon. */
+export function acpEffort(model: string, levels: readonly string[], selected?: string) {
+	const variant = model.match(/-(medium|high|xhigh|max)$/i)?.[1]?.toLowerCase();
+	return [selected, variant, "medium", "high", "xhigh", "max"].find((l) => l && levels.includes(l)) ?? levels[0] ?? "";
+}

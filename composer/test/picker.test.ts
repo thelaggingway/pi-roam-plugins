@@ -4,7 +4,7 @@ import { THINKING_LEVELS } from "@earendil-works/pi-roam/v1/harness";
 import type { ModelId, ProviderId, ProviderRows } from "@earendil-works/pi-roam/v1/providers";
 import type { AcpProviderId } from "../../acp/contract.ts";
 import type { AcpBridgeProvider } from "../../shared/acp-bridge.ts";
-import { indexEfforts, levelsFor, pickEffort, supported } from "../efforts.ts";
+import { acpEffort, indexEfforts, levelsFor, pickEffort, supported } from "../efforts.ts";
 import {
 	buildPickerSearch,
 	buildProviderTabs,
@@ -350,4 +350,14 @@ describe("live preset labels", () => {
 		const next = toggleFavoritePreset([added], { ...target, provider: "other" as ProviderId });
 		assert.equal(next[1].alias, "hy4.1-flash-2");
 	});
+});
+
+it("preserves explicit ACP effort rather than picking the first entry", () => {
+	const levels = ["low", "medium", "high", "xhigh"];
+	assert.equal(acpEffort("gemini-4-neon-medium", levels), "medium");
+	assert.equal(acpEffort("gemini-4-neon-high", levels), "high");
+	assert.equal(acpEffort("gemini-4-neon-medium", levels, "high"), "high");
+	assert.equal(acpEffort("other", ["low", "high", "max"]), "high");
+	assert.equal(acpEffort("other", levels, "low"), "low");
+	assert.equal(acpEffort("other", []), "");
 });

@@ -29,7 +29,7 @@ import { type AcpPickerBridge, useAcpPickerBridge } from "../shared/acp-bridge.t
 import { usePi } from "../shared/sessions/sessions.ts";
 import { OpenModelPickerCommand } from "./commands.web.ts";
 import { EffortBoundary, useEfforts } from "./effort-feed.tsx";
-import { levelsFor, pickEffort } from "./efforts.ts";
+import { acpEffort, levelsFor, pickEffort } from "./efforts.ts";
 import styles from "./model-picker.module.css";
 import {
 	buildPickerSearch,
@@ -357,6 +357,19 @@ function PickerPanel({
 		[levels, value, acpBridge, onChange, presets, overlap, setPresets, onClose],
 	);
 
+	const preferredAcp = useCallback(
+		(item: Extract<PickerItem, { kind: "acp" }>) => {
+			const pick = acpBridge?.active;
+			return acpEffort(
+				item.modelId,
+				item.thoughtLevels,
+				pick?.providerId === item.acp.providerId && pick.model === item.modelId
+					? pick.thoughtLevel
+					: item.preset?.acpLevel,
+			);
+		},
+		[acpBridge],
+	);
 	const pickAcp = useCallback(
 		(item: Extract<PickerItem, { kind: "acp" }>, level?: string) => {
 			if (acpBridge === undefined) return;
@@ -366,16 +379,12 @@ function PickerPanel({
 				harness: item.acp.harness,
 				model: item.modelId,
 				modelName: item.modelName,
-				thoughtLevel:
-					level ??
-					(item.preset?.acpLevel && item.thoughtLevels.includes(item.preset.acpLevel)
-						? item.preset.acpLevel
-						: (item.thoughtLevels[0] ?? "")),
+				thoughtLevel: level ?? preferredAcp(item),
 				thoughtLevels: item.thoughtLevels,
 			});
 			onClose();
 		},
-		[acpBridge, onClose],
+		[acpBridge, onClose, preferredAcp],
 	);
 
 	const toggleStar = useCallback(
@@ -386,12 +395,7 @@ function PickerPanel({
 					? presets.filter((p) => p !== item.preset)
 					: [
 							...presets,
-							acpPreset(
-								freeAlias(item.modelId, presets),
-								item.acp.providerId,
-								item.modelId,
-								item.thoughtLevels[0] ?? "",
-							),
+							acpPreset(freeAlias(item.modelId, presets), item.acp.providerId, item.modelId, preferredAcp(item)),
 						];
 				if (next.length <= PRESETS_MAX) void overlap((ctx) => setPresets(next, ctx));
 				return;
@@ -410,7 +414,7 @@ function PickerPanel({
 			});
 			void overlap((ctx) => setPresets(next, ctx));
 		},
-		[levels, value, presets, overlap, setPresets],
+		[levels, value, presets, overlap, setPresets, preferredAcp],
 	);
 
 	const onSearchKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {

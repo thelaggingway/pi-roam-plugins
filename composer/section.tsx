@@ -17,7 +17,7 @@ import { type AcpLaunchPick, AcpPickerBridgeContext } from "../shared/acp-bridge
 import { useAcpProviders } from "../shared/acp-providers.tsx";
 import styles from "./composer.module.css";
 import { EffortBoundary, useEfforts } from "./effort-feed.tsx";
-import { levelsFor, pickEffort, supported } from "./efforts.ts";
+import { acpEffort, levelsFor, pickEffort, supported } from "./efforts.ts";
 import {
 	acpKey,
 	acpPreset,
@@ -66,7 +66,10 @@ function Settings() {
 		const provider = available[0];
 		const model = provider?.models[0];
 		if (provider && model)
-			write([...presets, acpPreset(alias, provider.providerId, model.id, model.thoughtLevels?.[0] ?? "")]);
+			write([
+				...presets,
+				acpPreset(alias, provider.providerId, model.id, acpEffort(model.id, model.thoughtLevels ?? [])),
+			]);
 	};
 	return (
 		<div className={styles.section} data-composer-section="">
