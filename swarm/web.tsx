@@ -6,7 +6,7 @@ import { AscendViews } from "../ascend/contract.web.ts";
 import { ContextProviders } from "../context-hub/contract.web.ts";
 import { SwarmReferences, WorkerReferences } from "./context.web.tsx";
 import { swarmPlugin } from "./plugin.ts";
-import { Swarm } from "./swarm.tsx";
+import { GroupedWorkers, SwarmView } from "./spaces.tsx";
 
 const swarmMessages = swarmPlugin.messages({
 	en: { cmdOpen: "Swarm: Open Swarm" },
@@ -51,7 +51,8 @@ export default defineFacet((_host, self) => {
 			command: OpenSwarmCommand,
 			order: 3,
 			primary: true,
-			component: Swarm,
+			component: SwarmView,
+			groupedThreads: GroupedWorkers,
 		},
 	]);
 	self.contribute(Translations, swarmMessages.translations);

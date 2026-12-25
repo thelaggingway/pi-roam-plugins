@@ -1,0 +1,195 @@
+.shell,
+.center,
+.classic,
+.chat {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+	min-height: 0;
+	flex: 1;
+	overflow: hidden;
+}
+.shell,
+.classic {
+	height: 100%;
+	width: 100%;
+	font-size: 14px;
+	container-type: inline-size;
+}
+.body {
+	display: flex;
+	flex: 1;
+	min-height: 0;
+	position: relative;
+}
+.bar {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	padding: 6px 12px;
+	border-bottom: 1px solid var(--ascend-line);
+}
+.bar b {
+	flex: 1;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.bar button,
+.left button,
+.right button,
+.welcome button,
+.form button,
+.classic > button {
+	padding: 8px 10px;
+	background: transparent;
+	color: inherit;
+	border-radius: 8px;
+	cursor: pointer;
+	border: 1px solid var(--ascend-line);
+	text-align: left;
+	overflow-wrap: anywhere;
+}
+.left,
+.right,
+.scroll {
+	overflow: auto;
+	min-height: 0;
+}
+.left,
+.right {
+	box-sizing: border-box;
+	width: 216px;
+	flex-shrink: 0;
+	padding: 12px;
+	border-right: 1px solid var(--ascend-line);
+	background: var(--semantic-color-background-surface);
+	overflow-wrap: anywhere;
+}
+.right {
+	width: 265px;
+	border-left: 1px solid var(--ascend-line);
+	border-right: none;
+}
+.left button,
+.right button,
+.right select,
+.right input:not([type="checkbox"]),
+.right textarea {
+	width: 100%;
+	margin-bottom: 5px;
+}
+.shell small {
+	display: block;
+	color: var(--semantic-color-text-secondary);
+	font-size: 12px;
+	line-height: 1.6;
+}
+.shell h4 {
+	font-size: 12px;
+	margin: 18px 0 8px;
+	color: var(--semantic-color-text-secondary);
+}
+.left button:hover,
+.right button:hover,
+.left button[aria-pressed="true"],
+.right button[aria-pressed="true"] {
+	background: color-mix(in srgb, currentColor 8%, transparent);
+}
+.form {
+	max-width: 680px;
+	padding: 18px;
+	margin: auto;
+}
+.profile,
+.form label {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: 12px;
+	align-items: center;
+	padding: 12px 0;
+	border-top: 1px solid var(--ascend-line);
+	overflow-wrap: anywhere;
+}
+.form p,
+.welcome p,
+.right p {
+	color: var(--semantic-color-text-secondary);
+	line-height: 1.55;
+	white-space: pre-wrap;
+}
+.form input,
+.form select,
+.form textarea,
+.right select,
+.right input:not([type="checkbox"]),
+.right textarea {
+	min-width: 0;
+	box-sizing: border-box;
+	background: var(--semantic-color-background-surface);
+	color: inherit;
+	padding: 9px;
+	border-radius: 8px;
+	border: 1px solid var(--ascend-line);
+}
+.task textarea,
+.form textarea {
+	min-height: 100px;
+	resize: vertical;
+}
+.right summary {
+	padding: 10px 0;
+	cursor: pointer;
+}
+.welcome {
+	margin: auto;
+	padding: 24px;
+}
+.form button,
+.task button,
+.welcome button:first-of-type {
+	background: var(--semantic-color-text-primary);
+	color: var(--semantic-color-background-surface);
+}
+.form button:disabled,
+.right button:disabled {
+	opacity: 0.5;
+}
+@container (width < 940px) {
+	.left,
+	.right {
+		position: absolute;
+		inset: 0 auto 0 0;
+		z-index: 4;
+		width: min(90%, 330px);
+		box-shadow: 0 0 24px #0002;
+		display: none;
+	}
+	.right {
+		inset: 0 0 0 auto;
+	}
+	.shell[data-panel="spaces"] .left,
+	.shell[data-panel="threads"] .right {
+		display: block;
+	}
+}
+@container (width < 560px) {
+	.profile,
+	.form label {
+		grid-template-columns: 1fr;
+		gap: 6px;
+	}
+	.bar {
+		gap: 6px;
+		padding: 5px;
+	}
+	.bar small {
+		font-size: 11px;
+	}
+	.form input,
+	.form select,
+	.form textarea,
+	.task textarea {
+		font-size: 16px;
+	}
+}

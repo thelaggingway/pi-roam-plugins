@@ -35,13 +35,22 @@ export function Sidebar({ shell, hidden }: Props & { readonly hidden?: boolean }
 				<Brand shell={shell} />
 				<ViewList shell={shell} />
 				<hr />
-				<SessionList shell={shell} />
+				<GroupedList shell={shell} />
 				<Foot shell={shell} />
 			</div>
 		</aside>
 	);
 }
 
+function GroupedList({ shell }: Props) {
+	const providers = shell.views.flatMap((v) => (v.groupedThreads ? [v.groupedThreads] : []));
+	const render = (n: number, ids: ReadonlySet<string>): React.ReactNode => {
+		const Provider = providers[n];
+		if (Provider) return <Provider>{(rows) => render(n + 1, new Set([...ids, ...rows]))}</Provider>;
+		return <SessionList shell={shell} grouped={ids} />;
+	};
+	return render(0, new Set());
+}
 const MAKES = ["makes"] as const;
 
 function Brand({ shell }: Props) {

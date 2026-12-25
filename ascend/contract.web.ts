@@ -55,6 +55,8 @@ export type AscendView = {
 	/** Stands in the sidebar before "more views" is opened. */
 	readonly primary?: true;
 	readonly usesThreads?: true;
+	/** A dedicated view can group its own workers outside the normal sidebar. */
+	readonly groupedThreads?: ComponentType<{ children: (ids: ReadonlySet<string>) => ReactNode }>;
 	readonly component: ComponentType<AscendViewProps>;
 };
 

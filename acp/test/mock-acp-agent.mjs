@@ -514,7 +514,16 @@ function runAcpServer() {
 				extraNote += ` RESUMED_VIA=${st.resumedVia}`;
 			}
 
-			const reply = `[${profile}] model=${st.model} thought=${st.thoughtLevel} mode=${st.mode} echo=${text}${extraNote}`;
+			const reply =
+				text.startsWith("Swarm planning ") && text.includes("PLAN_TWO")
+					? JSON.stringify({
+							nonce: text.split("\n")[0].split(" ")[2],
+							jobs: [
+								{ lens: "design", complex: false },
+								{ lens: "review", complex: false },
+							],
+						})
+					: `[${profile}] model=${st.model} thought=${st.thoughtLevel} mode=${st.mode} echo=${text}${extraNote}`;
 			const mid = Math.ceil(reply.length / 2);
 			sendNotification("session/update", {
 				sessionId: sid,

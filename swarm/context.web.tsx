@@ -1,11 +1,12 @@
 import { PI_WORKSPACE, type SessionId } from "@earendil-works/pi-roam/v1";
-import { homePath, navigate, useWorkspace } from "@earendil-works/pi-roam/v1/web";
+import { homePath, navigate, useHeld, useWorkspace } from "@earendil-works/pi-roam/v1/web";
 import { usePreference } from "@earendil-works/pi-roam/v1/web/preferences";
 import { useSessionAgent } from "@earendil-works/pi-roam/v1/web/sessions";
 import { useEffect, useRef } from "react";
 import { AscendApp } from "../ascend/contract.ts";
 import type { ContextItem, SourceProps } from "../context-hub/contract.web.ts";
 import { usePi, useSessions } from "../shared/sessions/sessions.ts";
+import { Spaces } from "./spaces.ts";
 import { SwarmsPreference } from "./swarm.ts";
 
 const ROLES = [
@@ -25,6 +26,7 @@ const ROLES = [
 		text: "Proposed reviewer role: check correctness, regressions and missing tests without modifying files.",
 	},
 ] as const;
+const BOARD = ["board"] as const;
 const NO_READ = [] as const;
 const SUBAGENTS = ["subagents"] as const;
 function open() {
@@ -36,6 +38,8 @@ export function SwarmReferences({ workspace, report }: SourceProps) {
 	const canStart = pi !== PI_WORKSPACE && place.kind === "ready" && place.held.can.make !== undefined;
 	const sessions = useSessions(pi);
 	const [swarms] = usePreference(SwarmsPreference);
+	const hold = useHeld(Spaces, {}, BOARD);
+	const spaces = hold.kind === "ready" ? hold.held.data.board.spaces : undefined;
 	// Selection hooks can rebuild rows on render. Compare only visible fields, not object identity.
 	const last = useRef("");
 	useEffect(() => {
@@ -50,6 +54,19 @@ export function SwarmReferences({ workspace, report }: SourceProps) {
 				)
 				.map((row) => [row.id, row.name] as const),
 		);
+		for (const s of spaces ?? []) {
+			if (items.length >= 80) break;
+			if (s.archived || !(workspace === pi || workspace === PI_WORKSPACE || s.policy.workspace === workspace))
+				continue;
+			items.push({
+				id: s.key,
+				label: s.policy.name,
+				hint: "Swarm space · open Lead",
+				text: `Swarm space: ${s.policy.name}`,
+				open: () => navigate(homePath(["swarm", "space", s.key], AscendApp)),
+				openLabel: "Open space",
+			});
+		}
 		for (const { session } of swarms) {
 			if (items.length >= 80) break;
 			const title = visible.get(session as SessionId);
@@ -68,7 +85,7 @@ export function SwarmReferences({ workspace, report }: SourceProps) {
 		if (key === last.current) return;
 		last.current = key;
 		report(result);
-	}, [canStart, pi, workspace, sessions.rows, sessions.loading, swarms, report]);
+	}, [canStart, pi, workspace, sessions.rows, sessions.loading, spaces, swarms, report]);
 	return null;
 }
 export function WorkerReferences({ session, report }: SourceProps) {

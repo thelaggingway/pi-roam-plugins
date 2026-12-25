@@ -179,7 +179,7 @@ async function resolvePreset(ctx: Ctx<PiRoamPrincipal>, raw: string) {
 	}
 }
 
-async function piModelChoice(
+export async function piModelChoice(
 	ctx: Ctx<PiRoamPrincipal>,
 	workspace: WorkspaceId,
 	preset: {

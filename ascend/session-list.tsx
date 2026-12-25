@@ -134,7 +134,7 @@ export function viewThreads(shell: Shell): Threads {
 	};
 }
 
-export function SessionList({ shell }: Props) {
+export function SessionList({ shell, grouped }: Props & { grouped: ReadonlySet<string> }) {
 	const {
 		sessions,
 		acpSessions,
@@ -142,11 +142,23 @@ export function SessionList({ shell }: Props) {
 		look,
 		filter,
 		setFilter,
-		matched: { matches, matchedSessions, visibleAcp, now },
+		matched: { matches, matchedSessions: allPi, visibleAcp: allAcp, now },
 	} = shell;
 	const more = useAction();
 	const by = look.sections ?? (look.byProject ? "project" : "none");
 	const on = filtersOn(filter);
+	// Search and explicit filters always find grouped workers; never conceal pending prompts or failures.
+	const hide = on === 0 && !filter.query.trim() && grouped.size > 0;
+	const matchedSessions = useMemo(
+		() =>
+			hide
+				? allPi.filter((row) => !grouped.has(row.id) || row.state === "waiting" || row.state === "failed")
+				: allPi,
+		[hide, allPi, grouped],
+	);
+	const visibleAcp = hide
+		? allAcp.filter((row) => !grouped.has(row.id) || !["idle", "running"].includes(row.status))
+		: allAcp;
 	const sections = useMemo(
 		() => sectionsOf({ ...matches, by, groups: triage.groups }, matchedSessions),
 		[matches, by, triage.groups, matchedSessions],
