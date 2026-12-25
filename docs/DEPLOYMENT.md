@@ -61,6 +61,8 @@ pi-roam apply
 
 Feed, Swarm, Council and Canvas require Ascend. Turning on a plugin does not automatically enable every policy or sign in to a service.
 
+**Swarm Spaces** (`Alt+T`): enabling Swarm does not authorize provider turns or VM provisioning. Start with an analysis objective. For development, the owner must configure Fleet, select a native builder, authorize a trusted snapshot and repository path, then opt in on the objective. Check Fleet for `sw-` machines after interruptions. Preserve linked worktrees before cleanup; suspension does not delete storage. See the [Swarm runbook](../swarm/README.md#optional-development-owner-only).
+
 ### After installation
 
 - Open **@ Context** on Home or in a Pi or ACP session. Use [Context Hub](../context-hub/README.md) to preview a project or session reference and insert it into a draft without sending it.
