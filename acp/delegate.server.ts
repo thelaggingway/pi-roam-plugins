@@ -313,7 +313,16 @@ export async function launch(
 	const model = info.models.find((entry) => entry.id === matched.model);
 	if (!model) throw invalid("args", `ACP model ${matched.model} is not offered by this provider.`);
 	const level = matched.acpLevel ?? "";
-	if (level !== "" && !model.thoughtLevels?.includes(level)) {
+	// Vibe can advertise its choices only on the session's thinking option.
+	// A model-specific list, even an empty one, always wins.
+	const levels =
+		model.thoughtLevels ??
+		(info.harness === "mistral-vibe"
+			? info.configOptions
+					.find((c) => c.category === "thought_level" || c.id === "thinking")
+					?.choices.map((c) => c.value)
+			: undefined);
+	if (level !== "" && !levels?.includes(level)) {
 		throw invalid("args", `ACP thought level ${level} is not offered for ${matched.model}.`);
 	}
 	const ws = await ctx.get(Workspace, { workspace });

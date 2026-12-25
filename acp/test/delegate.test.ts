@@ -20,7 +20,13 @@ function piEntry(kind: string, model: unknown[]): unknown {
 	return { id: 1, kind, model };
 }
 
-function harness(options: { readonly principal?: PiRoamPrincipal | undefined; readonly presets?: unknown[] } = {}) {
+function harness(
+	options: {
+		readonly vibe?: boolean;
+		readonly principal?: PiRoamPrincipal | undefined;
+		readonly presets?: unknown[];
+	} = {},
+) {
 	const calls: string[] = [];
 	let promptSubmitted = false;
 	let createdBeforePrompt = false;
@@ -111,7 +117,13 @@ function harness(options: { readonly principal?: PiRoamPrincipal | undefined; re
 				return makeRef("acp-provider", {
 					info: {
 						value: {
-							models: [{ id: "gemini-3-pro", name: "Gemini 3 Pro", thoughtLevels: ["low", "high"] }],
+							harness: options.vibe ? "mistral-vibe" : "antigravity",
+							configOptions: [
+								{ id: "thinking", category: "thought_level", choices: [{ value: "high" }, { value: "max" }] },
+							],
+							models: options.vibe
+								? [{ id: "mistral-5-0-flash", name: "Mistral 5 Flash (Preview)" }]
+								: [{ id: "gemini-3-pro", name: "Gemini 3 Pro", thoughtLevels: ["low", "high"] }],
 						},
 					},
 				});
@@ -247,6 +259,23 @@ describe("acp delegate.server", () => {
 		assert.doesNotMatch(read.reply, /SECRET/);
 	});
 
+	it("uses the advertised Vibe option only when model-level choices are absent", async () => {
+		const preset = {
+			alias: "mistral-5-flash",
+			provider: "acp:prov-1",
+			model: "mistral-5-0-flash",
+			thinking: "off",
+			acpLevel: "high",
+		};
+		const h = harness({ vibe: true, presets: [preset] });
+		await launch(h.ctx, "ws" as never, "Mistral", preset.alias, "go", "/repo", h.onCreated);
+		assert.ok(h.calls.some((c) => c.includes('"thoughtLevel":"high"') && c.includes("mistral-5-0-flash")));
+		const bad = harness({ vibe: true, presets: [{ ...preset, acpLevel: "medium" }] });
+		await assert.rejects(
+			launch(bad.ctx, "ws" as never, "Mistral", preset.alias, "go", "/repo", bad.onCreated),
+			/thought level/i,
+		);
+	});
 	it("rejects unsupported ACP model or thought level, and validates children before send/stop/read", async () => {
 		const h = harness({
 			presets: [{ alias: "bad", provider: "acp:prov-1", model: "gemini-3-pro", thinking: "off", acpLevel: "max" }],
