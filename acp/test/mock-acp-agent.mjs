@@ -515,15 +515,23 @@ function runAcpServer() {
 			}
 
 			const reply =
-				text.startsWith("Swarm planning ") && text.includes("PLAN_TWO")
+				text.startsWith("Swarm planning ") && text.includes("PLAN_VM")
 					? JSON.stringify({
 							nonce: text.split("\n")[0].split(" ")[2],
 							jobs: [
-								{ lens: "design", complex: false },
-								{ lens: "review", complex: false },
+								{ lens: "implement", complex: true },
+								{ lens: "regression", complex: false },
 							],
 						})
-					: `[${profile}] model=${st.model} thought=${st.thoughtLevel} mode=${st.mode} echo=${text}${extraNote}`;
+					: text.startsWith("Swarm planning ") && text.includes("PLAN_TWO")
+						? JSON.stringify({
+								nonce: text.split("\n")[0].split(" ")[2],
+								jobs: [
+									{ lens: "design", complex: false },
+									{ lens: "review", complex: false },
+								],
+							})
+						: `[${profile}] model=${st.model} thought=${st.thoughtLevel} mode=${st.mode} echo=${text}${extraNote}`;
 			const mid = Math.ceil(reply.length / 2);
 			sendNotification("session/update", {
 				sessionId: sid,

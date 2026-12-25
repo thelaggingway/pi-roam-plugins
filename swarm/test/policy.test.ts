@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import type { WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { debit, issue } from "../access.ts";
 import { cleanupPlan, type Lease, placement } from "../placement.ts";
 import { choose, effort, validatePolicy } from "../policy.ts";
 import { parsePlan } from "../round.ts";
@@ -121,4 +122,16 @@ it("refuses stale, duplicate, unauthorized or executable Lead output before runn
 		[{ ...job, complex: "false" }],
 	])
 		assert.throws(() => parsePlan(plan(jobs), "new", 2, false, true));
+});
+
+it("rejects expired, replaced or exhausted grants, unsafe snapshot paths and development outside scope", () => {
+	const g = issue("a", { minutes: 1, jobs: 1 }, 100);
+	assert.throws(() => debit(g, "a", 60100));
+	assert.throws(() => debit(g, "other", 100));
+	assert.throws(() => debit(debit(g, "a", 100), "a", 101));
+	for (const repo of ["../repo", "/repo/../foo", "/a;id", "/repo/."])
+		assert.throws(() => issue("a", { minutes: 1, jobs: 3, vm: { snapshot: "snap_a", boxes: 1, repo } }, 10));
+	const plan = JSON.stringify({ nonce: "a", jobs: [{ lens: "implement", complex: false }] });
+	assert.throws(() => parsePlan(plan, "a", 2, false, true));
+	assert.equal(parsePlan(plan, "a", 2, false, true, true).length, 1);
 });

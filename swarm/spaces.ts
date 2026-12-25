@@ -5,12 +5,14 @@ import {
 	method,
 	obj,
 	oneOf,
+	opt,
 	PersonId,
 	Server,
 	type Static,
 	str,
 	WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
+import { Box, Checkpoint, Permit, Scope } from "./access.ts";
 import { swarmPlugin } from "./plugin.ts";
 export const LIMIT = 15;
 const id = str({ min: 1, max: 200 });
@@ -43,11 +45,23 @@ export const Thread = obj({
 	archived: bool(),
 	phase: oneOf("starting", "active", "idle", "uncertain", "failed"),
 	target: str(),
+	run: opt(str()),
+	box: opt(str()),
+	worktree: opt(str()),
 	workspace: str(),
 	kind: oneOf("pi", "acp"),
 });
 export type Thread = Static<typeof Thread>;
-export const Space = obj({ key: id, policy: Policy, threads: arr(Thread), archived: bool() });
+export const Space = obj({
+	key: id,
+	policy: Policy,
+	threads: arr(Thread),
+	archived: bool(),
+	permit: opt(Permit),
+	last: opt(Checkpoint),
+	boxes: opt(arr(Box)),
+	former: opt(arr(Thread)),
+});
 export type Space = Static<typeof Space>;
 export const Board = obj({ spaces: arr(Space) });
 export type Board = Static<typeof Board>;
@@ -69,7 +83,19 @@ export const Spaces = swarmPlugin.remote("spaces", {
 		create: method(Policy, obj({ key: id })),
 		dispatch: method(Dispatch, obj({ key: id })),
 		refresh: method(obj({})),
-		round: method(obj({ space: id, objective: str({ min: 1, max: 8000 }), max: int({ min: 1, max: LIMIT }) })),
+		round: method(
+			obj({
+				space: id,
+				grant: opt(id),
+				development: opt(bool()),
+				objective: str({ min: 1, max: 8000 }),
+				max: int({ min: 1, max: LIMIT }),
+			}),
+		),
+		authorize: method(obj({ space: id, lead: id, scope: Scope })),
+		revoke: method(obj({ space: id })),
+		replaceLead: method(obj({ space: id, lead: id, profile: Profile })),
+		recover: method(obj({ space: id })),
 		cancelRound: method(obj({ space: id })),
 		archive: method(obj({ space: id, thread: str({ max: 200 }), archived: bool() })),
 		stop: method(obj({ space: id, thread: id })),

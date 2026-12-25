@@ -41,6 +41,11 @@ it("creates and reopens a Swarm space on desktop and mobile", async () => {
 		await browser.size(PHONE);
 		await browser.click("[data-swarm-threads]");
 		await browser.wait(`document.querySelector('[data-swarm-spaces] summary')?.offsetHeight>0`);
+		await browser.click("[data-grant-settings]");
+		await browser.click("[data-swarm-authorize]");
+		await browser.wait(`document.querySelector('[data-swarm-revoke]')`);
+		await browser.click("[data-swarm-revoke]");
+		await browser.wait(`!document.querySelector('[data-swarm-revoke]')`);
 		assert.ok(await browser.evaluate(`document.querySelector('[data-swarm-spaces]').scrollWidth<=window.innerWidth`));
 		await browser.click("[data-swarm-threads]");
 		await browser.click("[data-swarm-list]");

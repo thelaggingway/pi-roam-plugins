@@ -117,6 +117,26 @@ it("isolates boards and creates real independent native and mock ACP threads, pr
 				assert.match(summary, /builder/);
 				assert.match(summary, /native/);
 
+				const auth = { space: round.space, lead: round.space, scope: { minutes: 30, jobs: 6 } };
+				await mine.authorize(auth, ctx);
+				const held = await mine.board.watch(ctx);
+				try {
+					const state = () => mine.board.value.spaces.find((s) => s.key === round.space)!;
+					const grant = state().permit!.id;
+					await assert.rejects(mine.round(round, ctx));
+					await mine.round({ ...round, grant }, ctx);
+					assert.equal(state().permit?.remaining, 4);
+					await mine.replaceLead(
+						{ space: round.space, lead: auth.lead, profile: { ...profile, alias: "new", role: "lead" } },
+						ctx,
+					);
+					assert.equal(state().former?.[0]?.target, swarm.threads.find((t) => t.role === "lead")!.target);
+					assert.equal(state().permit, undefined);
+					await assert.rejects(mine.authorize(auth, ctx));
+					await assert.rejects(mine.round({ ...round, grant }, ctx));
+				} finally {
+					await held.stop();
+				}
 				// A waiting turn must occupy a slot even if another client tries to dispatch.
 				const single = await mine.create(
 					{
@@ -174,6 +194,7 @@ it("isolates boards and creates real independent native and mock ACP threads, pr
 						const view = await api.board.watch(c);
 						assert.equal(view.value.spaces.length, 0);
 						await view.stop();
+						await assert.rejects(api.revoke({ space: key }, c));
 						await assert.rejects(api.dispatch(task, c));
 						await assert.rejects(api.stop({ space: key, thread }, c));
 					} finally {

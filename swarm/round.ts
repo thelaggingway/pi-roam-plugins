@@ -1,6 +1,10 @@
 // Only a tiny plan language crosses the Lead -> scheduler boundary. No free-form prompts,
 // machine IDs, target threads, tools, filesystem paths or provider choices from model output.
 const lenses = {
+	implement: "Implement the objective, run relevant tests and report exact changes and remaining risks.",
+	regression:
+		"Write independent regression tests for the objective. Run them and report results; do not modify production files.",
+	isolated: "Implement and test the objective in a dedicated environment because dependencies or services conflict.",
 	requirements: "Identify missing requirements and acceptance criteria.",
 	dependencies: "Map dependencies and order the work.",
 	migration: "Develop a migration and rollback strategy.",
@@ -18,12 +22,31 @@ const lenses = {
 	review: "Independently review the proposed objective for risks and gaps.",
 } as const;
 export type Lens = keyof typeof lenses;
-export type Assignment = { lens: Lens; complex: boolean };
-export function planPrompt(nonce: string, objective: string, max: number, review: boolean, build: boolean) {
-	const options = Object.keys(lenses).filter((l) => (l === "review" ? review : build));
-	return `Swarm planning ${nonce}\nChoose the smallest useful team, 1 to ${Math.min(max, options.length)} independent analysis assignments. Available lenses: ${options.join(", ")}. For each, set complex=true only when maximum reasoning is warranted. No tools or external actions. Return only a JSON object with exactly two keys: nonce (the string ${nonce}) and jobs (array of objects with exactly lens and complex). Each lens once. Objective:\n${objective}`;
+export function needsBox(lens: string) {
+	return lens === "implement" || lens === "isolated" || lens === "regression";
 }
-export function parsePlan(text: string, nonce: string, max: number, review: boolean, build: boolean): Assignment[] {
+export type Assignment = { lens: Lens; complex: boolean };
+export function planPrompt(
+	nonce: string,
+	objective: string,
+	max: number,
+	review: boolean,
+	build: boolean,
+	development = false,
+) {
+	const options = Object.keys(lenses).filter((l) =>
+		l === "review" ? review : build && (development || !needsBox(l)),
+	);
+	return `Swarm planning ${nonce}\nChoose the smallest useful team, 1 to ${Math.min(max, options.length)} independent assignments. ${development ? "Include implement (shared VM) or isolated (dedicated VM only if dependency conflicts). Optional regression writes independent tests in its own shared VM worktree. All other lenses are text-only." : "All lenses are text-only."} Available lenses: ${options.join(", ")}. For each, set complex=true only when maximum reasoning is warranted. No tools or external actions. Return only a JSON object with exactly two keys: nonce (the string ${nonce}) and jobs (array of objects with exactly lens and complex). Each lens once. Objective:\n${objective}`;
+}
+export function parsePlan(
+	text: string,
+	nonce: string,
+	max: number,
+	review: boolean,
+	build: boolean,
+	development = false,
+): Assignment[] {
 	const fail = (): never => {
 		throw Error("Invalid or out-of-scope plan. No workers started.");
 	};
@@ -51,14 +74,17 @@ export function parsePlan(text: string, nonce: string, max: number, review: bool
 			typeof job.lens !== "string" ||
 			!Object.hasOwn(lenses, job.lens) ||
 			typeof job.complex !== "boolean" ||
-			(job.lens === "review" ? !review : !build) ||
+			(job.lens === "review" ? !review : !build || (!development && needsBox(job.lens))) ||
 			jobs.some((j) => j.lens === job.lens)
 		)
 			fail();
 		jobs.push({ lens: job.lens, complex: job.complex });
 	}
+	if (development && jobs.filter((j) => j.lens === "implement" || j.lens === "isolated").length !== 1) fail();
 	return jobs;
 }
 export function assignmentText(lens: Lens, objective: string) {
+	if (needsBox(lens))
+		return `Swarm development: ${lenses[lens]} Work only in the assigned git worktree. Do not push, deploy, delegate, modify machine settings, access credentials or change other checkouts. Preserve the worktree for review. Objective:\n${objective}`;
 	return `Swarm analysis: ${lenses[lens]} No tools, files, delegation, external actions or changes. Respond in text only. Objective:\n${objective}`;
 }

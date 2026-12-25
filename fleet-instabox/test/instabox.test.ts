@@ -761,6 +761,12 @@ describe("fleet.instabox: fail-closed deletion gate and 48h safety clock", () =>
 			});
 		}
 
+		// A clean primary checkout says nothing about uncommitted linked worktrees.
+		const linked = `${workDir}-linked`;
+		await execFile("git", ["-C", workDir, "worktree", "add", "--detach", linked, "HEAD"]);
+		await writeFile(join(linked, "README.txt"), "linked edits");
+		await expectQuarantined(/git_worktrees_require_review/);
+		await execFile("git", ["-C", workDir, "worktree", "remove", "--force", linked]);
 		// 1. Dirty git working tree (modified tracked file).
 		await writeFile(join(workDir, "README.txt"), "dirty modification\n", "utf8");
 		await expectQuarantined(/git_dirty_working_tree/);

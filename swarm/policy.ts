@@ -28,12 +28,14 @@ export function active(board: Board) {
 	return board.spaces.flatMap((s) => s.threads.filter(occupying));
 }
 // Resolve capacity and placement in the same transaction that inserts the reservation.
-export function choose(board: Board, s: Space, role: "build" | "review", alias: string) {
+export function choose(board: Board, s: Space, role: "build" | "review", alias: string, native = false) {
 	if (s.archived || !s.threads.some((t) => t.role === "lead" && t.target)) throw Error("Space is not active.");
 	const busy = active(board);
 	if (busy.length >= LIMIT || s.threads.filter(occupying).length >= s.policy.limit)
 		throw Error("All slots occupied. Refresh status before trying again.");
-	const eligible = s.policy.profiles.filter((p) => p.role === role && (!alias || p.alias === alias));
+	const eligible = s.policy.profiles.filter(
+		(p) => p.role === role && (!native || !p.provider.startsWith("acp:")) && (!alias || p.alias === alias),
+	);
 	const score = (p: Profile) => {
 		let providerLoad = 0,
 			modelLoad = 0,

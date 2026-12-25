@@ -2,7 +2,7 @@ import { PI_WORKSPACE, type SessionId, type ThingId, type WorkspaceId } from "@e
 import { ErrorLine, HostedView, useAction, useHeld } from "@earendil-works/pi-roam/v1/web";
 import { usePreference } from "@earendil-works/pi-roam/v1/web/preferences";
 import { useSessionModels } from "@earendil-works/pi-roam/v1/web/providers";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { AcpSessionView } from "../acp/contract.ts";
 import type { AscendViewProps } from "../ascend/contract.web.ts";
 import { EffortBoundary, useEfforts } from "../composer/effort-feed.tsx";
@@ -11,27 +11,21 @@ import { acpKey, isAcp, Presets } from "../composer/presets.ts";
 import { useAcpProviders } from "../shared/acp-providers.tsx";
 import { usePi } from "../shared/sessions/sessions.ts";
 import { MainTalk } from "../shared/sessions/talk.tsx";
+import { type Scope, valid } from "./access.ts";
 import { active, occupying, priority, senior } from "./policy.ts";
 import styles from "./spaces.module.css";
-import { LIMIT, type Policy, type Profile, Spaces, type Thread } from "./spaces.ts";
+import { LIMIT, type Policy, type Profile, type Space, Spaces, type Thread } from "./spaces.ts";
 import { Swarm } from "./swarm.tsx";
 
 const READ = ["board"] as const;
 const params = {};
 type Candidate = Omit<Profile, "role">;
-function Setup({ pi, save, busy }: { pi: WorkspaceId; save: (p: Policy) => void; busy: boolean }) {
+function useCandidates(pi: WorkspaceId) {
 	const [presets] = usePreference(Presets);
 	const offered = useSessionModels(pi, "new");
 	const rows = offered.kind === "ready" ? offered.rows : [];
 	const efforts = useEfforts();
 	const acp = useAcpProviders(pi);
-	const [name, setName] = useState("");
-	const [folder, setFolder] = useState("");
-	const [goal, setGoal] = useState("");
-	const [limit, setLimit] = useState(LIMIT);
-	const [lead, setLead] = useState<string>();
-	const [fixed, setFixed] = useState<Record<string, string>>({});
-	const [roles, setRoles] = useState<Record<string, string>>({});
 	const candidates: Candidate[] = [];
 	for (const p of presets) {
 		const native = rows.filter(
@@ -46,6 +40,174 @@ function Setup({ pi, save, busy }: { pi: WorkspaceId; save: (p: Policy) => void;
 		const levels = priority.filter((l) => available.includes(l));
 		if (levels.length && provider) candidates.push({ alias: p.alias, model: p.model, provider, levels });
 	}
+	return { presets, candidates, watch: acp.watch };
+}
+function Manage({
+	space,
+	authorize,
+	replace,
+	revoke,
+	recover,
+	busy,
+}: {
+	space: Space;
+	authorize: (scope: Scope) => void;
+	replace: (profile: Profile) => void;
+	revoke: () => void;
+	recover: () => void;
+	busy: boolean;
+}) {
+	const { candidates, watch } = useCandidates(space.policy.workspace);
+	const [vm, setVm] = useState(false);
+	const [replacement, setReplacement] = useState("");
+	const choice = candidates.find((c) => c.alias === replacement);
+	const grant = space.permit;
+	const running = space.last?.status === "running";
+	return (
+		<>
+			{watch}
+			{space.last && (
+				<small>
+					Last round · {space.last.status} · {new Date(space.last.started).toLocaleString()}
+				</small>
+			)}
+			{running && (
+				<button type="button" disabled={busy} onClick={recover}>
+					Check interrupted run
+				</button>
+			)}
+			{grant && (
+				<div className={styles.permit}>
+					<b>{grant.until <= Date.now() ? "Expired" : `${grant.remaining} assignments left`}</b>
+					<small>
+						Until {new Date(grant.until).toLocaleString()} ·{" "}
+						{grant.scope.vm ? `Development · ${grant.scope.vm.boxes} VM limit` : "Analysis only"}
+					</small>
+					<button data-swarm-revoke="" type="button" onClick={revoke}>
+						Revoke and stop round
+					</button>
+				</div>
+			)}
+			{!running && (
+				<details>
+					<summary data-grant-settings="">Swarm authorization</summary>
+					<form
+						className={styles.task}
+						onSubmit={(e) => {
+							e.preventDefault();
+							const data = new FormData(e.currentTarget);
+							authorize({
+								minutes: Number(data.get("minutes")),
+								jobs: Number(data.get("jobs")),
+								...(vm
+									? {
+											vm: {
+												snapshot: String(data.get("snapshot")).trim(),
+												repo: String(data.get("repo")).trim(),
+												boxes: Number(data.get("boxes")),
+											},
+										}
+									: {}),
+							});
+						}}
+					>
+						<p>
+							Authorize repeated objectives for this space and Lead only. Starting a team objective shares its
+							goal and task with selected profiles and returns answers to the Lead. Provider permissions stay in
+							effect.
+						</p>
+						{space.policy.profiles.map((p) => (
+							<small key={p.alias}>
+								{p.role} · {p.alias} · {p.model} · {p.provider} · {p.levels.join(" / ")}
+							</small>
+						))}
+						<small>{space.policy.folder && `ACP host: ${space.policy.folder}`}</small>
+						<label>
+							Duration
+							<select name="minutes" defaultValue="240">
+								<option value="60">1 hour</option>
+								<option value="240">4 hours</option>
+								<option value="480">8 hours</option>
+								<option value="1440">24 hours</option>
+							</select>
+						</label>
+						<label>
+							Assignment budget
+							<input type="number" name="jobs" min={1} max={300} defaultValue={30} required />
+						</label>
+						<label>
+							<input type="checkbox" checked={vm} onChange={(e) => setVm(e.currentTarget.checked)} /> Allow paid
+							InstaBox development
+						</label>
+						{vm && (
+							<>
+								<small>
+									Native execution only. Use a trusted snapshot with an existing Git checkout. Shared VM by
+									default, dedicated for conflicts. Each box requests 4 vCPU / 8 GB. Auto-suspend after 10
+									minutes; no automatic destruction.
+								</small>
+								<label>
+									Snapshot ID
+									<input required name="snapshot" placeholder="snap_…" />
+								</label>
+								<label>
+									Repository in snapshot
+									<input required name="repo" placeholder="/data/workspace" />
+								</label>
+								<label>
+									Maximum retained boxes
+									<input required type="number" min={1} max={3} name="boxes" defaultValue={1} />
+								</label>
+							</>
+						)}
+						<button disabled={busy} type="submit" data-swarm-authorize="">
+							{grant ? "Replace authorization" : "Save authorization"}
+						</button>
+					</form>
+				</details>
+			)}
+			{!running && (
+				<details>
+					<summary>Change Lead</summary>
+					<small>
+						Starts a new conversation. Keeps old threads, removes the selected alias from worker rotation and
+						revokes prior authorization. No history is replayed.
+					</small>
+					<select
+						aria-label="New Lead"
+						value={replacement}
+						onChange={(e) => setReplacement(e.currentTarget.value)}
+					>
+						<option value="">Choose preset</option>
+						{candidates
+							.filter((c) => !c.provider.startsWith("acp:") || space.policy.folder)
+							.map((c) => (
+								<option key={c.alias} value={c.alias}>
+									@{c.alias} · {c.model}
+								</option>
+							))}
+					</select>
+					<button
+						type="button"
+						disabled={busy || !choice}
+						onClick={() => choice && replace({ ...choice, role: "lead" })}
+					>
+						Start new Lead
+					</button>
+				</details>
+			)}
+		</>
+	);
+}
+function Setup({ pi, save, busy }: { pi: WorkspaceId; save: (p: Policy) => void; busy: boolean }) {
+	const { presets, candidates, watch } = useCandidates(pi);
+	const [name, setName] = useState("");
+	const [folder, setFolder] = useState("");
+	const [goal, setGoal] = useState("");
+	const [limit, setLimit] = useState(LIMIT);
+	const [lead, setLead] = useState<string>();
+	const [fixed, setFixed] = useState<Record<string, string>>({});
+	const [roles, setRoles] = useState<Record<string, string>>({});
 	const selected =
 		lead ?? candidates.find((p) => p.model === "gemini-4-neon-medium" && p.provider.startsWith("acp:"))?.alias ?? "";
 	const profiles: Profile[] = [];
@@ -105,7 +267,7 @@ function Setup({ pi, save, busy }: { pi: WorkspaceId; save: (p: Policy) => void;
 	const needsFolder = profiles.some((p) => p.provider.startsWith("acp:"));
 	return (
 		<div className={styles.scroll}>
-			{acp.watch}
+			{watch}
 			<form
 				data-space-setup=""
 				className={styles.form}
@@ -183,7 +345,7 @@ function Setup({ pi, save, busy }: { pi: WorkspaceId; save: (p: Policy) => void;
 				</label>
 				<p>
 					Pi threads use private scratch sessions. ACP threads use Global visibility and the folder above. Existing
-					tool permissions apply. No VM isolation in this preview.
+					tool permissions apply. VM development requires separate authorization.
 				</p>
 				<button
 					type="submit"
@@ -235,6 +397,14 @@ export function SwarmView(props: AscendViewProps) {
 	const [tab, setTab] = useState("open");
 	const [search, setSearch] = useState("");
 	const [page, setPage] = useState(1);
+	const expires = mine?.data.board.spaces.find((s) => s.key === piece[1])?.permit?.until;
+	const [now, setNow] = useState(Date.now);
+	useEffect(() => {
+		setNow(Date.now());
+		if (!expires || expires <= Date.now()) return;
+		const timer = setTimeout(() => setNow(Date.now()), expires - Date.now() + 1);
+		return () => clearTimeout(timer);
+	}, [expires]);
 	const go = (...path: string[]) => {
 		setPanel("");
 		setSearch("");
@@ -259,7 +429,9 @@ export function SwarmView(props: AscendViewProps) {
 	const board = mine.data.board;
 	const space = board.spaces.find((s) => s.key === piece[1]);
 	const lead = space?.threads.find((t) => t.role === "lead");
-	const current = space?.threads.find((t) => t.key === piece[2]) ?? lead;
+	const current =
+		space?.threads.find((t) => t.key === piece[2]) ?? space?.former?.find((t) => t.key === piece[2]) ?? lead;
+	const permit = valid(space?.permit, space?.permit?.id, now) ? space?.permit : undefined;
 	const visible =
 		space?.threads.filter(
 			(t) =>
@@ -343,7 +515,11 @@ export function SwarmView(props: AscendViewProps) {
 									{current.role} · @{current.alias}
 								</b>
 								<small>
-									{current.level} · {current.kind}
+									{current === lead &&
+									space.policy.profiles.some((p) => p.role === "lead" && p.levels.length > 1)
+										? "Adaptive"
+										: current.level}{" "}
+									· {current.kind}
 								</small>
 							</div>
 							<div className={styles.chat} key={current.key}>
@@ -369,9 +545,44 @@ export function SwarmView(props: AscendViewProps) {
 							Lead · {lead?.alias}
 						</button>
 						<p>{space.policy.goal}</p>
+						{space.former?.map((t) => (
+							<button type="button" key={t.key} onClick={() => go("space", space.key, t.key)}>
+								Previous Lead · @{t.alias}
+							</button>
+						))}
+						{space.boxes?.map((b) => (
+							<small key={b.thing}>
+								{b.dedicated ? "Dedicated" : "Shared"} · {b.label} · {b.cloud}
+							</small>
+						))}
+						{!space.archived && lead && (
+							<EffortBoundary>
+								<Manage
+									key={lead.key}
+									space={space}
+									busy={controls.pending}
+									authorize={(scope) =>
+										void controls.run((ctx) =>
+											mine.plain.authorize({ space: space.key, lead: lead.key, scope }, ctx),
+										)
+									}
+									replace={(profile) =>
+										void controls
+											.run((ctx) =>
+												mine.plain.replaceLead({ space: space.key, lead: lead.key, profile }, ctx),
+											)
+											.then((r) => {
+												if (r.kind === "done") go("space", space.key);
+											})
+									}
+									revoke={() => void controls.overlap((ctx) => mine.plain.revoke({ space: space.key }, ctx))}
+									recover={() => void controls.run((ctx) => mine.plain.recover({ space: space.key }, ctx))}
+								/>
+							</EffortBoundary>
+						)}
 						{!space.archived && (
 							<details>
-								<summary>Run analysis team</summary>
+								<summary>Run team objective</summary>
 								<form
 									className={styles.task}
 									onSubmit={(e) => {
@@ -384,6 +595,7 @@ export function SwarmView(props: AscendViewProps) {
 													{
 														space: space.key,
 														objective: String(data.get("objective") ?? ""),
+														...(permit ? { grant: permit.id, development: data.has("development") } : {}),
 														max: Number(data.get("max")),
 													},
 													ctx,
@@ -400,6 +612,11 @@ export function SwarmView(props: AscendViewProps) {
 										maxLength={8000}
 										placeholder="One objective for the Lead"
 									/>
+									{permit?.scope.vm && (
+										<label key={permit.id}>
+											<input type="checkbox" name="development" /> Implement and test in InstaBox
+										</label>
+									)}
 									<label>
 										Maximum assignments
 										<select name="max" defaultValue={Math.min(3, space.policy.limit)}>
@@ -409,9 +626,9 @@ export function SwarmView(props: AscendViewProps) {
 										</select>
 									</label>
 									<small>
-										One round: the Lead chooses analysis roles and complexity. Goal and objective go to
-										selected providers, final answers return to the Lead. No VM. Standard tool access remains
-										in effect.
+										Adaptive Leads can change effort between turns. The Lead assigns roles and effort. Goal
+										and objective go to selected profiles; results return to the Lead. Only implementation and
+										regression workers run in VMs when enabled. Normal tool permissions apply.
 									</small>
 									<details>
 										<summary>Approved profiles</summary>
@@ -422,8 +639,15 @@ export function SwarmView(props: AscendViewProps) {
 										))}
 										<small>{space.policy.folder}</small>
 									</details>
-									<button type="submit" disabled={round.pending}>
-										{round.pending ? "Coordinating…" : "Authorize this round"}
+									<button
+										type="submit"
+										disabled={round.pending || space.last?.status === "running" || permit?.remaining === 0}
+									>
+										{round.pending
+											? "Coordinating…"
+											: permit
+												? "Run within policy"
+												: "Authorize one analysis round"}
 									</button>
 									<button
 										type="button"
@@ -523,6 +747,7 @@ export function SwarmView(props: AscendViewProps) {
 									{t.title}
 									<small>
 										{t.alias} · {t.level} · {t.phase}
+										{t.worktree && ` · ${t.worktree}`}
 									</small>
 								</button>
 								{occupying(t) ? (

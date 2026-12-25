@@ -6,11 +6,13 @@ import {
 	deny,
 	eq,
 	type FacetHost,
+	type FolderPath,
 	forbidden,
 	invalid,
 	json,
 	method,
 	obj,
+	opt,
 	PersonId,
 	type PiRoamPrincipal,
 	queries,
@@ -21,13 +23,17 @@ import {
 	uuidv7,
 	Workspace,
 } from "@earendil-works/pi-roam/v1";
+import type { MachineId } from "@earendil-works/pi-roam/v1/environments";
+import { MachineConnections } from "@earendil-works/pi-roam/v1/server/environments";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { type AcpProviderId, AcpProviderKind, AcpSessionKind } from "../acp/contract.ts";
 import { piModelChoice, readChild, sendChild, stopChild } from "../acp/delegate.server.ts";
+import { debit, issue, valid } from "./access.ts";
+import { checkout, park } from "./boxes.server.ts";
 import { swarmPlugin } from "./plugin.ts";
 import { active, choose, effort, occupying, validatePolicy } from "./policy.ts";
 import { child, Round } from "./round.server.ts";
-import { Board, Dispatch, LIMIT, Policy, type Profile, Spaces, Thread } from "./spaces.ts";
+import { Board, Dispatch, LIMIT, Policy, type Profile, Space, Spaces, Thread } from "./spaces.ts";
 
 // A user's directory is not a delegation grant. Every operation goes through their live principal.
 const Data = swarmPlugin.table("board", {
@@ -42,7 +48,12 @@ const Store = swarmPlugin.local("boards", {
 		boards: queries(Board, { mine: obj({ person: PersonId }) }),
 		read: method(obj({ person: PersonId }), Board),
 		create: method(obj({ person: PersonId, policy: Policy }), Thread),
-		reserve: method(obj({ person: PersonId, request: Dispatch }), obj({ thread: Thread, policy: Policy })),
+		// Only the server can replace a space record; the client contract has no general write.
+		replace: method(obj({ person: PersonId, space: Space })),
+		reserve: method(
+			obj({ person: PersonId, request: Dispatch, run: opt(str()), grant: opt(str()), native: opt(bool()) }),
+			obj({ thread: Thread, policy: Policy }),
+		),
 		update: method(obj({ person: PersonId, thread: Thread })),
 		archive: method(obj({ person: PersonId, space: str(), thread: str(), archived: bool() })),
 	},
@@ -75,7 +86,21 @@ async function make(ctx: Ctx<PiRoamPrincipal>, policy: Policy, t: Thread): Promi
 			const model = await piModelChoice(ctx, workspace, { ...p, thinking: t.level });
 			if (!ws.makeWorkspace) throw forbidden("Cannot create private threads.");
 			const made = await ws.makeWorkspace(
-				{ kind: SessionWorkspace.name, name: t.title, input: { shared: false, location: null, model } },
+				{
+					kind: SessionWorkspace.name,
+					name: t.title,
+					input: {
+						shared: false,
+						location:
+							t.box && t.worktree
+								? {
+										kind: "folder",
+										location: { machine: t.box as MachineId, folder: t.worktree as FolderPath },
+									}
+								: null,
+						model,
+					},
+				},
 				ctx,
 			);
 			const target = sessionOf(made.workspace);
@@ -111,6 +136,23 @@ async function make(ctx: Ctx<PiRoamPrincipal>, policy: Policy, t: Thread): Promi
 }
 export function serveSpaces(host: FacetHost<PiRoamPrincipal>) {
 	const rounds = new Map<string, Round>();
+	const epoch = uuidv7();
+	const locks = new Map<string, Promise<void>>();
+	async function serial<T>(key: string, work: () => Promise<T>) {
+		const before = locks.get(key) ?? Promise.resolve();
+		let release = () => {};
+		const next = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		locks.set(key, next);
+		await before;
+		try {
+			return await work();
+		} finally {
+			release();
+			if (locks.get(key) === next) locks.delete(key);
+		}
+	}
 	const pending = new Set<string>();
 	host.serve(Store, (_, self) => {
 		const table = self.table(Data);
@@ -137,23 +179,48 @@ export function serveSpaces(host: FacetHost<PiRoamPrincipal>) {
 					});
 					return lead;
 				}, ctx),
-			reserve: ({ person, request }, ctx) =>
+			replace: ({ person, space }, ctx) =>
+				self.tx(async (tx) => {
+					const board = (await tx.get(table, { person }))?.board ?? fail("No space.");
+					tx.put(table, {
+						person,
+						board: {
+							spaces: board.spaces.map((s) =>
+								s.key === space.key
+									? {
+											...space,
+											threads: [
+												...space.threads.filter((t) => t.role === "lead"),
+												...s.threads.filter((t) => t.role !== "lead"),
+											],
+										}
+									: s,
+							),
+						},
+					});
+					return null;
+				}, ctx),
+			reserve: ({ person, request, run, grant, native }, ctx) =>
 				self.tx(async (tx) => {
 					const board = (await tx.get(table, { person }))?.board ?? fail("Unknown board.");
 					const space = board.spaces.find((s) => s.key === request.space) ?? fail("Unknown space.");
 					if (!request.title.trim() || !request.text.trim()) fail("Name and message required.");
 					let profile: Profile;
 					try {
-						profile = choose(board, space, request.role, request.alias);
+						if (run && (space.last?.id !== run || space.last.status !== "running")) fail("Round is not running.");
+						profile = choose(board, space, request.role, request.alias, native);
 					} catch (e) {
 						return fail(String(e));
 					}
-					const thread = row(profile, request.title, request.complex);
+					const thread = { ...row(profile, request.title, request.complex), ...(run ? { run } : {}) };
+					const permit = grant ? debit(space.permit, grant, Date.now()) : undefined;
 					tx.put(table, {
 						person,
 						board: {
 							spaces: board.spaces.map((s) =>
-								s.key === space.key ? { ...s, threads: [thread, ...s.threads] } : s,
+								s.key === space.key
+									? { ...s, ...(permit ? { permit } : {}), threads: [thread, ...s.threads] }
+									: s,
 							),
 						},
 					});
@@ -192,7 +259,7 @@ export function serveSpaces(host: FacetHost<PiRoamPrincipal>) {
 									? s
 									: thread
 										? { ...s, threads: s.threads.map((t) => (t.key === thread ? { ...t, archived } : t)) }
-										: { ...s, archived },
+										: { ...s, ...(archived ? { permit: undefined } : {}), archived },
 							),
 						},
 					});
@@ -204,7 +271,26 @@ export function serveSpaces(host: FacetHost<PiRoamPrincipal>) {
 		Spaces,
 		(_, __, { person }, self) => {
 			const store = self.get(Store, {});
+			const connections = self.registry(MachineConnections);
 			const rows = self.liveQuery(store.boards.mine, { person }, { first: 1 });
+			type Context = Ctx<PiRoamPrincipal>;
+			const load = async (key: string, ctx: Context) =>
+				(await store.read({ person }, ctx)).spaces.find((s) => s.key === key) ?? fail("Unknown space.");
+			const patch = async (key: string, ctx: Context, fn: (s: Space) => Space) =>
+				serial(key, async () => {
+					const next = fn(await load(key, ctx));
+					await store.replace({ person, space: next }, ctx);
+					return next;
+				});
+			function editable(s: Space, lead: string) {
+				if (
+					s.archived ||
+					s.last?.status === "running" ||
+					rounds.has(s.key) ||
+					s.threads.find((t) => t.role === "lead")?.key !== lead
+				)
+					fail("Space changed or busy. Refresh before editing.");
+			}
 			async function start(
 				ctx: Ctx<PiRoamPrincipal>,
 				policy: Policy,
@@ -212,12 +298,18 @@ export function serveSpaces(host: FacetHost<PiRoamPrincipal>) {
 				message?: string,
 				round?: Round,
 				track?: (t: Thread) => void,
+				prepare?: (t: Thread) => Promise<Thread>,
 			) {
 				pending.add(t.key);
 				let thread = t;
 				try {
 					round?.check();
-					thread = await make(ctx, policy, t);
+					if (prepare) {
+						thread = await prepare(t);
+						await store.update({ person, thread }, ctx);
+						round?.check();
+					}
+					thread = await make(ctx, policy, thread);
 					await store.update({ person, thread }, ctx);
 					track?.(thread);
 					round?.check();
@@ -231,6 +323,9 @@ export function serveSpaces(host: FacetHost<PiRoamPrincipal>) {
 								if (!sess.resume || !sess.prompt) throw forbidden("Cannot start this ACP session.");
 								const state = await sess.resume({}, ctx);
 								if (
+									state.folder !== policy.folder.trim() ||
+									state.status !== "idle" ||
+									`acp:${state.providerId}` !== policy.profiles.find((p) => p.alias === t.alias)?.provider ||
 									state.model !== policy.profiles.find((p) => p.alias === t.alias)?.model ||
 									state.thoughtLevel !== t.level ||
 									state.transcript.length
@@ -272,41 +367,193 @@ export function serveSpaces(host: FacetHost<PiRoamPrincipal>) {
 					key: (await start(ctx, policy, await store.create({ person, policy }, ctx))).key,
 				}),
 				dispatch: async (request, ctx) => {
-					const { policy, thread } = await store.reserve({ person, request }, ctx);
+					const { policy, thread } = await serial(request.space, () => store.reserve({ person, request }, ctx));
 					return { key: (await start(ctx, policy, thread, request.text)).key };
 				},
-				round: async ({ space, objective, max }, ctx) => {
-					const board = await store.read({ person }, ctx);
-					const s = board.spaces.find((s) => s.key === space) ?? fail("Unknown space.");
-					const available = Math.min(
-						max,
-						LIMIT - active(board).length,
-						s.policy.limit - s.threads.filter(occupying).length,
-					);
-					if (available <= 0) fail("All slots occupied. Refresh slots before starting a round.");
-					if (rounds.has(space)) fail("Round already running.");
-					const run = new Round();
-					rounds.set(space, run);
+				authorize: async ({ space, lead, scope }, ctx) => {
+					await patch(space, ctx, (s) => {
+						editable(s, lead);
+						if (scope.vm && !s.policy.profiles.some((p) => p.role === "build" && !p.provider.startsWith("acp:")))
+							fail("VM execution requires a native execution profile.");
+						return { ...s, permit: issue(uuidv7(), scope, Date.now()) };
+					});
+					return null;
+				},
+				revoke: async ({ space }, ctx) => {
+					let stopping: Round | undefined;
+					await patch(space, ctx, (s) => {
+						stopping = rounds.get(space);
+						stopping?.cancel();
+						return { ...s, permit: undefined };
+					});
+					await stopping?.stop(ctx);
+					return null;
+				},
+				replaceLead: async ({ space, lead, profile }, ctx) =>
+					serial(space, async () => {
+						const s = await load(space, ctx);
+						editable(s, lead);
+						if (profile.role !== "lead" || s.threads.some(occupying))
+							fail("Finish active workers before replacing the Lead.");
+						const old = s.threads.find((t) => t.role === "lead")!;
+						if (
+							old.target &&
+							!["idle", "failed", "stopped", "error"].includes((await readChild(ctx, child(old))).status)
+						)
+							fail("Lead is busy.");
+						const policy = {
+							...s.policy,
+							profiles: [
+								profile,
+								...s.policy.profiles.filter((p) => p.role !== "lead" && p.alias !== profile.alias),
+							],
+						};
+						validatePolicy(policy);
+						const fresh = await make(ctx, policy, row(profile, s.policy.name, false));
+						await store.replace(
+							{
+								person,
+								space: {
+									...s,
+									policy,
+									permit: undefined,
+									former: [old, ...(s.former ?? [])],
+									threads: [{ ...fresh, phase: "idle" }],
+								},
+							},
+							ctx,
+						);
+						return null;
+					}),
+				recover: async ({ space }, ctx) => {
+					await patch(space, ctx, (s) => {
+						if (rounds.has(space)) fail("A round is still running.");
+						return {
+							...s,
+							...(s.last?.status === "running"
+								? { last: { ...s.last, status: "interrupted" as const }, permit: undefined }
+								: {}),
+						};
+					});
+					return null;
+				},
+				round: async ({ space, objective, max, grant, development }, ctx) => {
+					const id = uuidv7();
+					let available = 0;
+					const { run, s } = await serial(space, async () => {
+						const board = await store.read({ person }, ctx);
+						const s = board.spaces.find((s) => s.key === space) ?? fail("Unknown space.");
+						if (s.archived || rounds.has(space) || s.last?.status === "running")
+							fail("Round running or interrupted. Check status first.");
+						if ((grant || valid(s.permit, s.permit?.id, Date.now())) && !valid(s.permit, grant, Date.now()))
+							fail("No matching active grant.");
+						if (development && (!grant || !s.permit?.scope.vm))
+							fail("Authorize snapshot-based development first.");
+						available = Math.min(
+							max,
+							LIMIT - active(board).length,
+							s.policy.limit - s.threads.filter(occupying).length,
+							grant ? s.permit!.remaining : LIMIT,
+						);
+						if (available <= 0) fail("No slots or assignment budget left.");
+						const run = new Round(grant ? s.permit!.until : undefined);
+						await store.replace(
+							{ person, space: { ...s, last: { id, epoch, status: "running", started: Date.now() } } },
+							ctx,
+						);
+						rounds.set(space, run);
+						return { run, s };
+					});
+					let complete = false;
 					try {
 						await run.run(
 							ctx,
 							s,
 							objective,
 							available,
-							async (title, role, complex, text, track) => {
-								const { policy, thread } = await store.reserve(
-									{ person, request: { space, title, role, complex, text, alias: "" } },
+							async (title, role, complex, text, track, mode) => {
+								const { policy, thread } = await serial(space, () => {
+									run.check();
+									return store.reserve(
+										{
+											person,
+											run: id,
+											native: !!mode,
+											...(grant ? { grant } : {}),
+											request: { space, title, role, complex, text, alias: "" },
+										},
+										ctx,
+									);
+								});
+								return start(
 									ctx,
+									policy,
+									thread,
+									text,
+									run,
+									track,
+									mode
+										? async (t) =>
+												serial(`vm:${space}`, async () => {
+													run.check();
+													const state = await load(space, ctx);
+													if (!grant || !valid(state.permit, grant, Date.now())) fail("Stale grant.");
+													const folder = await checkout(
+														ctx,
+														connections.value,
+														state,
+														t,
+														mode === "dedicated",
+														run.check,
+														async (box) => {
+															await patch(space, ctx, (current) => ({
+																...current,
+																boxes: [
+																	...(current.boxes ?? []).filter((b) => b.label !== box.label),
+																	box,
+																],
+															}));
+														},
+													);
+													return { ...t, ...folder };
+												})
+										: undefined,
 								);
-								return start(ctx, policy, thread, text, run, track);
 							},
 							async (t) => {
 								await store.update({ person, thread: { ...t, phase: "idle" } }, ctx);
 							},
+							development,
 						);
+						complete = true;
 						return null;
 					} finally {
-						rounds.delete(space);
+						try {
+							const finished = await patch(space, ctx, (s) =>
+								s.last?.id === id
+									? {
+											...s,
+											last: {
+												...s.last,
+												status: run.cancelled ? "stopped" : complete ? "complete" : "interrupted",
+											},
+										}
+									: s,
+							);
+							if (development) {
+								for (const b of finished.boxes ?? []) {
+									if (
+										b.grant !== grant ||
+										!finished.threads.some((t) => t.run === id && t.box === b.thing) ||
+										finished.threads.some((t) => t.box === b.thing && occupying(t))
+									)
+										continue;
+									await park(ctx, finished, b);
+								}
+							}
+						} finally {
+							rounds.delete(space);
+						}
 					}
 				},
 				cancelRound: async ({ space }, ctx) => {
@@ -345,10 +592,11 @@ export function serveSpaces(host: FacetHost<PiRoamPrincipal>) {
 					await stopChild(ctx, child(t));
 					return null;
 				},
-				archive: (args, ctx) => {
-					if (rounds.has(args.space)) fail("Stop the active round first.");
-					return store.archive({ person, ...args }, ctx);
-				},
+				archive: (args, ctx) =>
+					serial(args.space, () => {
+						if (rounds.has(args.space)) fail("Stop the active round first.");
+						return store.archive({ person, ...args }, ctx);
+					}),
 			};
 		},
 		{

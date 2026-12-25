@@ -23,6 +23,7 @@ import {
 	remoteUploadsDir,
 	sshConnection,
 	ToolTask,
+	WorkerRuntime,
 } from "@earendil-works/pi-roam/v1/worker";
 import { MachineEnvs } from "@earendil-works/pi-roam/v1/worker/environments";
 import {
@@ -122,11 +123,17 @@ export default defineFacet((host, self) => {
 	thingHarness(self, InstaboxMachineKind);
 
 	contribute(host, instaboxPlugin.id("envs"), (part) => {
+		// Environment lookups can come from passive MCP discovery, outside a Durable harness call.
+		// Use this session worker's own host; InstaboxTargets still checks live Work and binding.
+		const runtime = part.registry(WorkerRuntime);
 		const connections = part.open(
 			async () =>
 				new WorkerConnections({
 					lookup: (machine, workspace, context) =>
-						chord(async (ctx) => (await ctx.get(InstaboxTargets, { workspace, machine })).target(ctx), context),
+						runtime.value.host.root(
+							async (ctx) => (await ctx.get(InstaboxTargets, { workspace, machine })).target(ctx),
+							context,
+						),
 					Connection,
 					RemoteExecutionEnv,
 					openProcess,
@@ -154,6 +161,7 @@ export default defineFacet((host, self) => {
 	contribute(host, instaboxPlugin.id("wake-hook"), (part) => {
 		const sessionHarness = part.registry(SessionHarness);
 		const heldThings = part.registry(HeldThings);
+		const worker = part.registry(WorkerRuntime);
 		const leasesByTask = new Map<string, TrackedLease>();
 
 		const resolveHeldInstabox = async (
@@ -204,13 +212,15 @@ export default defineFacet((host, self) => {
 				const snapshot = [...active.entries()];
 				active.clear();
 				for (const [taskId, tracked] of snapshot) {
-					void chord(
-						async (ctx) =>
-							(
-								await ctx.get(InstaboxTargets, { workspace: tracked.workspace, machine: tracked.machine })
-							).releaseWorkLease({ taskId }, ctx),
-						BACKGROUND_CONTEXT,
-					).catch(() => {});
+					void worker.value.host
+						.root(
+							async (ctx) =>
+								(
+									await ctx.get(InstaboxTargets, { workspace: tracked.workspace, machine: tracked.machine })
+								).releaseWorkLease({ taskId }, ctx),
+							BACKGROUND_CONTEXT,
+						)
+						.catch(() => {});
 				}
 			},
 		);

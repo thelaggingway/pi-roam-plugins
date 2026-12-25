@@ -80,6 +80,15 @@ export async function verifyWorkspaceClean(options: {
 	}
 
 	if (isGit.exitCode === 0 && isGit.stdout.trim() === "true") {
+		// Status only covers this checkout. A linked worker checkout may contain private edits
+		// even if every branch has an upstream. Require explicit preservation and removal first.
+		const trees = await runProbe(options.env, cwd, "git worktree list --porcelain", options.context);
+		if (
+			!trees.ok ||
+			trees.exitCode !== 0 ||
+			trees.stdout.split("\n").filter((line) => line.startsWith("worktree ")).length !== 1
+		)
+			reasons.push("git_worktrees_require_review");
 		// 2a. Dirty working tree & untracked files (porcelain v1 covers both staged/unstaged and untracked `??`).
 		const status = await runProbe(
 			options.env,
