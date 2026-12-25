@@ -13,6 +13,8 @@ import type { ComposerButtonProps, TextSourceProps } from "@earendil-works/pi-ro
 import { useEffect } from "react";
 import { useAcpPickerBridge } from "../shared/acp-bridge.ts";
 import styles from "./composer.module.css";
+import { EffortBoundary, useEfforts } from "./effort-feed.tsx";
+import { supported } from "./efforts.ts";
 import { acpKey, choiceOf, compactionForPreset, isAcp, type Preset, Presets } from "./presets.ts";
 
 export function PresetSource({ query, report }: TextSourceProps) {
@@ -92,10 +94,14 @@ export function InlinePreset({ where }: ComposerButtonProps) {
 			</button>
 		);
 	}
-	return where.session !== undefined && where.conversation !== undefined ? (
-		<SessionApply session={where.session} conversation={where.conversation} preset={preset} clear={clear} />
-	) : (
-		<StartApply where={where} preset={preset} clear={clear} />
+	return (
+		<EffortBoundary>
+			{where.session !== undefined && where.conversation !== undefined ? (
+				<SessionApply session={where.session} conversation={where.conversation} preset={preset} clear={clear} />
+			) : (
+				<StartApply where={where} preset={preset} clear={clear} />
+			)}
+		</EffortBoundary>
 	);
 }
 const NONE = [] as const;
@@ -110,6 +116,7 @@ function SessionApply({
 	preset: Preset;
 	clear: () => void;
 }) {
+	const efforts = useEfforts();
 	const agent = useSessionAgent(session, NONE);
 	const models = useSessionModels(session, "own");
 	const configure = agent.kind === "ready" ? agent.held.can.configure : undefined;
@@ -117,6 +124,7 @@ function SessionApply({
 	if (models.kind === "loading" || agent.kind === "loading") return null;
 	const rows = models.kind === "ready" ? models.rows : [];
 	const model = choiceOf(preset, rows);
+	if (model && !supported(efforts, rows, model)) return <small>Preset reasoning unavailable — edit in Presets</small>;
 	if (!configure || !model) return <small>Preset unavailable here</small>;
 	return (
 		<>
@@ -150,8 +158,11 @@ function StartApply({
 	clear: () => void;
 }) {
 	const bridge = useAcpPickerBridge();
+	const efforts = useEfforts();
 	const models = useSessionModels(where.workspace, "new");
 	const model = models.kind === "ready" ? choiceOf(preset, models.rows) : undefined;
+	if (model && models.kind === "ready" && !supported(efforts, models.rows, model))
+		return <small>Preset reasoning unavailable — edit in Presets</small>;
 	if (!model || !bridge?.nativePicker)
 		return models.kind === "loading" ? null : <small>Preset unavailable here</small>;
 	return (

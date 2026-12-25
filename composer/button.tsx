@@ -10,8 +10,10 @@ import { usePreference } from "@earendil-works/pi-roam/v1/web/preferences";
 import { useSessionModels } from "@earendil-works/pi-roam/v1/web/providers";
 import { useSessionAgent } from "@earendil-works/pi-roam/v1/web/sessions";
 import type { ComposerButtonProps } from "@earendil-works/pi-roam/v1/web/transcript";
-import { useMemo } from "react";
+import { type ReactNode, useMemo } from "react";
 import styles from "./composer.module.css";
+import { EffortBoundary, useEfforts } from "./effort-feed.tsx";
+import { supported } from "./efforts.ts";
 import { choiceOf, compactionForPreset, formatPresetCompactAt, Presets } from "./presets.ts";
 
 /** Nothing on a new session's screen, which has no agent to set yet. */
@@ -21,6 +23,10 @@ export function PresetButton({ where: { session, conversation }, focus }: Compos
 	);
 }
 
+function Checked({ children }: { children: (efforts: ReturnType<typeof useEfforts>) => ReactNode }) {
+	const efforts = useEfforts();
+	return children(efforts);
+}
 const NO_READ = [] as const;
 
 function Button({
@@ -71,33 +77,42 @@ function Button({
 				<Menu.Portal>
 					<Menu.Positioner align="start" side="top" sideOffset={6}>
 						<Menu.Popup data-composer-menu="">
-							{offered.map(({ preset, choice, compaction }) => {
-								const compactLabel = formatPresetCompactAt(preset.compactAt);
+							<EffortBoundary>
+								<Checked>
+									{(efforts) =>
+										offered.map(({ preset, choice, compaction }) => {
+											const valid = models.kind === "ready" && supported(efforts, models.rows, choice);
+											const compactLabel = formatPresetCompactAt(preset.compactAt);
 
-								return (
-									<Menu.Item
-										key={preset.alias}
-										onClick={() => {
-											void action.overlap(async (ctx) => {
-												await configure.setModel({ conversation, model: choice }, ctx);
-												if (compaction !== undefined) {
-													await configure.setCompaction({ conversation, compaction }, ctx);
-												}
-											});
-											focus();
-										}}
-									>
-										<span className={styles.item}>
-											<b>@{preset.alias}</b>
-											<span>{preset.model}</span>
-											<small>
-												{preset.thinking}
-												{compactLabel ? ` · compact ${compactLabel}` : ""}
-											</small>
-										</span>
-									</Menu.Item>
-								);
-							})}
+											return (
+												<Menu.Item
+													key={preset.alias}
+													disabled={!valid}
+													onClick={() => {
+														if (!valid) return;
+														void action.overlap(async (ctx) => {
+															await configure.setModel({ conversation, model: choice }, ctx);
+															if (compaction !== undefined) {
+																await configure.setCompaction({ conversation, compaction }, ctx);
+															}
+														});
+														focus();
+													}}
+												>
+													<span className={styles.item}>
+														<b>@{preset.alias}</b>
+														<span>{preset.model}</span>
+														<small>
+															{valid ? preset.thinking : "Edit unsupported level"}
+															{compactLabel ? ` · compact ${compactLabel}` : ""}
+														</small>
+													</span>
+												</Menu.Item>
+											);
+										})
+									}
+								</Checked>
+							</EffortBoundary>
 							<Menu.Separator />
 							<Menu.Item onClick={() => navigate(settings(MeModalRoute, ["presets"]))}>
 								<span className={styles.item}>Edit presets…</span>

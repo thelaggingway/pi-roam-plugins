@@ -28,9 +28,10 @@ import { memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, use
 import { type AcpPickerBridge, useAcpPickerBridge } from "../shared/acp-bridge.ts";
 import { usePi } from "../shared/sessions/sessions.ts";
 import { OpenModelPickerCommand } from "./commands.web.ts";
+import { EffortBoundary, useEfforts } from "./effort-feed.tsx";
+import { levelsFor, pickEffort } from "./efforts.ts";
 import styles from "./model-picker.module.css";
 import {
-	ALL_THINKING_LEVELS,
 	buildPickerSearch,
 	buildProviderTabs,
 	filterPickerItems,
@@ -42,7 +43,6 @@ import {
 	type PickerTab,
 	pickerOrder,
 	pickerPage,
-	QUICK_THINKING_LEVELS,
 	shortProviderLabel,
 	type ThinkingLevel,
 	toggleFavoritePreset,
@@ -211,24 +211,26 @@ export function TabbedModelPicker({
 				<Popover.Portal>
 					<Popover.Positioner align="start" side={variant === "ghost" ? "top" : "bottom"} sideOffset={6}>
 						<Popover.Popup aria-label="Model picker" className={styles.popup} data-composer-model-picker="">
-							<PickerPanel
-								summary={value === null ? undefined : summary}
-								acpBridge={acpBridge}
-								addProvidersAt={addTarget}
-								models={models}
-								onAddProvider={
-									addTarget === undefined
-										? undefined
-										: () => {
-												popup.onOpenChange(false);
-												setAddOpen(true);
-											}
-								}
-								onChange={onChange}
-								onClose={close}
-								onNone={onNone}
-								value={value}
-							/>
+							<EffortBoundary>
+								<PickerPanel
+									summary={value === null ? undefined : summary}
+									acpBridge={acpBridge}
+									addProvidersAt={addTarget}
+									models={models}
+									onAddProvider={
+										addTarget === undefined
+											? undefined
+											: () => {
+													popup.onOpenChange(false);
+													setAddOpen(true);
+												}
+									}
+									onChange={onChange}
+									onClose={close}
+									onNone={onNone}
+									value={value}
+								/>
+							</EffortBoundary>
 						</Popover.Popup>
 					</Popover.Positioner>
 				</Popover.Portal>
@@ -326,11 +328,22 @@ function PickerPanel({
 
 	const chosen = useMemo(() => findOffered(models, value), [models, value]);
 	const canReason = showsThinking(chosen, value);
+	const efforts = useEfforts();
+	const levels = useCallback(
+		(item: NativePickerItem) => levelsFor(efforts, models, item.provider, item.model.model),
+		[efforts, models],
+	);
+	const activeLevels = value ? levelsFor(efforts, models, value.provider, value.model) : [];
 	const currentThinking: ThinkingLevel = value?.thinking ?? DEFAULT_THINKING;
 
 	const pickNative = useCallback(
 		(item: NativePickerItem, level?: ThinkingLevel) => {
-			const thinking = level ?? item.preset?.thinking ?? value?.thinking ?? DEFAULT_THINKING;
+			const thinking = pickEffort(
+				levels(item),
+				level ?? item.preset?.thinking ?? value?.thinking ?? DEFAULT_THINKING,
+				level !== undefined || item.preset !== undefined,
+			);
+			if (thinking === undefined) return;
 			acpBridge?.onClearAcp();
 			onChange({ provider: item.provider, model: item.model.model, thinking });
 			if (level !== undefined) {
@@ -341,7 +354,7 @@ function PickerPanel({
 			}
 			onClose();
 		},
-		[value, acpBridge, onChange, presets, overlap, setPresets, onClose],
+		[levels, value, acpBridge, onChange, presets, overlap, setPresets, onClose],
 	);
 
 	const pickAcp = useCallback(
@@ -383,17 +396,20 @@ function PickerPanel({
 				if (next.length <= PRESETS_MAX) void overlap((ctx) => setPresets(next, ctx));
 				return;
 			}
+			const thinking = pickEffort(
+				levels(item),
+				value?.provider === item.provider && value.model === item.model.model ? value.thinking : DEFAULT_THINKING,
+				false,
+			);
+			if (!thinking && !item.preset) return;
 			const next = toggleFavoritePreset(presets, {
 				provider: item.provider,
 				model: item.model.model,
-				thinking:
-					value !== null && value.provider === item.provider && value.model === item.model.model
-						? value.thinking
-						: DEFAULT_THINKING,
+				thinking: thinking ?? DEFAULT_THINKING,
 			});
 			void overlap((ctx) => setPresets(next, ctx));
 		},
-		[value, presets, overlap, setPresets],
+		[levels, value, presets, overlap, setPresets],
 	);
 
 	const onSearchKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
@@ -570,6 +586,7 @@ function PickerPanel({
 										showProviderMeta={searching || activeTab === "favorites"}
 										pickAcp={pickAcp}
 										pickNative={pickNative}
+										levels={levels}
 										toggleStar={toggleStar}
 										setHighlight={setHighlight}
 									/>
@@ -589,9 +606,11 @@ function PickerPanel({
 			<div className={styles.footer}>
 				{canReason && value !== null ? (
 					<div className={styles.thinkingStrip}>
-						<span className={styles.footerLabel}>Reasoning</span>
+						<span className={styles.footerLabel}>
+							{activeLevels.includes(currentThinking) ? "Reasoning" : "Choose a supported level"}
+						</span>
 						<div className={styles.thinkingGroup}>
-							{ALL_THINKING_LEVELS.map((level) => (
+							{activeLevels.map((level) => (
 								<button
 									aria-pressed={currentThinking === level}
 									data-providers-level={level}
@@ -645,6 +664,7 @@ const PickerRow = memo(function PickerRow({
 	showProviderMeta,
 	pickAcp,
 	pickNative,
+	levels,
 	toggleStar,
 	setHighlight,
 }: {
@@ -655,6 +675,7 @@ const PickerRow = memo(function PickerRow({
 	readonly searching: boolean;
 	readonly showProviderMeta: boolean;
 	readonly pickAcp: (item: Extract<PickerItem, { kind: "acp" }>, level?: string) => void;
+	readonly levels: (item: NativePickerItem) => readonly ThinkingLevel[];
 	readonly pickNative: (item: NativePickerItem, level?: ThinkingLevel) => void;
 	readonly toggleStar: (item: PickerItem) => void;
 	readonly setHighlight: (index: number) => void;
@@ -715,6 +736,8 @@ const PickerRow = memo(function PickerRow({
 		);
 	}
 	const isSelected = value !== null && value.provider === item.provider && value.model === item.model.model;
+	const allowed = levels(item);
+	const invalidPreset = item.preset !== undefined && !allowed.includes(item.preset.thinking);
 	const activeLevel = isSelected ? value.thinking : item.preset?.thinking;
 
 	return (
@@ -746,6 +769,8 @@ const PickerRow = memo(function PickerRow({
 			<button
 				className={styles.rowMain}
 				data-providers-model={item.model.model}
+				disabled={invalidPreset || !allowed.length}
+				title={invalidPreset ? "Saved reasoning level unavailable. Edit the preset or choose a level." : undefined}
 				onClick={() => pickNative(item)}
 				onMouseMove={highlighted ? undefined : () => setHighlight(idx)}
 				type="button"
@@ -763,9 +788,9 @@ const PickerRow = memo(function PickerRow({
 					</span>
 				) : null}
 			</button>
-			{item.model.reasoning ? (
+			{item.model.reasoning || invalidPreset ? (
 				<div className={styles.effortPills}>
-					{QUICK_THINKING_LEVELS.map((lvl) => (
+					{allowed.map((lvl) => (
 						<button
 							aria-pressed={activeLevel === lvl}
 							key={lvl}

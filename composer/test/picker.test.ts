@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { THINKING_LEVELS } from "@earendil-works/pi-roam/v1/harness";
 import type { ModelId, ProviderId, ProviderRows } from "@earendil-works/pi-roam/v1/providers";
 import type { AcpProviderId } from "../../acp/contract.ts";
 import type { AcpBridgeProvider } from "../../shared/acp-bridge.ts";
+import { indexEfforts, levelsFor, pickEffort, supported } from "../efforts.ts";
 import {
 	buildPickerSearch,
 	buildProviderTabs,
@@ -265,5 +267,47 @@ describe("ACP presets", () => {
 		];
 		assert.equal(buildProviderTabs(MODELS, stale, ACP)[0]?.count, 0);
 		assert.equal(buildProviderTabs(MODELS, presets, [])[0]?.count, 1);
+	});
+});
+
+describe("optional Composer reasoning capabilities", () => {
+	const row = MODELS[1] as ProviderRows;
+	const model = "Coralbricks/deepseek-v4.1-flash";
+	const report = { providerName: row.name, model, levels: ["high", "low", "low", "bogus"] };
+	const index = indexEfforts([[report]]);
+	const allowed = levelsFor(index, MODELS, row.provider, model);
+	it("matches the full provider and model pair, preserves Pi order and does not assume off", () => {
+		assert.deepEqual(allowed, ["low", "high"]);
+		assert.deepEqual(levelsFor(index, [{ ...row, name: "other" }], row.provider, model), THINKING_LEVELS);
+		assert.deepEqual(levelsFor(index, MODELS, row.provider, "not-offered"), []);
+		assert.deepEqual(
+			levelsFor(
+				index,
+				[{ ...row, models: row.models.map((m) => ({ ...m, reasoning: false })) }],
+				row.provider,
+				model,
+			),
+			["off"],
+		);
+	});
+	it("validates explicit picks, aliases and inherited defaults without mutating saved preferences", () => {
+		const preset: Preset = { alias: "old", provider: "", model, thinking: "medium" };
+		const choice = choiceOf(preset, MODELS);
+		assert.ok(choice);
+		assert.equal(supported(index, MODELS, choice), false);
+		assert.equal(pickEffort(allowed, choice.thinking, true), undefined);
+		assert.equal(pickEffort(allowed, choice.thinking, false), "low");
+		assert.equal(pickEffort(allowed, "high", true), "high");
+		assert.equal(pickEffort(["off"], "high", false), "off");
+		assert.equal(preset.thinking, "medium");
+	});
+	it("replaces reports on refresh and restores native defaults on source removal or invalid data", () => {
+		const levels = (reports: (typeof report)[][]) => levelsFor(indexEfforts(reports), MODELS, row.provider, model);
+		assert.deepEqual(levels([[{ ...report, levels: ["off", "max", "minimal"] }]]), ["off", "minimal", "max"]);
+		assert.deepEqual(levels([]), THINKING_LEVELS);
+		assert.deepEqual(levels([[{ ...report, levels: ["unknown"] }]]), THINKING_LEVELS);
+		assert.deepEqual(levels([[report], [{ ...report, levels: ["high", "max"] }]]), ["high"]);
+		const conflict = levels([[report], [{ ...report, levels: ["max"] }]]);
+		assert.equal(pickEffort(conflict, "low", false), undefined);
 	});
 });

@@ -16,6 +16,8 @@ import { useState } from "react";
 import { type AcpLaunchPick, AcpPickerBridgeContext } from "../shared/acp-bridge.ts";
 import { useAcpProviders } from "../shared/acp-providers.tsx";
 import styles from "./composer.module.css";
+import { EffortBoundary, useEfforts } from "./effort-feed.tsx";
+import { levelsFor, pickEffort, supported } from "./efforts.ts";
 import {
 	acpKey,
 	acpPreset,
@@ -33,6 +35,14 @@ import {
 const INFO = ["info"] as const;
 
 export function PresetSection() {
+	return (
+		<EffortBoundary>
+			<Settings />
+		</EffortBoundary>
+	);
+}
+function Settings() {
+	const efforts = useEfforts();
 	const root = useWorkspace(PI_WORKSPACE, INFO);
 	const models = useSessionModels(root.kind === "ready" ? root.held.data.info.workspace : undefined, "new");
 	const rows = models.kind === "ready" ? models.rows : undefined;
@@ -48,7 +58,11 @@ export function PresetSection() {
 	const first = firstOffered(rows);
 	const add = () => {
 		const alias = freeAlias("new", presets);
-		if (first) return write([...presets, { ...first, alias }]);
+		if (first && rows) {
+			const thinking = pickEffort(levelsFor(efforts, rows, first.provider, first.model), first.thinking, false);
+			if (thinking) write([...presets, { ...first, thinking, alias }]);
+			return;
+		}
 		const provider = available[0];
 		const model = provider?.models[0];
 		if (provider && model)
@@ -75,6 +89,7 @@ export function PresetSection() {
 			)}
 			<ul>
 				{presets.map((preset, at) => {
+					const choice = rows ? choiceOf(preset, rows) : undefined;
 					const provider = available.find((p) => acpKey(p.providerId) === preset.provider);
 					const model = provider?.models.find((m) => m.id === preset.model);
 					const active: AcpLaunchPick | undefined =
@@ -118,7 +133,7 @@ export function PresetSection() {
 												...(preset.compactAt === undefined ? {} : { compactAt: preset.compactAt }),
 											})
 										}
-										value={rows === undefined ? null : (choiceOf(preset, rows) ?? null)}
+										value={choice ?? null}
 										variant="ghost"
 									/>
 								</AcpPickerBridgeContext.Provider>
@@ -128,7 +143,9 @@ export function PresetSection() {
 									) : preset.acpLevel && !active.thoughtLevels.includes(preset.acpLevel) ? (
 										<small>Choose an available thinking level</small>
 									) : null
-								) : rows !== undefined && choiceOf(preset, rows) === undefined ? (
+								) : rows && choice && !supported(efforts, rows, choice) ? (
+									<small>Choose a supported reasoning level</small>
+								) : rows !== undefined && !choice ? (
 									<small>{preset.model} isn't offered</small>
 								) : null}
 							</span>

@@ -1,7 +1,7 @@
 // Pure data & ranking logic for the horizontal-tabbed Model Picker (providers, favorites/@presets,
 // inline reasoning levels, and Architecture-C ACP launch tabs). Tested directly without DOM.
 
-import { type ModelChoice, THINKING_LEVELS } from "@earendil-works/pi-roam/v1/harness";
+import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import type { ModelInfo, ProviderId, ProviderRows } from "@earendil-works/pi-roam/v1/providers";
 import type { AcpBridgeProvider } from "../shared/acp-bridge.ts";
 import { acpKey, choiceOf, freeAlias, PRESETS_MAX, type Preset } from "./presets.ts";
@@ -48,11 +48,6 @@ export type AcpPickerItem = {
 };
 
 export type PickerItem = NativePickerItem | AcpPickerItem;
-
-/** Compact reasoning levels shown inline on each reasoning-capable model row. */
-export const QUICK_THINKING_LEVELS: readonly ThinkingLevel[] = ["off", "low", "medium", "high", "xhigh"];
-
-export const ALL_THINKING_LEVELS: readonly ThinkingLevel[] = THINKING_LEVELS;
 
 /** Produces a short, readable tab label (e.g. `bifrost-opencode-go` → `opencode-go`). */
 export function shortProviderLabel(name: string): string {

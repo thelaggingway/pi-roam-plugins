@@ -12,6 +12,7 @@ import { ContextProviders } from "../context-hub/contract.web.ts";
 import { PresetButton } from "./button.tsx";
 import { OpenModelPickerCommand } from "./commands.web.ts";
 import { PresetReferences } from "./context.tsx";
+import { type EffortSource, EffortSources } from "./effort-contract.web.ts";
 import { ComposerHistoryBridge } from "./history.tsx";
 import { InlinePreset, PresetSource } from "./inline.tsx";
 import { messages } from "./messages.ts";
@@ -19,7 +20,19 @@ import { TabbedModelPicker } from "./model-picker.tsx";
 import { composerPlugin } from "./plugin.ts";
 import { PresetSection } from "./section.tsx";
 
-export default defineFacet((_host, self) => {
+export default defineFacet((host, self) => {
+	host.serve(EffortSources, {
+		compose: (table, { report }) => {
+			const sources = new Map<string, EffortSource>();
+			for (const { plugin, value } of table)
+				for (const source of value) {
+					if (!source?.id || !source.component || sources.has(source.id))
+						report({ message: "Invalid or duplicate effort source", plugins: [plugin] });
+					else sources.set(source.id, source);
+				}
+			return [...sources.values()];
+		},
+	});
 	command(self, OpenModelPickerCommand);
 	self.contribute(ContextProviders, [
 		{

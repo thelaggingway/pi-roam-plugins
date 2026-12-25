@@ -392,6 +392,9 @@
 
 .effortPills {
 	display: inline-flex;
+	max-inline-size: 55%;
+	flex-wrap: wrap;
+	justify-content: flex-end;
 	flex: none;
 	align-items: center;
 	gap: 2px;
