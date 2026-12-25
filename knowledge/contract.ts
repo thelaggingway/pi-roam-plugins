@@ -99,6 +99,7 @@ export const Embeddings = knowledge.remote("embeddings", {
 	methods: {
 		save: method(obj({ revision: int(), key: str({ min: 1, max: 1024 }) })),
 		remove: method(obj({ revision: int() })),
+		activateLite: method(obj({ revision: int() })),
 		test: method(obj({ revision: int() })),
 	},
 });

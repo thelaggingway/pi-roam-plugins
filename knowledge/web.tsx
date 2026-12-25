@@ -482,7 +482,7 @@ function Library() {
 								</form>
 							)}
 						</details>
-						<EmbeddingSettings />
+						<EmbeddingSettings connected={!!book.base} />
 					</>
 				)}
 			</div>
@@ -491,10 +491,11 @@ function Library() {
 }
 
 const statusFields = ["status"] as const;
-function EmbeddingSettings() {
+function EmbeddingSettings({ connected }: { connected: boolean }) {
 	const h = useHeld(Embeddings, params, statusFields);
 	const held = h.kind === "ready" ? h.held : undefined;
 	const action = useAction(held);
+	const [activated, setActivated] = useState(false);
 	const [verified, setVerified] = useState<number>();
 	if (!held) return <p>{h.kind === "failed" ? "Embedding settings unavailable." : "Loading embedding settings…"}</p>;
 	const { revision, configured } = held.data.status;
@@ -502,10 +503,7 @@ function EmbeddingSettings() {
 	return (
 		<details data-embedding="">
 			<summary>Embedding provider · {configured ? "Key saved" : "Not configured"}</summary>
-			<p>
-				Optional Bifrost connection check. Saving makes no request. This does not connect WeKnora or upload notebook
-				pages.
-			</p>
+			<p>Saving or testing does not connect WeKnora or upload notebook pages.</p>
 			<dl>
 				{Object.entries({
 					Provider: embeddingPreset.provider,
@@ -579,6 +577,38 @@ function EmbeddingSettings() {
 						</button>
 					</div>
 				</>
+			)}
+			{configured && !connected && (
+				<>
+					<button
+						type="button"
+						disabled={action.pending}
+						onClick={() => {
+							if (
+								!confirm(
+									"Copy the saved Bifrost key into local WeKnora’s encrypted model settings? This tests a synthetic orchard sentence through NeuralWatt, may incur charges and removes the test document. No notebook pages are sent. Disconnecting or replacing your Pi key will NOT revoke the copy in WeKnora.",
+								)
+							)
+								return;
+							void action.run(async (ctx) => {
+								await api.activateLite({ revision }, ctx);
+								setActivated(true);
+							});
+						}}
+					>
+						Connect &amp; verify WeKnora Lite
+					</button>
+					<small>
+						Requires the private Lite setup service on this host and a modern sk-bf- key. Copies the key to
+						WeKnora. No automatic publishing.
+					</small>
+				</>
+			)}
+			{connected && (
+				<p>
+					{activated ? "Lite retrieval verified. " : ""}WeKnora connected. Manage the connector in Access, export
+					&amp; WeKnora. Changing this key does not change WeKnora’s copy.
+				</p>
 			)}
 			<output>
 				{action.pending ? "Working…" : verified === revision ? "Connection verified · 4,096 dimensions." : null}

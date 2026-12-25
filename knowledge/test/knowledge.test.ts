@@ -65,6 +65,7 @@ it("admits only owner, treats agent captures as drafts, checks sharing and persi
 		const w = await provider.status.watch(ctx);
 		try {
 			await assert.rejects(provider.test({ revision: 0 }, ctx));
+			await assert.rejects(provider.activateLite({ revision: 0 }, ctx));
 			await assert.rejects(provider.save({ revision: 0, key: "invalid key" }, ctx));
 			await provider.save({ revision: 0, key: "mock-embedding" }, ctx);
 			assert.deepEqual(provider.status.value, { configured: true, revision: 1 });

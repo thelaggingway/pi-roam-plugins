@@ -1,0 +1,16 @@
+[Unit]
+Description=Private Knowledge WeKnora Lite
+[Service]
+Type=simple
+WorkingDirectory=%h/.local/share/weknora-lite/runtime
+ExecStart=/usr/bin/env -i PATH=/usr/bin:/bin HOME=%h/.local/share/weknora-lite/runtime ENV_FILE=%h/.local/share/weknora-lite/runtime/private.env JIEBA_DICT_DIR=%h/.local/share/weknora-lite/runtime/dict GOMAXPROCS=2 %h/.local/share/weknora-lite/runtime/WeKnora-lite
+UMask=0077
+NoNewPrivileges=yes
+LimitCORE=0
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=60
+StandardOutput=null
+StandardError=null
+[Install]
+WantedBy=default.target

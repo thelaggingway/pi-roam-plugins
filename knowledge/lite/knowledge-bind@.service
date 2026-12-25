@@ -1,0 +1,14 @@
+[Unit]
+Description=Configure Knowledge Lite and verify a synthetic document
+Requires=weknora-lite.service
+After=weknora-lite.service
+[Service]
+WorkingDirectory=%h/.local/share/weknora-lite/runtime
+ExecStart=/usr/bin/env -i PATH=/usr/bin:/bin /usr/bin/python3 -IB setup.py serve
+StandardInput=socket
+StandardOutput=null
+StandardError=null
+UMask=0077
+NoNewPrivileges=yes
+LimitCORE=0
+RuntimeMaxSec=85

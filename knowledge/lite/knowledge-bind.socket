@@ -1,0 +1,10 @@
+[Unit]
+Description=Owner-private Knowledge Lite activation
+[Socket]
+ListenStream=%h/.local/share/weknora-lite/bind.sock
+SocketMode=0600
+Accept=yes
+MaxConnections=1
+RemoveOnStop=yes
+[Install]
+WantedBy=sockets.target

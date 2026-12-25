@@ -28,6 +28,7 @@ import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { Agent, Anchor, Book, EmbeddingStatus, Embeddings, Notebook } from "./contract.ts";
 import { testEmbedding } from "./embedding.ts";
 import { empty, propose, recall, save } from "./library.ts";
+import { setupLite } from "./lite.ts";
 import { knowledge } from "./plugin.ts";
 import { connector } from "./weknora.ts";
 
@@ -91,6 +92,7 @@ const Store = knowledge.local("library-store", {
 function fail(message: string): never {
 	throw invalid("args", message);
 }
+const activating = new Set<PersonId>();
 const Binding = obj({ revision: int(), token: str() });
 const Keys = knowledge.table("embedding-keys", {
 	version: 1,
@@ -143,6 +145,7 @@ export default defineFacet((host) => {
 				return { thing: anchor.thing.value || fail("Knowledge vault not ready."), token: current.token };
 			}
 			async function replace(revision: number, key: string, ctx: Context) {
+				if (activating.has(owner)) fail("Setup is in progress.");
 				const previous = await binding(revision, ctx);
 				const vault = await ctx.get(Secrets, {});
 				const bytes = new TextEncoder().encode(key);
@@ -168,6 +171,43 @@ export default defineFacet((host) => {
 					return replace(revision, key, ctx);
 				},
 				remove: ({ revision }, ctx) => replace(revision, "", ctx),
+				activateLite: async ({ revision }, ctx) => {
+					const saved = await binding(revision, ctx);
+					if (!saved.token) fail("Save a Bifrost key first.");
+					const library = await ctx.get(Store, {});
+					const current = await library.read({ owner }, ctx);
+					if (current.token || activating.has(owner)) fail("Already connected or connecting.");
+					activating.add(owner);
+					try {
+						const vault = await ctx.get(Secrets, {});
+						const result = await withSecret(vault, saved, (bytes) => setupLite(bytes), ctx).catch(() =>
+							fail(
+								"Lite verification failed. Check the local service and Bifrost route. The model credential may already be saved.",
+							),
+						);
+						await binding(revision, ctx);
+						const data = await library.read({ owner }, ctx);
+						if (data.token) fail("Another connector was saved during setup.");
+						const bytes = new TextEncoder().encode(result.key);
+						try {
+							const token = await vault.put({ thing: saved.thing, value: bytes }, ctx);
+							try {
+								await library.put(
+									{ owner, data: { ...data, token, book: { ...data.book, base: result.base, port: 18549 } } },
+									ctx,
+								);
+							} catch (error) {
+								await vault.remove({ thing: saved.thing, token }, ctx);
+								throw error;
+							}
+						} finally {
+							bytes.fill(0);
+						}
+						return null;
+					} finally {
+						activating.delete(owner);
+					}
+				},
 				test: async ({ revision }, ctx) => {
 					const saved = await binding(revision, ctx);
 					if (!saved.token) fail("Save a Bifrost key first.");
@@ -297,7 +337,7 @@ export default defineFacet((host) => {
 				connect: async ({ port, base, key }, ctx) => {
 					connector(port, base, key);
 					const data = await store.read({ owner }, ctx);
-					if (data.token) fail("Disconnect first.");
+					if (data.token || activating.has(owner)) fail("Disconnect first or wait for setup.");
 					const vault = await ctx.get(Secrets, {});
 					const bytes = new TextEncoder().encode(key);
 					try {
