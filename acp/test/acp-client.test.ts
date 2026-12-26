@@ -182,6 +182,43 @@ describe("Harness, profile, redaction, and transport safety", () => {
 });
 
 describe("AcpSupervisor with Antigravity (ACP v1) mock profile", () => {
+	it("preserves a completed reply when the sender's stats bridge was released during permission review", async () => {
+		let persisted = makeInitialSession("antigravity", scratchRoot);
+		const supervisor = new AcpSupervisor({
+			saveSession: async (_id, state) => {
+				persisted = state;
+			},
+		});
+		try {
+			let attempts = 0;
+			const turn = supervisor.prompt(
+				"released",
+				makeProviderCfg("antigravity", MOCK_AGY),
+				persisted,
+				"ASK_PERMISSION",
+				undefined,
+				async () => {
+					attempts++;
+					throw new Error("acp.host-bridge: released");
+				},
+			);
+			await waitFor(() => !!persisted.pendingPermission);
+			await supervisor.respondPermission("released", persisted.pendingPermission!.requestId, {
+				outcome: "selected",
+				optionId: "allow_once",
+			});
+			const result = await turn;
+			assert.equal(attempts, 1);
+			for (const state of [persisted, result]) {
+				assert.equal(state.status, "idle");
+				assert.equal(state.error, "");
+				assert.equal(state.transcript.at(-1)?.status, "done");
+				assert.ok(state.transcript.at(-1)?.text);
+			}
+		} finally {
+			await supervisor.closeAll();
+		}
+	});
 	it("probes provider, streams thinking/tool diffs, handles permission, interaction_*, elicitation, concurrent permissions, unknown RPC -32601, and fork", async () => {
 		let latestState: AcpSessionState = makeInitialSession("antigravity", scratchRoot);
 		const supervisor = new AcpSupervisor({

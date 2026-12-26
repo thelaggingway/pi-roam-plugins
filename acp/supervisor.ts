@@ -880,7 +880,12 @@ export class AcpSupervisor {
 				stopReason: res.stopReason || "end_turn",
 				toolCalls: finishedTurn?.tools.length ?? 0,
 			};
-			await (onTurnStats ?? this.#callbacks.recordTurnStats)?.(turnMetrics);
+			try {
+				await (onTurnStats ?? this.#callbacks.recordTurnStats)?.(turnMetrics);
+			} catch {
+				// A sender can disconnect during permission review, releasing its stats bridge.
+				// The reply is already committed; optional telemetry must not mark it failed.
+			}
 			return visibleState(active);
 		} catch (err) {
 			const failedAt = Date.now();
