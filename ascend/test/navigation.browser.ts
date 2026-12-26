@@ -845,3 +845,47 @@ it("keeps the sidebar filter on reload until Reset", async () => {
 		await page.close(context);
 	}
 });
+
+it("Home, New and nested New expose passive dedicated and shared VM placement", async () => {
+	const page = await openPage({ plugins: ["."], as: owner, viewport: DESKTOP, idleMs: 60000 }, context);
+	const { server, browser } = page;
+	try {
+		const store = await thingsStore(server.host, context);
+		const id = await store.makeWorkspace(
+			{
+				kind: SessionWorkspace.name,
+				workspace: store.pi,
+				name: "VM parent",
+				input: { model: null },
+				by: { kind: "person", person: page.as.person },
+			},
+			context,
+		);
+		await (await server.client(page.as, context)).root(async (ctx) => {
+			const control = await ctx.get(ControlPlugins, {});
+			await control.switch({ plugins: ["fleet.instabox" as PluginName], on: true }, ctx);
+		}, context);
+		for (const route of ["/", "/-/new", `/-/new/${id}`]) {
+			await page.open(`${route}?app=${AscendApp}`);
+			await browser.wait(`document.querySelector('[data-ascend-new-instabox]:enabled')`);
+			if (route.endsWith(id))
+				await browser.wait(`document.querySelector('main').textContent.includes('nested under VM parent')`);
+			await browser.click("[data-ascend-new-instabox]");
+			const target = `document.querySelector('[aria-label="InstaBox target"]')`;
+			await browser.wait(`${target}?.value==='new'`);
+			await browser.evaluate(
+				`{const el=${target};el.value='shared';el.dispatchEvent(new Event('change',{bubbles:true}))}`,
+			);
+			await browser.wait(
+				`document.querySelector('[data-ascend-instabox-composer] input')?.value==='/data/workspace'`,
+			);
+			assert.ok(
+				await browser.evaluate(
+					`document.querySelector('[data-ascend-instabox-composer]').textContent.includes('snapshot')`,
+				),
+			);
+		}
+	} finally {
+		await page.close(context);
+	}
+});

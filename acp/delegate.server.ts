@@ -33,8 +33,10 @@ import {
 	type AcpSessionId,
 	AcpSessionKind,
 	type AcpSessionState,
+	type PiPlacement,
 } from "./contract.ts";
 import { sessionIdPattern } from "./existing.ts";
+import { checkFleetOwner, preparePlacement } from "./placement.server.ts";
 
 /** A scoped child created by an approved delegation. */
 export interface Child {
@@ -351,7 +353,7 @@ async function piChildStatus(ctx: Ctx<PiRoamPrincipal>, session: SessionId): Pro
  * Launches one user-approved child from an exact preset alias and sends `prompt` to it.
  * `onCreated` runs once with the created child before the prompt is sent, so callers can
  * track (and stop/read) it while an ACP prompt waits for completion. `folder` is used
- * only for ACP children; Pi children are always private scratch sessions.
+ * for host children only; Pi sessions are private regardless of placement.
  */
 export async function launch(
 	ctx: Ctx<PiRoamPrincipal>,
@@ -363,6 +365,8 @@ export async function launch(
 	onCreated: (child: Child) => void,
 	expected?: Preset,
 	reviewedMachine?: MachineId,
+	placement?: PiPlacement,
+	check: () => void = () => {},
 ): Promise<Child> {
 	requirePerson(ctx);
 	if (typeof onCreated !== "function") throw invalid("args", "onCreated callback is required.");
@@ -379,21 +383,30 @@ export async function launch(
 	)
 		throw invalid("args", "Preset changed. Review the new configuration before launching.");
 
+	check();
+	if (placement && (reviewedMachine || isAcp(matched)))
+		throw invalid("args", "Fleet placement requires a native Pi preset without a host folder.");
 	if (!isAcp(matched)) {
 		const choice = await piModelChoice(ctx, workspace, matched);
 		const ws = await ctx.get(Workspace, { workspace });
 		let session: SessionId;
 		try {
 			if (!ws.makeWorkspace) throw forbidden("Cannot create a private child session here.");
+			check();
+			const location = placement
+				? await preparePlacement(ctx, placement, check)
+				: reviewedMachine
+					? { machine: reviewedMachine, folder: cleanFolder(folder) }
+					: null;
+			if (placement) await checkFleetOwner(ctx);
+			check();
 			const made = await ws.makeWorkspace(
 				{
 					kind: SessionWorkspace.name,
 					name: childName,
 					input: {
 						shared: false,
-						location: reviewedMachine
-							? { kind: "folder", location: { machine: reviewedMachine, folder: cleanFolder(folder) } }
-							: null,
+						location: location ? { kind: "folder", location } : null,
 						model: choice,
 					},
 				},
@@ -405,7 +418,12 @@ export async function launch(
 		}
 		const child: Child = { kind: "pi", id: session, workspace: session };
 		onCreated(child);
-		await submitPiPrompt(ctx, session, promptText);
+		check();
+		await withPiSubmit(ctx, session, async (submit) => {
+			if (placement) await checkFleetOwner(ctx);
+			check();
+			return submit(promptText, uuidv7());
+		});
 		return child;
 	}
 
@@ -442,6 +460,7 @@ export async function launch(
 	let thingId: ThingId;
 	try {
 		if (!ws.makeThing) throw forbidden("Cannot create an ACP child here.");
+		check();
 		const made = await ws.makeThing(
 			{
 				kind: AcpSessionKind.name,
@@ -464,6 +483,7 @@ export async function launch(
 	const sess = await ctx.get(AcpSessionKind.contract, { workspace, thing: thingId });
 	try {
 		if (!sess.prompt) throw forbidden("Cannot prompt this ACP child.");
+		check();
 		await sess.prompt({ text: promptText }, ctx);
 	} finally {
 		sess.release();

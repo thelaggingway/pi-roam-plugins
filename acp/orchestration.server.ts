@@ -1,12 +1,13 @@
 import { randomUUID } from "node:crypto";
 import type { Ctx, PiRoamPrincipal, WorkspaceId } from "@earendil-works/pi-roam/v1";
 import type { Preset } from "../composer/presets.ts";
+import type { PiPlacement } from "./contract.ts";
 import { type Child, launch, readChild, sendChild, stopChild } from "./delegate.server.ts";
 import { type DelegationInfo, maxChildren, type Proposal, proposal } from "./orchestration.ts";
 import { openProposals } from "./proposal-mcp.server.ts";
 
 type Job = { child: Child; handle: string; name: string; preset: string; busy: boolean };
-type Pending = { value: Proposal; finish: (message: string) => void };
+type Pending = { expires: number; value: Proposal; finish: (message: string) => void };
 // One explicitly armed prompt at a time. The CLI can only submit untrusted proposals;
 // the real action runs in the reviewing person's fresh Chord call, not in the MCP process.
 export class Delegation {
@@ -75,7 +76,7 @@ export class Delegation {
 				this.pending.delete(value.id);
 				resolve(message);
 			};
-			this.pending.set(value.id, { value, finish });
+			this.pending.set(value.id, { expires: Date.now() + 90_000, value, finish });
 		});
 	}
 	close() {
@@ -94,6 +95,7 @@ export class Delegation {
 		allow: boolean,
 		target?: Preset,
 		existing?: (session: string, text: string) => Promise<string>,
+		placement?: PiPlacement,
 	) {
 		const p = this.pending.get(id);
 		if (!p || !this.active) throw new Error("Proposal expired or already answered.");
@@ -103,7 +105,13 @@ export class Delegation {
 			return;
 		}
 		const q = p.value;
+		const generation = this.generation;
+		const check = () => {
+			if (!this.active || this.generation !== generation || Date.now() >= p.expires)
+				throw new Error("Delegation revoked or expired. Inspect Fleet and created threads before retrying.");
+		};
 		try {
+			if (placement && q.action !== "launch") throw new Error("Placement requires a new Pi child.");
 			if (q.action === "existing") {
 				if (!existing) throw new Error("Review the destination first.");
 				p.finish(await existing(q.child, q.text));
@@ -127,10 +135,16 @@ export class Delegation {
 							created = { child, handle, name: q.name, preset: q.preset, busy: true };
 							this.launches--;
 							this.children.set(handle, created);
-							p.finish(JSON.stringify({ handle, status: "created; check status before sending again" }));
+							if (child.kind === "acp")
+								p.finish(JSON.stringify({ handle, status: "created; check status before sending again" }));
 						},
 						target,
+						undefined,
+						placement,
+						check,
 					);
+					if (created?.child.kind === "pi")
+						p.finish(JSON.stringify({ handle: created.handle, status: "submitted" }));
 				} finally {
 					if (!created) this.launches--;
 					else created.busy = false;

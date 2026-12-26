@@ -3,7 +3,9 @@ import { useAction, useLinks } from "@earendil-works/pi-roam/v1/web";
 import { usePreference } from "@earendil-works/pi-roam/v1/web/preferences";
 import { useEffect, useRef, useState } from "react";
 import { isAcp, type Preset, Presets } from "../composer/presets.ts";
+import type { PiPlacement } from "./contract.ts";
 import type { DelegationInfo } from "./orchestration.ts";
+import { incomplete, Placement } from "./placement.tsx";
 import type { AcpSessionOperate } from "./session-sheet.tsx";
 import styles from "./web.module.css";
 export function Delegates({
@@ -21,6 +23,7 @@ export function Delegates({
 	const [info, setInfo] = useState<DelegationInfo>();
 	const [revision, refresh] = useState(0);
 	const [error, setError] = useState("");
+	const [placements, setPlacements] = useState<Record<string, PiPlacement | undefined>>({});
 	const [reviews, setReviews] = useState<Record<string, { name: string; shared: boolean; requestId: string }>>({});
 	const [reviewError, setReviewError] = useState("");
 	const action = useAction();
@@ -60,7 +63,16 @@ export function Delegates({
 		seen.current.add(id);
 		setReviewError("");
 		const promise = action.overlap((ctx) =>
-			operate.decide({ id, allow, target, requestId: reviews[id]?.requestId }, ctx),
+			operate.decide(
+				{
+					id,
+					allow,
+					target,
+					placement: allow && target && !isAcp(target) ? placements[id] : undefined,
+					requestId: reviews[id]?.requestId,
+				},
+				ctx,
+			),
 		);
 		refresh((n) => n + 1);
 		const result = await promise;
@@ -126,13 +138,26 @@ export function Delegates({
 								@{child?.preset} · {child?.id}
 							</span>
 						)}
+						{launching && preset && !isAcp(preset) && (
+							<Placement
+								disabled={offline || seen.current.has(p.id)}
+								value={placements[p.id]}
+								change={(value) => setPlacements((prev) => ({ ...prev, [p.id]: value }))}
+							/>
+						)}
 						{p.text && <pre className={styles.diffBlock}>{p.text}</pre>}
 						{p.action === "read" && <span>Send status and the latest final reply back to this ACP agent?</span>}
 						<div className={styles.row}>
 							<button
 								className={styles.action}
 								disabled={
-									offline || seen.current.has(p.id) || (existing ? !review : launching ? !preset : !child)
+									offline ||
+									seen.current.has(p.id) ||
+									(existing
+										? !review
+										: launching
+											? !preset || (!isAcp(preset) && incomplete(placements[p.id]))
+											: !child)
 								}
 								type="button"
 								onClick={() => decide(p.id, true, launching ? preset : undefined)}

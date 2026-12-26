@@ -31,6 +31,14 @@ import { acpPlugin } from "./plugin.ts";
 
 export { messages } from "./messages.ts";
 
+// Only on person-reviewed calls, never part of an agent proposal.
+export const PiPlacement = union([
+	obj({ mode: oneOf("new") }),
+	obj({ mode: oneOf("new-shared"), repo: str({ min: 1, max: 4096 }) }),
+	obj({ mode: oneOf("shared"), machine: str({ min: 1, max: 200 }), repo: str({ min: 1, max: 4096 }) }),
+]);
+export type PiPlacement = Static<typeof PiPlacement>;
+
 /** Supported ACP agent harnesses. */
 export const AcpHarness = oneOf("antigravity", "mistral-vibe", "custom");
 export type AcpHarness = Static<typeof AcpHarness>;
@@ -358,7 +366,12 @@ export const AcpSessionKind = acpPlugin.thing("session", {
 			AcpSessionState,
 		),
 		handoff: method(
-			obj({ target: Preset, folder: opt(str({ max: 1000 })), text: str({ min: 1, max: 20000 }) }),
+			obj({
+				placement: opt(PiPlacement),
+				target: Preset,
+				folder: opt(str({ max: 1000 })),
+				text: str({ min: 1, max: 20000 }),
+			}),
 			str(),
 		),
 		reviewExisting: method(
@@ -382,7 +395,13 @@ export const AcpSessionKind = acpPlugin.thing("session", {
 		),
 		proposals: method(obj({}), DelegationInfo),
 		decide: method(
-			obj({ id: str({ max: 80 }), allow: bool(), target: opt(Preset), requestId: opt(str({ max: 80 })) }),
+			obj({
+				id: str({ max: 80 }),
+				allow: bool(),
+				placement: opt(PiPlacement),
+				target: opt(Preset),
+				requestId: opt(str({ max: 80 })),
+			}),
 			nul(),
 		),
 		/** Cancels any active turn and answers pending permission/elicitation requests as cancelled. */

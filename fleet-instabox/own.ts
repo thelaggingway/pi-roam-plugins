@@ -222,6 +222,7 @@ export const InstaboxAgentFleet = instaboxPlugin.remote("agent-fleet", {
 	admission: obj({}),
 	methods: {
 		listBoxes: method(undefined, arr(AgentBoxSummary)),
+		prepareWorktree: method(obj({ machine: InstaboxMachineId, repo: str({ max: 4096 }) }), str()),
 		createBox: method(AgentCreateBoxInput, AgentBoxSummary),
 		wakeBox: method(obj({ machine: InstaboxMachineId }), AgentBoxSummary),
 		pauseBox: method(obj({ machine: InstaboxMachineId }), AgentBoxSummary),
