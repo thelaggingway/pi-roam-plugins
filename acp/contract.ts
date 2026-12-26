@@ -347,8 +347,14 @@ export const AcpSessionKind = acpPlugin.thing("session", {
 				text: str({ min: 1, max: maxPrompt }),
 				images: opt(arr(AcpImage, { max: maxFiles })),
 				delegate: opt(bool()),
+				/** Ephemeral, explicitly supplied by the provider owner. Never copy to session or prompt text. */
+				githubToken: opt(str({ min: 1, max: 255 })),
 			}),
 			AcpSessionState,
+		),
+		handoff: method(
+			obj({ target: Preset, folder: opt(str({ max: 1000 })), text: str({ min: 1, max: 20000 }) }),
+			str(),
 		),
 		proposals: method(obj({}), DelegationInfo),
 		decide: method(obj({ id: str({ max: 80 }), allow: bool(), target: opt(Preset) }), nul()),
@@ -397,6 +403,7 @@ export const AcpSessionKind = acpPlugin.thing("session", {
 			gives: [
 				"stop",
 				"prompt",
+				"handoff",
 				"proposals",
 				"decide",
 				"respondPermission",

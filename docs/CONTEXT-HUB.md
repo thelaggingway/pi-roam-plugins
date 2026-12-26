@@ -5,7 +5,7 @@
 | Contributor | Provider IDs (prefix + suffix) | Scope and behavior |
 | --- | --- | --- |
 | composer | `composer.presets` | Native Home/session: alias then explicit apply. ACP keeps its own matching-provider presets. |
-| acp | `acp.sessions`, `acp.models` | Visible sessions here, in Global and in accessible projects as `@acp:<slug>`; selected category for cached authenticated model metadata, not a model switch. |
+| acp | `acp.sessions`, `acp.models` | Visible sessions here, in Global and in accessible projects as `@acp:<slug>`; selected category for cached authenticated model metadata, not a model switch. Sharing, direct Pi handoff and one-turn GitHub access are explicit ACP controls, never picker actions. |
 | ascend | `ascend.sessions`, `ascend.projects`, `ascend.devices`, `ascend.linked-pulls` | Named Pi sessions across accessible projects as `@session:<slug>` (native inline chips take precedence for siblings), accessible projects as `@project:<slug>` alongside native workspace chips, ready machines, and local session-linked PR/repository URLs. No GitHub refresh. |
 | github | `github.repositories` | Owner-only GitHub.com `gh api` directory from [Settings → GitHub](../github/README.md). Manual load, optional cached autocomplete and separate first-lookup refresh. Name matches insert `@github:owner/repo`; no checkout, PR or issue fetch. |
 | checkpoints | `checkpoints.snapshots`, `checkpoints.revisions` | Native session snapshot/tree references; explicit Pi VCS lookup for current conversation branch, up to 40 stack entries and working paths. No patches or file content. |

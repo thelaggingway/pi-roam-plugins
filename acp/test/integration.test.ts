@@ -69,10 +69,58 @@ it("checks Inbox authority and single-use approval before creating mock Pi and A
 			ws.release();
 			const parent = await ctx.get(AcpSessionKind.contract, { workspace: pi, thing });
 			try {
+				const githubToken = `github_pat_${"x".repeat(40)}`;
+				const scoped = await parent.prompt!({ text: "CHECK_GH_TURN", githubToken }, ctx);
+				assert.match(scoped.transcript.at(-1)!.text, /GH=present/);
+				assert.ok(!JSON.stringify(scoped).includes(githubToken));
+				const unscoped = await parent.prompt!({ text: "CHECK_GH_TURN" }, ctx);
+				assert.match(unscoped.transcript.at(-1)!.text, /GH=absent/);
+				const interrupted = parent.prompt!({ text: "HANG_FOR_CANCEL", githubToken }, ctx);
+				const live = await parent.session!.watch(ctx);
+				try {
+					await waitFor(async () => parent.session!.value.pendingPermission ?? undefined);
+					await parent.cancel!({}, ctx);
+					await interrupted;
+				} finally {
+					await live.stop();
+				}
+				const afterCancel = await parent.prompt!({ text: "CHECK_GH_TURN" }, ctx);
+				assert.match(afterCancel.transcript.at(-1)!.text, /GH=absent/);
+				const echo = await parent.prompt!({ text: "CHECK_GH_ECHO", githubToken }, ctx);
+				assert.ok(!JSON.stringify(echo).includes(githubToken));
+				assert.match(echo.transcript.at(-1)!.text, /REDACTED/);
+				const watch = await parent.session!.watch(ctx);
+				try {
+					assert.ok(!JSON.stringify(parent.session!.value).includes(githubToken));
+				} finally {
+					await watch.stop();
+				}
+				await assert.rejects(parent.prompt!({ text: "bad", githubToken: "bad" }, ctx));
+				await assert.rejects(parent.prompt!({ text: githubToken, githubToken }, ctx));
+				await assert.rejects(parent.prompt!({ text: "bad", githubToken, delegate: true }, ctx));
+				await assert.rejects(parent.handoff!({ text: "bad", target: targets[1]! }, ctx));
+				await assert.rejects(parent.handoff!({ text: "bad", target: { ...targets[0]!, thinking: "off" } }, ctx));
+				await bob.root(async (c) => {
+					const peer = await c.get(AcpSessionKind.contract, { workspace: pi, thing });
+					try {
+						await assert.rejects(peer.handoff!({ text: "bad", target: targets[0]! }, c));
+						await assert.rejects(peer.prompt!({ text: "bad", githubToken }, c));
+					} finally {
+						peer.release();
+					}
+				}, context);
+				await assert.rejects(parent.handoff!({ target: targets[0]!, text: "bad", folder: "/not-reviewed" }, ctx));
+				const inFolder = await parent.handoff!({ target: targets[0]!, text: "work here", folder: srv.home }, ctx);
+				assert.match(inFolder, /^[0-9a-f-]{36}$/);
+				const direct = await parent.handoff!({ target: targets[0]!, text: "reviewed text" }, ctx);
+				assert.match(direct, /^[0-9a-f-]{36}$/);
+				assert.equal((await parent.proposals!({}, ctx)).children.length, 0);
 				const turn = parent.prompt!({ text: "ASK_PERMISSION" }, ctx);
 				const inbox = await ctx.get(RequestInbox, {});
 				const row = await waitFor(async () =>
-					(await inbox.actionablePage({ limit: 10 }, ctx)).rows.find((r) => r.type === "acp.approval"),
+					(await inbox.actionablePage({ limit: 10 }, ctx)).rows.find(
+						(r) => r.type === "acp.approval" && r.description.includes("Run git status"),
+					),
 				);
 				inbox.release();
 				await bob.root(async (c) => {

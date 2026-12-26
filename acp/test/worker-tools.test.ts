@@ -112,3 +112,55 @@ describe("acp worker thingTools (Code Mode delegation)", () => {
 		assert.equal(parsed.stopped, "idle");
 	});
 });
+
+it("rechecks a per-thing cross-workspace grant and revocation on every history call", async () => {
+	const alice = await owner(srv, context);
+	const client = await srv.client(alice, context);
+	const { SessionWorkspace } = await import("@earendil-works/pi-roam/v1/sessions");
+	const { thing, workspace } = await client.root(async (ctx) => {
+		const home = await ctx.get(Workspace, { workspace: pi });
+		const { workspace } = await home.makeWorkspace!(
+			{ kind: SessionWorkspace.name, name: "Separate", input: { shared: false } },
+			ctx,
+		);
+		home.release();
+		const ws = await ctx.get(Workspace, { workspace });
+		try {
+			const provider = await ws.makeThing!(
+				{ kind: AcpProviderKind.name, name: "Mock", input: { harness: "antigravity", binaryPath: MOCK_AGY } },
+				ctx,
+			);
+			const { thing } = await ws.makeThing!(
+				{ kind: AcpSessionKind.name, name: "private", input: { providerId: provider.thing, folder: srv.home } },
+				ctx,
+			);
+			return { thing, workspace };
+		} finally {
+			ws.release();
+		}
+	}, context);
+	const role = async (role: "viewer" | "none") =>
+		client.root(async (ctx) => {
+			const ws = await ctx.get(Workspace, { workspace });
+			try {
+				await ws.setRole!({ thing, party: { kind: "agent", session: harness.session }, role }, ctx);
+			} finally {
+				ws.release();
+			}
+		}, context);
+	async function check(allowed: boolean) {
+		const script = `return await tools.${agentTool(AcpSessionKind.name, "history")}({session:"https://example.invalid/-/acp/${thing}/${workspace}?app=ascend.app"})`;
+		harness.respond([
+			fauxAssistantMessage([fauxToolCall("codemode", { code: script })], { stopReason: "toolUse" }),
+			fauxAssistantMessage([fauxText("Checked")]),
+		]);
+		await harness.ask("Read link", context);
+		const result = harness.results().at(-1)!;
+		assert.match(result.text, allowed ? /hasEarlier/ : /unavailable/);
+	}
+	await check(false);
+	await role("viewer");
+	await check(true);
+	await role("none");
+	await check(false);
+});

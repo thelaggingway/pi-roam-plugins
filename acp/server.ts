@@ -40,6 +40,7 @@ import { ServerRuntime, serveRequestTypes, setRowFacts, Things, thingServer } fr
 import { MachineConnections, reachMachine } from "@earendil-works/pi-roam/v1/server/environments";
 import { placeReachNow, reachablePath } from "@earendil-works/pi-roam/v1/server/files";
 import { Secrets, valueUnavailable, withSecret } from "@earendil-works/pi-roam/v1/server/secrets";
+import { isAcp } from "../composer/presets.ts";
 import { StatsRecorder } from "../stats/contract.ts";
 import {
 	canonicalizeProfileDir,
@@ -49,6 +50,7 @@ import {
 } from "./acp/harness.ts";
 import { redactSecrets } from "./acp/redact.ts";
 import { AcpProviderKind, type AcpSessionId, AcpSessionKind, type AcpSessionState } from "./contract.ts";
+import { launch } from "./delegate.server.ts";
 import { AcpInbox } from "./inbox.server.ts";
 import { AcpApprovalRequest } from "./inbox.ts";
 import { messages } from "./messages.ts";
@@ -901,6 +903,33 @@ export default defineFacet((host, self) => {
 						return { harness, folder, model, status, updatedAt };
 					}),
 				session: () => objSelf.derive([rowWatch], ([page]) => page.rows[0]?.session ?? emptySessionState()),
+				handoff: async ({ target, text, folder }, ctx) => {
+					if (caller.kind !== "person" || isAcp(target))
+						throw forbidden("Choose a native Pi preset as the provider owner.");
+					const { provider, state } = await loadSessionAndProvider(ctx);
+					if (caller.person !== provider.ownerPerson)
+						throw forbidden("Only the provider owner can start a Pi thread here.");
+					let machine: MachineId | undefined;
+					if (folder !== undefined) {
+						if (folder !== state.folder)
+							throw invalid("args", "The folder changed. Review the working folder again.");
+						machine = await resolveLocalMachine(provider.machine as MachineId, ctx);
+						if ((await verifyFolderAccess(workspace, machine, folder, caller, ctx)) !== folder)
+							throw invalid("args", "Folder resolution changed; review the location.");
+					}
+					const child = await launch(
+						ctx,
+						workspace,
+						`ACP handoff · ${target.alias}`,
+						target.alias,
+						text,
+						state.folder,
+						() => {},
+						target,
+						machine,
+					);
+					return child.id;
+				},
 				proposals: async () => {
 					const group = teams.get(thing);
 					if (!group || caller.kind !== "person" || caller.person !== group.person)
@@ -920,15 +949,36 @@ export default defineFacet((host, self) => {
 					await group.decide(ctx, workspace, state.folder, id, allow, target);
 					return null;
 				},
-				prompt: async ({ text, images, delegate }, ctx) => {
+				prompt: async ({ text, images, delegate, githubToken }, ctx) => {
 					if (prompting.has(thing)) throw invalid("args", "A prompt is already in progress.");
 					prompting.add(thing);
 					let group: Delegation | undefined;
+					let scopedGitHub = false;
 					try {
 						const { state, runtimeCfg, liveGate, provider } = await loadSessionAndProvider(ctx, {
 							verifyFolder: true,
 						});
 						let runtimeCfgForTurn = runtimeCfg;
+						if (githubToken !== undefined) {
+							if (
+								caller.kind !== "person" ||
+								caller.person !== provider.ownerPerson ||
+								provider.harness === "custom"
+							)
+								throw forbidden("Only the signed-in owner of a supported provider can use GitHub for a turn.");
+							if (
+								delegate ||
+								state.status !== "idle" ||
+								(state.acpSessionId && !state.capabilities.resumeSession && !state.capabilities.loadSession)
+							)
+								throw invalid("args", "GitHub needs an idle, resumable session with delegation off.");
+							if (!/^github_pat_[a-zA-Z0-9_]{20,240}$/.test(githubToken) || text.includes(githubToken))
+								throw invalid("args", "Expected a dedicated fine-grained GitHub token.");
+							await supervisor.closeSession(thing);
+							scopedGitHub = true;
+							runtimeCfgForTurn = { ...runtimeCfg, githubToken };
+						}
+
 						if (delegate) {
 							if (
 								caller.kind !== "person" ||
@@ -985,8 +1035,8 @@ export default defineFacet((host, self) => {
 						return next;
 					} finally {
 						try {
-							if (group) {
-								group.close();
+							if (group || scopedGitHub) {
+								group?.close();
 								await supervisor.closeSession(thing);
 							}
 						} finally {

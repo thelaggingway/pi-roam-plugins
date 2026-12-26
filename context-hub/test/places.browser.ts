@@ -219,7 +219,26 @@ printf '%s\\n' '[{"id":9532,"full_name":"example/shop-portal","visibility":"priv
 			await browser.wait(`!document.querySelector('[data-acp-session-sheet]')`);
 			await browser.click('[aria-label="Composer tools"]');
 			await browser.wait(`document.querySelector('[data-acp-extras]').offsetHeight>0`);
+			await browser.click("[data-acp-open-handoff]");
+			await browser.wait(`document.querySelector('[data-acp-handoff] textarea')?.value.includes('@roam')`);
+			await browser.click("[data-acp-handoff] button:last-child");
+			await browser.wait(`!document.querySelector('[data-acp-handoff]')`);
 			await browser.click('[aria-label="Composer tools"]');
+			await browser.click("[data-acp-github-open]");
+			await browser.wait(`document.querySelector('[data-acp-github] input[type=password]')`);
+			await browser.click("[data-acp-github] button");
+			await browser.wait(`!document.querySelector('[data-acp-github]')`);
+			await browser.click('[aria-label="Composer tools"]');
+			await browser.click("[data-acp-share]");
+			await browser.wait(`document.querySelector('[data-things-manage="share"]')`);
+			for (const type of ["keyDown", "keyUp"])
+				await browser.call("Input.dispatchKeyEvent", {
+					type,
+					key: "Escape",
+					code: "Escape",
+					windowsVirtualKeyCode: 27,
+				});
+			await browser.wait(`!document.querySelector('[data-things-manage="share"]')`);
 			await browser.click("[data-acp-send]");
 			await browser.wait(`document.querySelector('[data-acp-tool-status="completed"]')`);
 			const height = await browser.evaluate<number>(`document.querySelector('[data-acp-transcript]').clientHeight`);

@@ -1,5 +1,5 @@
 // Worker facet for `acp`: registers Code Mode `thingTools` on `AcpSessionKind`
-// (`list`, `start`, `prompt`, `answer`, `status`, `stop`) so native Pi sessions can delegate
+// (`list`, `start`, `prompt`, `answer`, `status`, `history`, `stop`) so native Pi sessions can delegate
 // work to Google Antigravity or Mistral Vibe sessions.
 // Because every tool invokes the `AcpSessionKind` server contract as the calling session's `agent`
 // principal, strict single-owner enforcement for personal Antigravity logins applies automatically.
@@ -10,6 +10,7 @@ import {
 	bool,
 	defineFacet,
 	int,
+	isChordError,
 	map,
 	nul,
 	num,
@@ -280,9 +281,10 @@ function historyTool() {
 			const id = historyId(session);
 			return answered(
 				await chord(async (ctx) => {
-					const ref = await getThingWith(AcpSessionKind, id, "read", ctx).catch(() => {
+					const ref = await getThingWith(AcpSessionKind, id, "read", ctx).catch((error) => {
+						if (!isChordError(error) || error.code !== "forbidden") throw error;
 						throw new Error(
-							"ACP session unavailable. Check the link and that this Pi thread’s agents have Viewer on the ACP session. A link alone does not grant access.",
+							"ACP session unavailable. Check the link and that this Pi thread’s agents have Viewer on the ACP session. In ACP use + → Share thread → Add access, or + → Start Pi thread to send a reviewed excerpt instead. Viewer also permits Stop.",
 						);
 					});
 					const watch = await ref.session.watch(ctx);

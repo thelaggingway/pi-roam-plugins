@@ -7,6 +7,7 @@ import { Button, Stack, Text } from "@earendil-works/elanor-react";
 import {
 	ErrorLine,
 	type MakeProps,
+	ManageDialog,
 	PageConnection,
 	type ThingViewProps,
 	useAction,
@@ -33,6 +34,7 @@ import {
 } from "./contract.ts";
 import { Delegates } from "./delegates.tsx";
 import { useFollowUps } from "./follow-ups.tsx";
+import { Handoff } from "./handoff.tsx";
 import { SessionSheet } from "./session-sheet.tsx";
 import styles from "./web.module.css";
 
@@ -119,6 +121,7 @@ export function AcpSessionScreen(props: ThingViewProps<typeof AcpSessionKind, ty
 	return <Session key={`${props.thing}:${draftKey}`} draftKey={draftKey} {...props} />;
 }
 function Session({
+	thing,
 	held,
 	workspace,
 	draftKey,
@@ -126,6 +129,10 @@ function Session({
 	const { session } = held.data;
 	const connection = useRegistry(PageConnection);
 	const offline = connection !== undefined && connection !== "connected";
+	const [github, setGithub] = useState(false);
+	const githubSecret = useRef<HTMLInputElement>(null);
+	const [sharing, setSharing] = useState(false);
+	const [handoff, setHandoff] = useState(false);
 	const [delegate, setDelegate] = useState(false);
 	const [jump, setJump] = useState(0);
 	const [extras, setExtras] = useState(false);
@@ -157,9 +164,11 @@ function Session({
 	});
 	const { draft: promptText, setDraft: setPromptText } = follow;
 	const queueMode = session.status === "running" || !!session.pendingPermission || !!session.pendingElicitation;
-	const canSend = queueMode
-		? !delegate && !reading && !files.length && follow.canQueue
-		: !offline && !busy && operate !== undefined && !!(promptText.trim() || files.length) && !reading;
+	const canSend =
+		!handoff &&
+		(queueMode
+			? !github && !delegate && !reading && !files.length && follow.canQueue
+			: !offline && !busy && operate !== undefined && !!(promptText.trim() || files.length) && !reading);
 	const [suggest, setSuggest] = useState<{ start: number; end: number; index: number } | null>(null);
 	const Complete = useComponent(CompleteContext);
 	const [context, setContext] = useState<{ query: string; items: readonly Completion[] }>({ query: "", items: [] });
@@ -310,17 +319,31 @@ function Session({
 		setReading(true);
 		setNotice("");
 		try {
+			const githubToken = github ? githubSecret.current?.value.trim() : undefined;
+			if (github && !/^github_pat_[a-zA-Z0-9_]{20,240}$/.test(githubToken ?? "")) {
+				setNotice("Enter a dedicated token in GitHub settings or remove GitHub access.");
+				return;
+			}
 			const payload = await preparePrompt(promptText, files);
+			if (githubToken && payload.text.includes(githubToken)) {
+				setNotice("Remove the GitHub token from the prompt or attachment before sending.");
+				return;
+			}
 			if (!input.current) return;
 			setSuggest(null);
 			setPromptText("");
+			if (githubSecret.current) githubSecret.current.value = "";
+			setGithub(false);
 			setFiles([]);
 			setExtras(false);
 			setDelegate(false);
 			setJump((n) => n + 1);
 			setReading(false);
 			const result = await promptAction.run((ctx) =>
-				operate.prompt({ ...payload, ...(delegate ? { delegate: true } : {}) }, ctx),
+				operate.prompt(
+					{ ...payload, ...(delegate ? { delegate: true } : {}), ...(githubToken ? { githubToken } : {}) },
+					ctx,
+				),
 			);
 			if (result.kind !== "done") {
 				follow.dispatch({ type: "hold", reason: "uncertain" });
@@ -433,18 +456,55 @@ function Session({
 				/>
 			) : null}
 
-			{operate && !delegate && session.harness !== "custom" && /(?:^|\s)@roam(?=\s|$)/i.test(promptText) && (
-				<output data-acp-delegate-hint="">
-					@roam is text only. To request a thread, enable delegation for this send and approve each action.{" "}
-					<button
-						type="button"
-						className={styles.action}
-						disabled={busy || offline}
-						onClick={() => setDelegate(true)}
-					>
-						Enable delegation
+			{operate &&
+				!github &&
+				!handoff &&
+				!delegate &&
+				session.harness !== "custom" &&
+				/(?:^|\s)@roam(?=\s|$)/i.test(promptText) && (
+					<output data-acp-delegate-hint="">
+						@roam is text only. Use + → Start Pi thread directly, or enable delegation and approve each action.{" "}
+						<button
+							type="button"
+							className={styles.action}
+							disabled={busy || offline}
+							onClick={() => setDelegate(true)}
+						>
+							Enable delegation
+						</button>
+					</output>
+				)}
+			{github && operate && (
+				<section className={styles.approvalBar} data-acp-github="">
+					<strong>GitHub · next send only</strong>
+					<span>
+						Use a short-lived, fine-grained token limited to the needed repositories. The provider, its tools and
+						subprocesses can read and copy it. Only use a trusted harness and project. Ending the turn does not
+						revoke the token at GitHub.
+					</span>
+					<input
+						aria-label="Fine-grained GitHub token"
+						autoComplete="off"
+						type="password"
+						ref={githubSecret}
+						maxLength={255}
+						disabled={reading || busy}
+					/>
+					<button type="button" className={styles.action} disabled={reading} onClick={() => setGithub(false)}>
+						Remove GitHub access
 					</button>
-				</output>
+				</section>
+			)}
+			{sharing && <ManageDialog workspace={workspace} thing={thing} onClose={() => setSharing(false)} />}
+			{handoff && operate && (
+				<Handoff
+					operate={operate}
+					draft={promptText}
+					folder={session.folder}
+					rows={session.transcript}
+					offline={offline}
+					close={() => setHandoff(false)}
+				/>
 			)}
 			{delegate && (
 				<output data-acp-delegate-armed="">
@@ -625,7 +685,7 @@ function Session({
 									type="button"
 									data-acp-delegate=""
 									className={styles.action}
-									disabled={busy || offline}
+									disabled={github || busy || offline || handoff || reading}
 									aria-pressed={delegate}
 									onClick={() => {
 										setDelegate(!delegate);
@@ -635,8 +695,46 @@ function Session({
 									Delegate
 								</button>
 							)}
+							{session.harness !== "custom" && (
+								<button
+									type="button"
+									data-acp-github-open=""
+									className={styles.action}
+									disabled={reading || busy || offline || delegate || handoff}
+									aria-pressed={github}
+									onClick={() => {
+										setGithub(!github);
+										setExtras(false);
+									}}
+								>
+									GitHub
+								</button>
+							)}
+							<button
+								type="button"
+								className={styles.action}
+								data-acp-open-handoff=""
+								disabled={github || reading || delegate}
+								onClick={() => {
+									setHandoff(true);
+									setExtras(false);
+								}}
+							>
+								Start Pi thread
+							</button>
+							<button
+								type="button"
+								className={styles.action}
+								data-acp-share=""
+								onClick={() => {
+									setSharing(true);
+									setExtras(false);
+								}}
+							>
+								Share thread (Viewer can stop)
+							</button>
 							{!reading && <BrowseContext workspace={workspace} surface="acp" insert={insertReference} />}
-							<button type="button" className={styles.action} disabled={reading} onClick={pasteText}>
+							<button type="button" className={styles.action} disabled={reading || github} onClick={pasteText}>
 								Paste text
 							</button>
 							<button

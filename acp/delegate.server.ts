@@ -15,6 +15,7 @@ import {
 	Workspace,
 	type WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
+import type { MachineId } from "@earendil-works/pi-roam/v1/environments";
 import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import { MyPreferences, readPreferenceValue } from "@earendil-works/pi-roam/v1/preferences";
 import { type ProviderId, SessionModels } from "@earendil-works/pi-roam/v1/providers";
@@ -256,6 +257,7 @@ export async function launch(
 	folder: string,
 	onCreated: (child: Child) => void,
 	expected?: Preset,
+	reviewedMachine?: MachineId,
 ): Promise<Child> {
 	requirePerson(ctx);
 	if (typeof onCreated !== "function") throw invalid("args", "onCreated callback is required.");
@@ -282,7 +284,13 @@ export async function launch(
 				{
 					kind: SessionWorkspace.name,
 					name: childName,
-					input: { shared: false, location: null, model: choice },
+					input: {
+						shared: false,
+						location: reviewedMachine
+							? { kind: "folder", location: { machine: reviewedMachine, folder: cleanFolder(folder) } }
+							: null,
+						model: choice,
+					},
 				},
 				ctx,
 			);

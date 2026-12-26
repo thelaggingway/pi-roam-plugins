@@ -27,9 +27,10 @@ const SECRET_PATTERNS: readonly { readonly regex: RegExp; readonly replace: stri
 	{ regex: /\bya29\.[0-9A-Za-z._-]{12,}\b/g, replace: REDACTED },
 	{ regex: /\bibk_[A-Za-z0-9._-]{8,}\b/g, replace: REDACTED },
 	{ regex: /\bgh[pousr]_[A-Za-z0-9]{16,}\b/g, replace: REDACTED },
+	{ regex: /github_pat_[A-Za-z0-9_]{12,}/g, replace: REDACTED },
 	// Key=value env/header assignments for sensitive names
 	{
-		regex: /\b((?:MISTRAL_API_KEY|GEMINI_API_KEY|ACP_API_KEY|API_KEY|ACCESS_TOKEN|REFRESH_TOKEN|AUTH_TOKEN)\s*=\s*)[^\s"'`]+/gi,
+		regex: /\b((?:GH_TOKEN|GITHUB_TOKEN|MISTRAL_API_KEY|GEMINI_API_KEY|ACP_API_KEY|API_KEY|ACCESS_TOKEN|REFRESH_TOKEN|AUTH_TOKEN)\s*=\s*)[^\s"'`]+/gi,
 		replace: `$1${REDACTED}`,
 	},
 ];

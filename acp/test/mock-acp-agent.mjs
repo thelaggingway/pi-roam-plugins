@@ -387,6 +387,9 @@ function runAcpServer() {
 			});
 
 			let extraNote = "";
+			if (text === "CHECK_GH_TURN") extraNote = process.env.GH_TOKEN ? " GH=present" : " GH=absent";
+			if (text === "CHECK_GH_ECHO" && process.env.GH_TOKEN === `github_pat_${"x".repeat(40)}`)
+				extraNote = process.env.GH_TOKEN;
 			const request = text.match(
 				/^Delegation is enabled for this turn\.[^\n]*roam_delegate[^\n]*\n\n(MOCK_DELEGATE .*)$/,
 			)?.[1];

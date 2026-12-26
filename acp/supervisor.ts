@@ -49,6 +49,7 @@ export type ProviderRuntimeConfig = {
 	readonly info: AcpProviderInfo;
 	readonly mcpServers?: import("./proposal-mcp.server.ts").ProposalMcpServerConfig[];
 	readonly apiKey?: string | undefined;
+	readonly githubToken?: string;
 };
 
 export type DetectedAgentCallback = (
@@ -99,7 +100,15 @@ type PendingResolver<T> = {
 	readonly resolve: (value: T) => void;
 };
 
+// Scrub accidental credential echoes from assembled updates before storage and RPC returns.
+// Do not modify the in-progress accumulator: a token can span multiple stream chunks.
+function visibleState(active: ActiveSession): AcpSessionState {
+	if (!active.github) return active.state;
+	return JSON.parse(JSON.stringify(active.state).replace(/github_pat_[a-zA-Z0-9_]*/g, "[REDACTED]"));
+}
+
 type ActiveSession = {
+	readonly github: boolean;
 	readonly thing: string;
 	readonly client: AcpClient;
 	acpSessionId: string;
@@ -703,10 +712,10 @@ export class AcpSupervisor {
 		const existing = this.#sessions.get(sessionThing);
 		if (existing && !existing.client.closed) {
 			this.#armIdleTimer(existing);
-			return existing.state;
+			return visibleState(existing);
 		}
 		const active = await this.#spawnAndAttach(sessionThing, provider, initialState, assertAuthorized);
-		return active.state;
+		return visibleState(active);
 	}
 
 	/** Sends a prompt turn to the ACP agent, streaming chunks and awaiting completion. */
@@ -860,7 +869,7 @@ export class AcpSupervisor {
 				toolCalls: finishedTurn?.tools.length ?? 0,
 			};
 			await (onTurnStats ?? this.#callbacks.recordTurnStats)?.(turnMetrics);
-			return active.state;
+			return visibleState(active);
 		} catch (err) {
 			const failedAt = Date.now();
 			const rawMessage = err instanceof AcpRpcError ? err.message : err instanceof Error ? err.message : String(err);
@@ -886,7 +895,7 @@ export class AcpSupervisor {
 				updatedAt: failedAt,
 			};
 			await this.#flushNow(active);
-			return active.state;
+			return visibleState(active);
 		} finally {
 			active.running = false;
 			active.activeTurnId = null;
@@ -936,7 +945,7 @@ export class AcpSupervisor {
 			updatedAt: now,
 		};
 		await this.#flushNow(active);
-		return active.state;
+		return visibleState(active);
 	}
 
 	/** Answers a live `session/request_permission` prompt by requestId (supports concurrent requests). */
@@ -973,7 +982,7 @@ export class AcpSupervisor {
 		};
 		await this.#flushNow(active);
 		resolver.resolve(answer);
-		return active.state;
+		return visibleState(active);
 	}
 
 	/** Answers a live `elicitation/create` prompt by requestId (supports concurrent requests). */
@@ -1010,7 +1019,7 @@ export class AcpSupervisor {
 		};
 		await this.#flushNow(active);
 		resolver.resolve(answer);
-		return active.state;
+		return visibleState(active);
 	}
 
 	/** Switches model on the session (connects first if idle). */
@@ -1035,7 +1044,7 @@ export class AcpSupervisor {
 		};
 		await this.#flushNow(active);
 		this.#armIdleTimer(active);
-		return active.state;
+		return visibleState(active);
 	}
 
 	/** Switches mode on the session (connects first if idle). */
@@ -1059,7 +1068,7 @@ export class AcpSupervisor {
 		};
 		await this.#flushNow(active);
 		this.#armIdleTimer(active);
-		return active.state;
+		return visibleState(active);
 	}
 
 	/** Sets a session config option (`thought_level`, `thinking`, etc.). */
@@ -1102,7 +1111,7 @@ export class AcpSupervisor {
 		};
 		await this.#flushNow(active);
 		this.#armIdleTimer(active);
-		return active.state;
+		return visibleState(active);
 	}
 
 	/** Forks the ACP session when advertised by agentCapabilities. */
@@ -1155,10 +1164,13 @@ export class AcpSupervisor {
 			profileDir,
 			apiKey: provider.apiKey,
 		});
+		// Never use host credentials or pass the turn credential to login/model discovery.
+		if (provider.githubToken) spec.env.GH_TOKEN = provider.githubToken;
 		const cwd = existsSync(currentState.folder) ? currentState.folder : tmpdir();
 		const transport = this.#transportFactory({ ...spec, cwd });
 
 		const active: ActiveSession = {
+			github: !!provider.githubToken,
 			thing: sessionThing,
 			client: null as unknown as AcpClient,
 			acpSessionId: currentState.acpSessionId,
@@ -1243,6 +1255,8 @@ export class AcpSupervisor {
 
 			await assertAuthorized?.(detectedAntigravity, init.agentInfo);
 
+			if (provider.githubToken && !init.capabilities.resumeSession && !init.capabilities.loadSession)
+				throw new Error("GitHub requires a resumable ACP session.");
 			if (provider.mcpServers?.length && !init.capabilities.resumeSession && !init.capabilities.loadSession)
 				throw new Error("Delegation requires a resumable ACP session.");
 			let opened =
@@ -1500,7 +1514,7 @@ export class AcpSupervisor {
 			clearTimeout(active.flushTimer);
 			active.flushTimer = null;
 		}
-		const snapshot = active.state;
+		const snapshot = visibleState(active);
 		active.saveChain = active.saveChain
 			.catch(() => {})
 			.then(() => this.#callbacks.saveSession(active.thing, snapshot));
