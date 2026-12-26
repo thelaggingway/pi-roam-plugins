@@ -244,6 +244,19 @@ function runAcpServer() {
 		}
 
 		if (["session/new", "session/resume", "session/load"].includes(method)) {
+			// Simulate agy resolving the provider identity before creating/resuming a turn.
+			if (
+				profile === "antigravity" &&
+				process.env.GEMINI_HOME &&
+				existsSync(`${process.env.GEMINI_HOME}/enforce-fixture-login`)
+			) {
+				const flag = args.indexOf("--gemini-dir");
+				const dir = flag < 0 ? `${process.env.HOME}/.gemini` : args[flag + 1];
+				if (!existsSync(`${dir}/antigravity-cli/fixture-login`)) {
+					send({ jsonrpc: "2.0", id, error: { code: -32000, message: "Authentication required" } });
+					return;
+				}
+			}
 			localMcp = params.mcpServers?.some((s) => s.name === "executor" && s.args.includes("mcp"));
 			const tool = params.mcpServers?.find((s) => s.name === "roam-delegate");
 			proposalSocket = tool?.env.find((e) => e.name === "ROAM_ACP_PROPOSAL_SOCKET")?.value;

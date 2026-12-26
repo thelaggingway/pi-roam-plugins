@@ -483,6 +483,29 @@ describe("AcpSupervisor with Mistral Vibe (ACP v1) mock profile", () => {
 });
 
 describe("Real CLI unauthenticated initialize handshakes", () => {
+	it("installed agy uses the isolated login data directory even with Local tools HOME", async (t) => {
+		const binaryPath = path.join(homedir(), ".local/bin/agy");
+		if (!existsSync(binaryPath)) return t.skip("Optional agy fixture absent");
+		const profileDir = path.join(scratchRoot, "profile");
+		const host = path.join(scratchRoot, "fixture-home");
+		for (const dir of [profileDir, host]) mkdirSync(dir, { mode: 0o700 });
+		for (const trustedLocal of [false, true]) {
+			const spec = buildAcpSpawnSpec({ harness: "antigravity", binaryPath, profileDir, trustedLocal });
+			// Empty disposable homes only. Do not access live credentials or send a model prompt.
+			if (trustedLocal) spec.env.HOME = host;
+			for (const key of ["XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME"]) delete spec.env[key];
+			const client = new AcpClient(new LocalSpawnTransport({ ...spec, cwd: host }));
+			try {
+				await client.initialize({ name: "acp-test", version: "0.1.0" });
+				await assert.rejects(client.newSession(host), /Authentication required/i);
+			} finally {
+				await client.close();
+			}
+			assert.ok(existsSync(path.join(profileDir, ".gemini/antigravity-cli")));
+			assert.ok(!existsSync(path.join(profileDir, "antigravity-cli")));
+			assert.ok(!existsSync(path.join(host, ".gemini/antigravity-cli")));
+		}
+	});
 	it("completes unauthenticated ACP v1 initialize against installed agy (1.6.1)", async (t) => {
 		const agyBin = "/data/home/.local/bin/agy";
 		if (!existsSync(agyBin)) return t.skip("Optional fixture installation absent");

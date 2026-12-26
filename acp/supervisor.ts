@@ -737,7 +737,16 @@ export class AcpSupervisor {
 		let active = this.#sessions.get(sessionThing);
 		if (provider.local && active && !active.client.closed) throw new Error("Local access requires a fresh process.");
 		if (!active || active.client.closed) {
-			active = await this.#spawnAndAttach(sessionThing, provider, currentState, assertAuthorized);
+			try {
+				active = await this.#spawnAndAttach(sessionThing, provider, currentState, assertAuthorized);
+			} catch (err) {
+				// Only startup errors can guarantee that session/prompt was never dispatched.
+				if (err instanceof AcpRpcError && err.code === -32000 && /authentication required/i.test(err.message))
+					throw new Error(
+						"Not sent: ACP authentication required. Check sign-in in the ACP provider settings. Local tools access is separate.",
+					);
+				throw err;
+			}
 		}
 		if (active.running) {
 			throw new Error("ACP session is already running a turn");

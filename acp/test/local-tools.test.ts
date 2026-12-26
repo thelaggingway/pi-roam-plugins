@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { it } from "node:test";
 import { setTimeout as wait } from "node:timers/promises";
@@ -40,12 +40,18 @@ it("private signed-in owner only: host fixture on new and resume, stale approval
 		const client = await srv.client(alice, context);
 		await client.root(async (ctx) => {
 			const ws = await ctx.get(Workspace, { workspace: pi });
+			const profileDir = join(home, "provider-only");
+			const data = join(profileDir, ".gemini", "antigravity-cli");
+			mkdirSync(data, { recursive: true, mode: 0o700 });
+			writeFileSync(join(profileDir, "enforce-fixture-login"), "");
+			const marker = join(data, "fixture-login");
+			writeFileSync(marker, "test fixture");
 			const providerId = (
 				await ws.makeThing!(
 					{
 						kind: AcpProviderKind.name,
 						name: "Local fixture",
-						input: { harness: "antigravity", binaryPath: agy },
+						input: { harness: "antigravity", binaryPath: agy, profileDir },
 					},
 					ctx,
 				)
@@ -141,6 +147,12 @@ it("private signed-in owner only: host fixture on new and resume, stale approval
 				return parent.localMode!.value;
 			};
 			const threadLocal = (await readMode(true))!.id;
+			unlinkSync(marker);
+			await assert.rejects(
+				parent.prompt!({ text: "do not send", threadLocal }, ctx),
+				/Not sent: ACP authentication required/,
+			);
+			writeFileSync(marker, "test fixture");
 			for (let i = 0; i < 2; i++)
 				assert.match((await parent.prompt!({ text, threadLocal }, ctx)).transcript.at(-1)!.text, /fixture=host/);
 			assert.match((await parent.prompt!({ text }, ctx)).transcript.at(-1)!.text, /fixture=isolated/);

@@ -383,7 +383,11 @@ function Session({
 			);
 			if (result.kind !== "done") {
 				follow.dispatch({ type: "hold", reason: "uncertain" });
-				setNotice("Delivery not confirmed. Check the last turn before resending.");
+				setNotice(
+					result.kind === "failed" && result.error.includes("Not sent: ACP authentication required")
+						? "Draft restored. Nothing was sent."
+						: "Delivery not confirmed. Check the last turn before resending.",
+				);
 				setPromptText((now) => [promptText, now].filter(Boolean).join("\n"));
 				setFiles((now) => [...files, ...now]);
 			}

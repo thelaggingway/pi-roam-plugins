@@ -82,7 +82,13 @@ test("local CLI roots do not import host tokens or change login, Vibe or Antigra
 		assert.ok(!JSON.stringify(spec).includes("canary"));
 		assert.equal(spec.env[harness === "antigravity" ? "GEMINI_HOME" : "VIBE_HOME"], profileDir);
 		if (harness === "antigravity")
-			assert.deepEqual(spec.args, ["acp", "--gemini-dir", profileDir, "--app-data-dir", "antigravity-cli"]);
+			assert.deepEqual(spec.args, [
+				"acp",
+				"--gemini-dir",
+				path.join(profileDir, ".gemini"),
+				"--app-data-dir",
+				"antigravity-cli",
+			]);
 		assert.equal(buildLoginSpec(options)?.env.HOME, profileDir);
 	}
 	assert.throws(() => buildHarnessEnv({ harness: "custom", trustedLocal: true, profileDir }));

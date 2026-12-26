@@ -247,11 +247,12 @@ export function buildAcpSpawnSpec(options: {
 	const command = options.binaryPath.trim() || defaultBinaryForHarness(options.harness);
 	const env = buildHarnessEnv(options);
 	if (options.harness === "antigravity") {
-		// Keep the existing GEMINI_HOME; no login migration or change to the normal launch path.
+		// Login and isolated turns use <profile>/.gemini. agy treats --gemini-dir as
+		// that directory itself, not its parent. Keep provider identity fixed when HOME changes.
 		return {
 			command,
 			args: options.trustedLocal
-				? ["acp", "--gemini-dir", env.GEMINI_HOME!, "--app-data-dir", "antigravity-cli"]
+				? ["acp", "--gemini-dir", path.join(env.GEMINI_HOME!, ".gemini"), "--app-data-dir", "antigravity-cli"]
 				: ["acp"],
 			env,
 		};
