@@ -327,6 +327,8 @@ export type AcpSessionInput = Static<typeof AcpSessionInput>;
 /** Default view for `AcpSessionKind`. */
 export const AcpSessionView = acpPlugin.view("session");
 
+const localSelection = { names: arr(str({ max: 40 }), { max: 8 }), machineFile: bool() };
+
 /**
  * Standalone ACP session (`acp.session`): drives a live ACP agent session with streaming text,
  * thinking, tool calls/diffs, live permission & elicitation dialogs, model/thought_level/mode controls,
@@ -347,6 +349,7 @@ export const AcpSessionKind = acpPlugin.thing("session", {
 				text: str({ min: 1, max: maxPrompt }),
 				images: opt(arr(AcpImage, { max: maxFiles })),
 				delegate: opt(bool()),
+				local: opt(obj({ ...localSelection, receipt: str({ max: 80 }) })),
 				/** Ephemeral, explicitly supplied by the provider owner. Never copy to session or prompt text. */
 				githubToken: opt(str({ min: 1, max: 255 })),
 			}),
@@ -356,8 +359,28 @@ export const AcpSessionKind = acpPlugin.thing("session", {
 			obj({ target: Preset, folder: opt(str({ max: 1000 })), text: str({ min: 1, max: 20000 }) }),
 			str(),
 		),
+		reviewExisting: method(
+			obj({ session: str({ max: 36 }), text: str({ min: 1, max: 20000 }) }),
+			obj({ session: str(), name: str(), shared: bool(), requestId: str() }),
+		),
+		sendExisting: method(
+			obj({ session: str({ max: 36 }), text: str({ min: 1, max: 20000 }), requestId: str({ max: 36 }) }),
+			obj({ status: oneOf("accepted", "denied", "unknown"), requestId: str() }),
+		),
+		localReview: method(
+			obj(localSelection),
+			obj({
+				receipt: str(),
+				binary: str(),
+				available: arr(str()),
+				servers: arr(obj({ name: str(), command: str(), args: arr(str()) })),
+			}),
+		),
 		proposals: method(obj({}), DelegationInfo),
-		decide: method(obj({ id: str({ max: 80 }), allow: bool(), target: opt(Preset) }), nul()),
+		decide: method(
+			obj({ id: str({ max: 80 }), allow: bool(), target: opt(Preset), requestId: opt(str({ max: 80 })) }),
+			nul(),
+		),
 		/** Cancels any active turn and answers pending permission/elicitation requests as cancelled. */
 		cancel: method(obj({}), AcpSessionState),
 		/** Responds to a live `session/request_permission` prompt (including `interaction_*` questions). */
@@ -404,6 +427,9 @@ export const AcpSessionKind = acpPlugin.thing("session", {
 				"stop",
 				"prompt",
 				"handoff",
+				"reviewExisting",
+				"sendExisting",
+				"localReview",
 				"proposals",
 				"decide",
 				"respondPermission",

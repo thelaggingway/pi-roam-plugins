@@ -2,8 +2,17 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { it } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
-import { BACKGROUND_CONTEXT as context, Request, RequestInbox, Workspace } from "@earendil-works/pi-roam/v1";
+import {
+	BACKGROUND_CONTEXT as context,
+	Request,
+	RequestInbox,
+	sessionOf,
+	Workspace,
+	type WorkspaceId,
+} from "@earendil-works/pi-roam/v1";
+import { inputAuthor } from "@earendil-works/pi-roam/v1/harness";
 import { MyPreferences } from "@earendil-works/pi-roam/v1/preferences";
+import { AgentConversation, ROOT_MAIN } from "@earendil-works/pi-roam/v1/sessions";
 import {
 	owner,
 	person,
@@ -114,6 +123,71 @@ it("checks Inbox authority and single-use approval before creating mock Pi and A
 				assert.match(inFolder, /^[0-9a-f-]{36}$/);
 				const direct = await parent.handoff!({ target: targets[0]!, text: "reviewed text" }, ctx);
 				assert.match(direct, /^[0-9a-f-]{36}$/);
+				const report = { session: direct, text: "  Exact reviewed message\nsecond line  " };
+				await assert.rejects(parent.reviewExisting!({ ...report, session: thing }, ctx));
+				await assert.rejects(parent.reviewExisting!({ ...report, text: "   " }, ctx));
+				const review = await parent.reviewExisting!(report, ctx);
+				assert.equal(review.shared, false);
+				assert.equal(review.session, direct);
+				const send = { ...report, requestId: review.requestId };
+				await srv.host.root(
+					async (c) => {
+						const unsigned = await c.get(AcpSessionKind.contract, { workspace: pi, thing });
+						try {
+							await assert.rejects(unsigned.reviewExisting!(report, c));
+							await assert.rejects(unsigned.sendExisting!(send, c));
+						} finally {
+							unsigned.release();
+						}
+					},
+					context,
+					{ principal: alice },
+				);
+				await bob.root(async (c) => {
+					const peer = await c.get(AcpSessionKind.contract, { workspace: pi, thing });
+					try {
+						await assert.rejects(peer.reviewExisting!(report, c));
+						await assert.rejects(peer.sendExisting!(send, c));
+					} finally {
+						peer.release();
+					}
+				}, context);
+				for (const changed of [{ text: report.text.trim() }, { session: inFolder }, { requestId: direct }]) {
+					assert.equal((await parent.sendExisting!({ ...send, ...changed }, ctx)).status, "denied");
+				}
+				const session = sessionOf(direct as WorkspaceId);
+				const conv = await ctx.get(AgentConversation, { session, conversation: ROOT_MAIN });
+				try {
+					const matches = async () =>
+						(await conv.entries!({ order: "ascending", limit: 50 }, ctx)).items.filter((item) =>
+							JSON.stringify(item).includes(JSON.stringify(report.text).slice(1, -1)),
+						);
+					assert.equal((await matches()).length, 0);
+					const receipt = await parent.sendExisting!(send, ctx);
+					assert.deepEqual(receipt, { requestId: review.requestId, status: "accepted" });
+					assert.deepEqual(await parent.sendExisting!(send, ctx), receipt);
+					const delivered = await waitFor(async () => {
+						const rows = await matches();
+						return rows.length ? rows : undefined;
+					});
+					assert.equal(delivered.length, 1);
+					assert.equal(inputAuthor(delivered[0] as { kind: string })?.kind, "person");
+				} finally {
+					conv.release();
+				}
+				const staleReview = await parent.reviewExisting!(report, ctx);
+				const destination = await ctx.get(Workspace, { workspace: session });
+				try {
+					await destination.setPrivate!({ private: false }, ctx);
+					const shared = await parent.reviewExisting!(report, ctx);
+					assert.equal(shared.shared, true);
+				} finally {
+					destination.release();
+				}
+				assert.equal(
+					(await parent.sendExisting!({ ...report, requestId: staleReview.requestId }, ctx)).status,
+					"denied",
+				);
 				assert.equal((await parent.proposals!({}, ctx)).children.length, 0);
 				const turn = parent.prompt!({ text: "ASK_PERMISSION" }, ctx);
 				const inbox = await ctx.get(RequestInbox, {});

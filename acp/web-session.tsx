@@ -129,6 +129,24 @@ function Session({
 	const { session } = held.data;
 	const connection = useRegistry(PageConnection);
 	const offline = connection !== undefined && connection !== "connected";
+	const [local, setLocal] = useState<{
+		names: string[];
+		machineFile: boolean;
+		receipt: string;
+		available: string[];
+		servers: { name: string; command: string; args: string[] }[];
+		binary: string;
+		confirmed: boolean;
+	}>();
+	const localAction = useAction(held);
+	async function reviewLocal(names: string[] = [], machineFile = false) {
+		if (!operate) return;
+		setNotice("");
+		setLocal(undefined);
+		const r = await localAction.run((ctx) => operate.localReview({ names, machineFile }, ctx));
+		if (r.kind === "done") setLocal({ ...r.value, names, machineFile, confirmed: false });
+		else if (r.kind === "failed") setNotice(r.error);
+	}
 	const [github, setGithub] = useState(false);
 	const githubSecret = useRef<HTMLInputElement>(null);
 	const [sharing, setSharing] = useState(false);
@@ -154,6 +172,7 @@ function Session({
 	const [notice, setNotice] = useState("");
 	const [reading, setReading] = useState(false);
 	const busy =
+		localAction.pending ||
 		controlAction.pending ||
 		promptAction.pending ||
 		["running", "waiting_permission", "waiting_elicitation"].includes(session.status);
@@ -165,9 +184,10 @@ function Session({
 	const { draft: promptText, setDraft: setPromptText } = follow;
 	const queueMode = session.status === "running" || !!session.pendingPermission || !!session.pendingElicitation;
 	const canSend =
+		(!local || local.confirmed) &&
 		!handoff &&
 		(queueMode
-			? !github && !delegate && !reading && !files.length && follow.canQueue
+			? !local && !github && !delegate && !reading && !files.length && follow.canQueue
 			: !offline && !busy && operate !== undefined && !!(promptText.trim() || files.length) && !reading);
 	const [suggest, setSuggest] = useState<{ start: number; end: number; index: number } | null>(null);
 	const Complete = useComponent(CompleteContext);
@@ -334,6 +354,7 @@ function Session({
 			setPromptText("");
 			if (githubSecret.current) githubSecret.current.value = "";
 			setGithub(false);
+			setLocal(undefined);
 			setFiles([]);
 			setExtras(false);
 			setDelegate(false);
@@ -341,7 +362,14 @@ function Session({
 			setReading(false);
 			const result = await promptAction.run((ctx) =>
 				operate.prompt(
-					{ ...payload, ...(delegate ? { delegate: true } : {}), ...(githubToken ? { githubToken } : {}) },
+					{
+						...payload,
+						...(local
+							? { local: { receipt: local.receipt, names: local.names, machineFile: local.machineFile } }
+							: {}),
+						...(delegate ? { delegate: true } : {}),
+						...(githubToken ? { githubToken } : {}),
+					},
 					ctx,
 				),
 			);
@@ -463,7 +491,7 @@ function Session({
 				session.harness !== "custom" &&
 				/(?:^|\s)@roam(?=\s|$)/i.test(promptText) && (
 					<output data-acp-delegate-hint="">
-						@roam is text only. Use + → Start Pi thread directly, or enable delegation and approve each action.{" "}
+						@roam is text only. Use + → Send to Pi directly, or enable delegation and approve each action.{" "}
 						<button
 							type="button"
 							className={styles.action}
@@ -474,6 +502,64 @@ function Session({
 						</button>
 					</output>
 				)}
+			{local && operate && (
+				<section className={styles.approvalBar} data-acp-local="">
+					<strong>Local tools · next send only</strong>
+					<span>
+						{local.binary} in {session.folder}
+					</span>
+					<span>
+						Trust this provider, project and thread history as your host account. Tools can read or copy files and
+						credentials, act as you, or leave processes behind. Output stays in thread history. Sandbox approvals
+						still apply.
+					</span>
+					<span>
+						With Delegate on, use roam threads send for a reviewed local follow-up. No Roam key is supplied.
+					</span>
+					<label>
+						<input
+							type="checkbox"
+							checked={local.machineFile}
+							disabled={busy || reading}
+							onChange={(e) => void reviewLocal([], e.target.checked)}
+						/>
+						Include eligible machine mcp.json commands (independent of native worker settings)
+					</label>
+					{local.available.map((name) => (
+						<label key={name}>
+							<input
+								type="checkbox"
+								disabled={busy || reading || (!local.names.includes(name) && local.names.length >= 8)}
+								checked={local.names.includes(name)}
+								onChange={(e) =>
+									void reviewLocal(
+										e.target.checked ? [...local.names, name] : local.names.filter((n) => n !== name),
+										local.machineFile,
+									)
+								}
+							/>
+							{name === "executor" ? "Executor MCP · signed-in host account, no extra Pi per-call review" : name}
+						</label>
+					))}
+					{local.servers.map((s) => (
+						<code key={s.name}>
+							{s.name}: {s.command} {s.args.join(" ")}
+						</code>
+					))}
+					<label>
+						<input
+							type="checkbox"
+							disabled={reading || busy}
+							checked={local.confirmed}
+							onChange={(e) => setLocal({ ...local, confirmed: e.target.checked })}
+						/>
+						Allow host account access for this send
+					</label>
+					<button type="button" className={styles.action} disabled={reading} onClick={() => setLocal(undefined)}>
+						Use isolated mode
+					</button>
+				</section>
+			)}
 			{github && operate && (
 				<section className={styles.approvalBar} data-acp-github="">
 					<strong>GitHub · next send only</strong>
@@ -698,9 +784,23 @@ function Session({
 							{session.harness !== "custom" && (
 								<button
 									type="button"
+									data-acp-local-open=""
+									className={styles.action}
+									disabled={!!local || reading || busy || offline || github || handoff}
+									onClick={() => {
+										setExtras(false);
+										void reviewLocal();
+									}}
+								>
+									Local tools
+								</button>
+							)}
+							{session.harness !== "custom" && (
+								<button
+									type="button"
 									data-acp-github-open=""
 									className={styles.action}
-									disabled={reading || busy || offline || delegate || handoff}
+									disabled={!!local || reading || busy || offline || delegate || handoff}
 									aria-pressed={github}
 									onClick={() => {
 										setGithub(!github);
@@ -714,13 +814,13 @@ function Session({
 								type="button"
 								className={styles.action}
 								data-acp-open-handoff=""
-								disabled={github || reading || delegate}
+								disabled={!!local || github || reading || delegate}
 								onClick={() => {
 									setHandoff(true);
 									setExtras(false);
 								}}
 							>
-								Start Pi thread
+								Send to Pi
 							</button>
 							<button
 								type="button"

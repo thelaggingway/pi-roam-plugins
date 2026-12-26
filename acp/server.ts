@@ -7,6 +7,7 @@
 // - Keeps headless login URLs & device codes strictly in ephemeral server memory (owner-only methods).
 // - Stores optional API keys strictly in Pi Roam `Secrets` (never plaintext in SQL).
 
+import { randomUUID } from "node:crypto";
 import { existsSync, statSync } from "node:fs";
 import path from "node:path";
 import {
@@ -50,12 +51,15 @@ import {
 } from "./acp/harness.ts";
 import { redactSecrets } from "./acp/redact.ts";
 import { AcpProviderKind, type AcpSessionId, AcpSessionKind, type AcpSessionState } from "./contract.ts";
-import { launch } from "./delegate.server.ts";
+import { ExistingHandoffs, launch } from "./delegate.server.ts";
 import { AcpInbox } from "./inbox.server.ts";
 import { AcpApprovalRequest } from "./inbox.ts";
+import { openLocalRoam } from "./local-roam.server.ts";
+import { localExecutable, requirePrivateLocal } from "./local-tools.server.ts";
 import { messages } from "./messages.ts";
 import { Delegation } from "./orchestration.server.ts";
 import { acpPlugin } from "./plugin.ts";
+import { listSharedMcpNames, resolveSharedMcp, reviewSharedMcp } from "./shared-mcp.server.ts";
 import { AcpSmartHook } from "./smart.server.ts";
 import { AcpStore, emptyProviderInfo, emptySessionState, type StoredProviderRecord, serveAcpStore } from "./store.ts";
 import { AcpSupervisor, type AssertAuthorizedCallback, type ProviderRuntimeConfig } from "./supervisor.ts";
@@ -112,7 +116,10 @@ export default defineFacet((host, self) => {
 	let activeStore: import("@earendil-works/pi-roam/v1").Reference<typeof AcpStore> | undefined;
 	let activeRuntimeHost: (() => import("@earendil-works/pi-roam/v1").Host<PiRoamPrincipal> | undefined) | undefined;
 
+	const handoffs = new ExistingHandoffs();
 	const teams = new Map<string, Delegation>();
+	const localTurns = new Map<string, { person: string; revoke: () => void }>();
+	const receipts = new Map<string, { expires: number; binding: string; receipt: string; signIn: string }>();
 	const prompting = new Set<string>();
 	const inbox = new AcpInbox({
 		store: () => activeStore,
@@ -884,16 +891,70 @@ export default defineFacet((host, self) => {
 						message: messages.message("errProviderNotFound"),
 					});
 				}
+				const activeLocal = localTurns.get(thing);
+				if (activeLocal) {
+					if (options?.verifyFolder) throw forbidden("Wait for the local turn to finish.");
+					if (caller.kind !== "person" || caller.person !== activeLocal.person)
+						throw forbidden("Local turn restricted to owner.");
+					await requirePrivateLocal(ctx, caller, workspace, thing, provider);
+				}
 				if (!options?.skipOwnerCheck) {
 					await assertAntigravityOwner(provider, caller, ctx);
 				}
 				if (options?.verifyFolder) {
 					const machine = await resolveLocalMachine(provider.machine as MachineId, ctx);
-					await verifyFolderAccess(workspace, machine, sessionRec.folder, caller, ctx);
+					if ((await verifyFolderAccess(workspace, machine, sessionRec.folder, caller, ctx)) !== sessionRec.folder)
+						throw forbidden("Working directory changed. Review the location again.");
 				}
 				const runtimeCfg = await buildRuntimeConfig(provider, ctx);
 				const liveGate = makeLiveAuthGate(provider, caller, ctx);
 				return { state: sessionRec.session, provider, runtimeCfg, liveGate };
+			};
+
+			function localSnapshot(
+				provider: StoredProviderRecord,
+				state: AcpSessionState,
+				selection: { names: readonly string[]; machineFile: boolean },
+			) {
+				const binary = localExecutable(provider);
+				const access = {
+					trustedLocal: true,
+					enabled: true,
+					names: selection.names,
+					machineFile: selection.machineFile,
+				};
+				const mcp = access.names.length ? reviewSharedMcp(access) : { servers: [], digest: "" };
+				const binding = JSON.stringify([
+					thing,
+					provider.thing,
+					provider.ownerPerson,
+					provider.machine,
+					provider.canonicalProfileDir,
+					provider.harness,
+					provider.binaryPath,
+					binary,
+					state.folder,
+					state.acpSessionId,
+					state.updatedAt,
+					mcp.digest,
+					access.machineFile,
+				]);
+				return { binary, access, mcp, binding };
+			}
+			const handoffOwner = async (ctx: Ctx<PiRoamPrincipal>) => {
+				const denied = () => forbidden("Only the signed-in ACP provider owner can send to a Pi thread.");
+				if (
+					caller.kind !== "person" ||
+					ctx.principal?.kind !== "person" ||
+					!ctx.principal.signIn ||
+					ctx.principal.person !== caller.person
+				)
+					throw denied();
+				const session = await store.getSession({ thing }, ctx);
+				if (!session) throw denied();
+				const provider = await store.getProvider({ thing: session.providerId }, ctx);
+				if (provider?.ownerPerson !== caller.person) throw denied();
+				return { thing, provider: session.providerId, person: caller.person, signIn: ctx.principal.signIn };
 			};
 
 			return {
@@ -903,6 +964,8 @@ export default defineFacet((host, self) => {
 						return { harness, folder, model, status, updatedAt };
 					}),
 				session: () => objSelf.derive([rowWatch], ([page]) => page.rows[0]?.session ?? emptySessionState()),
+				reviewExisting: async (input, ctx) => handoffs.review(ctx, await handoffOwner(ctx), input),
+				sendExisting: async (input, ctx) => handoffs.send(ctx, await handoffOwner(ctx), input),
 				handoff: async ({ target, text, folder }, ctx) => {
 					if (caller.kind !== "person" || isAcp(target))
 						throw forbidden("Choose a native Pi preset as the provider owner.");
@@ -930,13 +993,30 @@ export default defineFacet((host, self) => {
 					);
 					return child.id;
 				},
+				localReview: async (selection, ctx) => {
+					const { signIn } = await handoffOwner(ctx);
+					const { provider, state } = await loadSessionAndProvider(ctx, { verifyFolder: true });
+					await requirePrivateLocal(ctx, caller, workspace, thing, provider);
+					if (
+						prompting.has(thing) ||
+						state.status !== "idle" ||
+						(state.acpSessionId && !state.capabilities.loadSession && !state.capabilities.resumeSession)
+					)
+						throw invalid("args", "Select an idle, resumable ACP session.");
+					const { binary, access, mcp, binding } = localSnapshot(provider, state, selection);
+					const now = Date.now();
+					for (const [id, r] of receipts) if (r.expires <= now) receipts.delete(id);
+					const receipt = randomUUID();
+					receipts.set(thing, { signIn, receipt, binding, expires: now + 300000 });
+					return { binary: binary.bin, receipt, servers: mcp.servers, available: listSharedMcpNames(access) };
+				},
 				proposals: async () => {
 					const group = teams.get(thing);
 					if (!group || caller.kind !== "person" || caller.person !== group.person)
 						return { active: false, children: [], pending: [] };
 					return group.info();
 				},
-				decide: async ({ id, allow, target }, ctx) => {
+				decide: async ({ id, allow, target, requestId }, ctx) => {
 					const group = teams.get(thing);
 					if (!group || caller.kind !== "person" || caller.person !== group.person)
 						throw invalid("args", "No active delegation for this person.");
@@ -944,21 +1024,81 @@ export default defineFacet((host, self) => {
 						group.close();
 						return null;
 					}
-					const { state, provider } = await loadSessionAndProvider(ctx, { verifyFolder: allow });
+					const { state, provider } = await loadSessionAndProvider(ctx, {
+						verifyFolder: allow && !localTurns.has(thing),
+					});
 					if (provider.ownerPerson !== caller.person) throw invalid("args", "Provider owner required.");
-					await group.decide(ctx, workspace, state.folder, id, allow, target);
+					if (allow && localTurns.has(thing))
+						await verifyFolderAccess(
+							workspace,
+							await resolveLocalMachine(provider.machine as MachineId, ctx),
+							state.folder,
+							caller,
+							ctx,
+						);
+					await group.decide(ctx, workspace, state.folder, id, allow, target, async (session, text) => {
+						if (!requestId) throw invalid("args", "Review destination first.");
+						const result = await handoffs.send(ctx, await handoffOwner(ctx), { session, text, requestId });
+						if (result.status !== "accepted")
+							throw invalid(
+								"args",
+								result.status === "denied"
+									? "Send denied: review the destination and permissions again."
+									: "Delivery unknown: check the destination before retrying.",
+							);
+						return JSON.stringify(result);
+					});
 					return null;
 				},
-				prompt: async ({ text, images, delegate, githubToken }, ctx) => {
+				prompt: async ({ text, images, delegate, githubToken, local }, ctx) => {
 					if (prompting.has(thing)) throw invalid("args", "A prompt is already in progress.");
 					prompting.add(thing);
 					let group: Delegation | undefined;
 					let scopedGitHub = false;
+					let stopWatch: (() => Promise<void>) | undefined;
+					let roam: Awaited<ReturnType<typeof openLocalRoam>> | undefined;
 					try {
 						const { state, runtimeCfg, liveGate, provider } = await loadSessionAndProvider(ctx, {
 							verifyFolder: true,
 						});
 						let runtimeCfgForTurn = runtimeCfg;
+						if (local) {
+							if (githubToken !== undefined || caller.kind !== "person" || state.status !== "idle")
+								throw forbidden("Local tools require a dedicated idle turn.");
+							const saved = receipts.get(thing);
+							if (
+								!saved ||
+								ctx.principal?.kind !== "person" ||
+								saved.signIn !== ctx.principal.signIn ||
+								saved.receipt !== local.receipt ||
+								saved.expires <= Date.now()
+							)
+								throw forbidden("Review local tools again.");
+							receipts.delete(thing);
+							let revoked = false;
+							const revoke = () => {
+								revoked = true;
+								group?.close();
+								roam?.close();
+								void supervisor.closeSession(thing).catch(() => {});
+							};
+							stopWatch = await requirePrivateLocal(ctx, caller, workspace, thing, provider, revoke);
+							localTurns.set(thing, { person: caller.person, revoke });
+							const check = () => {
+								if (revoked || localSnapshot(provider, state, local).binding !== saved.binding)
+									throw forbidden("Local approval revoked or configuration changed.");
+							};
+							check();
+							await supervisor.closeSession(thing);
+							const { binary, mcp, access } = localSnapshot(provider, state, local);
+							runtimeCfgForTurn = {
+								...runtimeCfg,
+								binaryPath: binary.bin,
+								local: { check },
+								mcpServers: local.names.length ? resolveSharedMcp(access, mcp.digest) : [],
+							};
+						}
+
 						if (githubToken !== undefined) {
 							if (
 								caller.kind !== "person" ||
@@ -999,7 +1139,15 @@ export default defineFacet((host, self) => {
 							teams.set(thing, group);
 							// Standard ACP negotiates MCP servers only on session/new or resume/load.
 							await supervisor.closeSession(thing);
-							runtimeCfgForTurn = { ...runtimeCfg, mcpServers: [await group.open()] };
+							const proposal = await group.open();
+							if (local) roam = await openLocalRoam(group.localRequest());
+							runtimeCfgForTurn = {
+								...runtimeCfgForTurn,
+								...(roam && runtimeCfgForTurn.local
+									? { local: { ...runtimeCfgForTurn.local, bin: roam.bin } }
+									: {}),
+								mcpServers: [proposal, ...(runtimeCfgForTurn.mcpServers ?? [])],
+							};
 						}
 						const next = await supervisor.prompt(
 							thing,
@@ -1035,12 +1183,15 @@ export default defineFacet((host, self) => {
 						return next;
 					} finally {
 						try {
-							if (group || scopedGitHub) {
+							if (group || scopedGitHub || stopWatch) {
+								roam?.close();
 								group?.close();
 								await supervisor.closeSession(thing);
 							}
 						} finally {
+							localTurns.delete(thing);
 							prompting.delete(thing);
+							await stopWatch?.();
 						}
 					}
 				},
@@ -1051,6 +1202,7 @@ export default defineFacet((host, self) => {
 						throw invalid("args", `acp: session ${thing} not found`);
 					}
 					teams.get(thing)?.close();
+					localTurns.get(thing)?.revoke();
 					const next = await supervisor.cancel(thing, sessionRec.session);
 					await syncSessionFacts(thing, next, ctx);
 					return next;

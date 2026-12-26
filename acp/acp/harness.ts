@@ -152,6 +152,7 @@ export function buildHarnessEnv(options: {
 	readonly harness: AcpHarness;
 	readonly profileDir: string;
 	readonly apiKey?: string | undefined;
+	readonly trustedLocal?: boolean;
 }): Record<string, string> {
 	const env: Record<string, string> = {};
 	for (const key of BASE_ENV_ALLOWLIST) {
@@ -186,11 +187,8 @@ export function buildHarnessEnv(options: {
 		entries.splice(shim, 0, ...bins);
 		env.PATH = entries.join(path.delimiter);
 	}
-	const hostExecutorDir = path.join(homedir(), ".executor");
-	if (existsSync(hostExecutorDir)) {
-		env.EXECUTOR_KEY_STORAGE = "file";
-		env.EXECUTOR_NO_UPDATE_CHECK = "1";
-	}
+	// An isolated harness never inherits the host Executor profile or selects a file credential store.
+	env.EXECUTOR_NO_UPDATE_CHECK = "1";
 	const sslCertFile = process.env.SSL_CERT_FILE;
 	if (sslCertFile && existsSync(sslCertFile)) {
 		env.SSL_CERT_FILE = sslCertFile;
@@ -199,10 +197,23 @@ export function buildHarnessEnv(options: {
 	}
 
 	const profile = path.resolve(options.profileDir);
-	env.HOME = profile;
-	env.XDG_CONFIG_HOME = path.join(profile, ".config");
-	env.XDG_DATA_HOME = path.join(profile, ".local", "share");
-	env.XDG_CACHE_HOME = path.join(profile, ".cache");
+	if (options.trustedLocal) {
+		if (options.harness === "custom") throw new Error("Custom ACP binaries cannot use local tools.");
+		// Keep the allowlist. Change only local CLI lookup roots; never spread service credentials.
+		env.HOME = homedir();
+		for (const key of ["XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME"]) {
+			const value = process.env[key];
+			if (value && path.isAbsolute(value)) env[key] = value;
+		}
+		env.PATH = env.PATH.split(path.delimiter)
+			.filter((dir) => path.isAbsolute(dir))
+			.join(path.delimiter);
+	} else {
+		env.HOME = profile;
+		env.XDG_CONFIG_HOME = path.join(profile, ".config");
+		env.XDG_DATA_HOME = path.join(profile, ".local", "share");
+		env.XDG_CACHE_HOME = path.join(profile, ".cache");
+	}
 
 	if (options.harness === "antigravity") {
 		env.GEMINI_HOME = profile;
@@ -231,11 +242,19 @@ export function buildAcpSpawnSpec(options: {
 	readonly binaryPath: string;
 	readonly profileDir: string;
 	readonly apiKey?: string | undefined;
+	readonly trustedLocal?: boolean;
 }): HarnessCommandSpec {
 	const command = options.binaryPath.trim() || defaultBinaryForHarness(options.harness);
 	const env = buildHarnessEnv(options);
 	if (options.harness === "antigravity") {
-		return { command, args: ["acp"], env };
+		// Keep the existing GEMINI_HOME; no login migration or change to the normal launch path.
+		return {
+			command,
+			args: options.trustedLocal
+				? ["acp", "--gemini-dir", env.GEMINI_HOME!, "--app-data-dir", "antigravity-cli"]
+				: ["acp"],
+			env,
+		};
 	}
 	return { command, args: [], env };
 }

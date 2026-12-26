@@ -49,6 +49,10 @@ export class Delegation {
 			throw error;
 		}
 	}
+	localRequest() {
+		const generation = this.generation;
+		return (raw: unknown) => this.request(generation, raw);
+	}
 	private async request(generation: number, raw: unknown): Promise<string> {
 		if (this.generation !== generation || !this.active || ++this.requests > 32)
 			return "Denied: delegation closed or request limit reached.";
@@ -57,7 +61,11 @@ export class Delegation {
 				[...this.children.values()].map(({ handle, preset, busy }) => ({ handle, preset, busy })),
 			);
 		const value = proposal(raw, randomUUID());
-		if (!value || this.pending.size >= maxChildren || (value.action !== "launch" && !this.children.has(value.child)))
+		if (
+			!value ||
+			this.pending.size >= maxChildren ||
+			(value.action !== "existing" && value.action !== "launch" && !this.children.has(value.child))
+		)
 			return "Denied: invalid request, unknown child or too many pending proposals.";
 		return new Promise((resolve) => {
 			const timer = setTimeout(() => finish("Expired. Do not retry automatically."), 90_000);
@@ -85,6 +93,7 @@ export class Delegation {
 		id: string,
 		allow: boolean,
 		target?: Preset,
+		existing?: (session: string, text: string) => Promise<string>,
 	) {
 		const p = this.pending.get(id);
 		if (!p || !this.active) throw new Error("Proposal expired or already answered.");
@@ -95,6 +104,11 @@ export class Delegation {
 		}
 		const q = p.value;
 		try {
+			if (q.action === "existing") {
+				if (!existing) throw new Error("Review the destination first.");
+				p.finish(await existing(q.child, q.text));
+				return;
+			}
 			if (q.action === "launch") {
 				if (!target) throw new Error("Review the resolved preset first.");
 				if (this.launches + this.children.size >= maxChildren) throw new Error("Child limit reached.");

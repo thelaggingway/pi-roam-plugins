@@ -1,7 +1,8 @@
 import { arr, bool, obj, oneOf, type Static, str } from "@earendil-works/pi-roam/v1";
+import { sessionIdPattern } from "./existing.ts";
 export const Proposal = obj({
 	id: str(),
-	action: oneOf("launch", "read", "send", "stop"),
+	action: oneOf("launch", "read", "send", "stop", "existing"),
 	name: str(),
 	preset: str(),
 	text: str(),
@@ -34,6 +35,8 @@ export function proposal(raw: unknown, id: string): Proposal | null {
 		match(text, 12000)
 	)
 		return { id, action, name, preset: preset.replace(/^@/, ""), text, child: "" };
+	if (action === "existing" && match(child, 80) && sessionIdPattern.test(child) && match(text, 12000))
+		return { id, action, child, text, name: "", preset: "" };
 	if ((action === "read" || action === "stop" || action === "send") && match(child, 80)) {
 		if (action === "send" && !match(text, 12000)) return null;
 		return { id, action, child, name: "", preset: "", text: action === "send" ? String(text) : "" };

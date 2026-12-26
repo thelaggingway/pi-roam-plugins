@@ -18,10 +18,13 @@
 //     CHECK_API_KEY   -> reports whether `MISTRAL_API_KEY` env var is set (without leaking value)
 //     STREAM_FULL     -> streams thought + tool_call with diff + permission + text + usage_update
 
+import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
 import { createConnection } from "node:net";
 import { createInterface } from "node:readline";
 
 let proposalSocket;
+let localMcp = false;
 const args = process.argv.slice(2);
 const profile =
 	process.env.MOCK_ACP_PROFILE ||
@@ -241,6 +244,7 @@ function runAcpServer() {
 		}
 
 		if (["session/new", "session/resume", "session/load"].includes(method)) {
+			localMcp = params.mcpServers?.some((s) => s.name === "executor" && s.args.includes("mcp"));
 			const tool = params.mcpServers?.find((s) => s.name === "roam-delegate");
 			proposalSocket = tool?.env.find((e) => e.name === "ROAM_ACP_PROPOSAL_SOCKET")?.value;
 		}
@@ -387,6 +391,23 @@ function runAcpServer() {
 			});
 
 			let extraNote = "";
+			const localSend = text.match(/\n\nTEST_ROAM ([a-f0-9-]{36})$/);
+			if (localSend && proposalSocket)
+				extraNote = await new Promise((resolve) =>
+					execFile(
+						"roam",
+						["threads", "send", localSend[1], "--prompt", "approved through fixture"],
+						{ timeout: 12000 },
+						(error, stdout) => resolve(error ? "local denied" : stdout),
+					),
+				);
+			if (text === "TEST_MCP") extraNote = localMcp ? " mcp=present" : " mcp=absent";
+			if (text === "TEST_LOCAL")
+				extraNote =
+					existsSync(`${process.env.HOME}/fixture-auth`) &&
+					process.env.HOME !== (profile === "vibe" ? process.env.VIBE_HOME : process.env.GEMINI_HOME)
+						? " fixture=host"
+						: " fixture=isolated";
 			if (text === "CHECK_GH_TURN") extraNote = process.env.GH_TOKEN ? " GH=present" : " GH=absent";
 			if (text === "CHECK_GH_ECHO" && process.env.GH_TOKEN === `github_pat_${"x".repeat(40)}`)
 				extraNote = process.env.GH_TOKEN;

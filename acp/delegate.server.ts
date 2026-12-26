@@ -2,12 +2,15 @@
 // Everything runs through public Pi Roam APIs with the caller's own Ctx<PiRoamPrincipal>:
 // no owner credentials, no ACL changes, no permission grants, and no implicit fallbacks.
 
+import { createHash } from "node:crypto";
 import {
 	type Ctx,
 	forbidden,
 	invalid,
+	NO_THING,
 	type PiRoamPrincipal,
 	type SessionId,
+	ShareList,
 	sessionOf,
 	type ThingId,
 	until,
@@ -31,6 +34,7 @@ import {
 	AcpSessionKind,
 	type AcpSessionState,
 } from "./contract.ts";
+import { sessionIdPattern } from "./existing.ts";
 
 /** A scoped child created by an approved delegation. */
 export interface Child {
@@ -214,13 +218,114 @@ export async function piModelChoice(
 	}
 }
 
-async function submitPiPrompt(ctx: Ctx<PiRoamPrincipal>, session: SessionId, text: string): Promise<void> {
+type Root = Ctx<PiRoamPrincipal>;
+async function withPiSubmit<T>(
+	ctx: Root,
+	session: SessionId,
+	run: (submit: (text: string, requestId: string) => Promise<null>) => Promise<T>,
+) {
 	const conv = await ctx.get(AgentConversation, { session, conversation: ROOT_MAIN });
 	try {
-		if (!conv.submit) throw forbidden("Cannot send to this Pi child.");
-		await conv.submit({ parts: [text], whenBusy: "followUp", requestId: uuidv7() }, ctx);
+		if (!conv.submit) throw forbidden("Cannot send to this Pi thread.");
+		return await run((text, requestId) => conv.submit!({ parts: [text], whenBusy: "followUp", requestId }, ctx));
 	} finally {
 		conv.release();
+	}
+}
+
+function submitPiPrompt(ctx: Root, session: SessionId, text: string) {
+	return withPiSubmit(ctx, session, (submit) => submit(text, uuidv7()));
+}
+
+type Source = { thing: string; provider: string; person: string; signIn: string };
+type Report = { session: string; text: string };
+type Status = "accepted" | "denied" | "unknown";
+const digest = (...fields: unknown[]) => createHash("sha256").update(JSON.stringify(fields)).digest("hex");
+const unavailable = () => forbidden("Cannot review this Pi thread. Check the destination and your permissions.");
+
+async function destination(ctx: Root, session: SessionId) {
+	const ws = await ctx.get(Workspace, { workspace: session });
+	try {
+		const info = ws.info.value;
+		if (!info.present || info.kind !== SessionWorkspace.name || info.workspace !== session) throw unavailable();
+		const shares = await ctx.get(ShareList, { workspace: session, thing: NO_THING });
+		try {
+			const watch = await shares.list.watch(ctx);
+			try {
+				const parties = watch.value.rows
+					.map(({ party }) => party)
+					.filter((p) => p.kind !== "agent" || p.session !== session);
+				const sole = parties[0];
+				const shared =
+					!info.private ||
+					parties.length !== 1 ||
+					sole?.kind !== "person" ||
+					ctx.principal?.kind !== "person" ||
+					sole.person !== ctx.principal.person;
+				return {
+					name: info.name,
+					shared,
+					revision: digest(info.name, info.private, parties.map((p) => JSON.stringify(p)).sort()),
+				};
+			} finally {
+				await watch.stop();
+			}
+		} finally {
+			shares.release();
+		}
+	} finally {
+		ws.release();
+	}
+}
+
+// Per server facet; no report text retained. On expiry/reload old IDs cannot authorize a fresh send.
+export class ExistingHandoffs {
+	private readonly reviews = new Map<
+		string,
+		{ binding: string; revision: string; expires: number; status?: Status }
+	>();
+
+	async review(ctx: Root, source: Source, { session, text }: Report) {
+		requirePerson(ctx);
+		if (!sessionIdPattern.test(session) || !text.trim() || text.length > 20000)
+			throw invalid("args", "Check the Pi session ID and message.");
+		const id = session as SessionId;
+		const { name, shared, revision } = await withPiSubmit(ctx, id, () => destination(ctx, id)).catch(() => {
+			throw unavailable();
+		});
+		const now = Date.now();
+		for (const [key, entry] of this.reviews) if (entry.expires <= now) this.reviews.delete(key);
+		if (this.reviews.size >= 512) throw invalid("args", "Too many recent reviews. Wait five minutes.");
+		const requestId = uuidv7();
+		this.reviews.set(requestId, { binding: digest(source, session, text), revision, expires: now + 300000 });
+		return { session, name, shared, requestId };
+	}
+
+	async send(
+		ctx: Root,
+		source: Source,
+		{ session, text, requestId }: Report & { requestId: string },
+	): Promise<{ status: Status; requestId: string }> {
+		requirePerson(ctx);
+		const entry = this.reviews.get(requestId);
+		if (!entry || entry.binding !== digest(source, session, text)) return { requestId, status: "denied" };
+		if (entry.status) return { requestId, status: entry.status };
+		// Claim synchronously before any await. A racing or uncertain send is never resubmitted.
+		entry.status = "unknown";
+		let attempted = false;
+		try {
+			const id = session as SessionId;
+			await withPiSubmit(ctx, id, async (submit) => {
+				const target = await destination(ctx, id);
+				if (target.revision !== entry.revision || entry.expires <= Date.now()) throw unavailable();
+				attempted = true;
+				await submit(text, requestId);
+			});
+			entry.status = "accepted";
+		} catch {
+			entry.status = attempted ? "unknown" : "denied";
+		}
+		return { requestId, status: entry.status };
 	}
 }
 

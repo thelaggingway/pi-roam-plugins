@@ -50,6 +50,7 @@ export type ProviderRuntimeConfig = {
 	readonly mcpServers?: import("./proposal-mcp.server.ts").ProposalMcpServerConfig[];
 	readonly apiKey?: string | undefined;
 	readonly githubToken?: string;
+	readonly local?: { bin?: string; check: () => void };
 };
 
 export type DetectedAgentCallback = (
@@ -103,12 +104,17 @@ type PendingResolver<T> = {
 // Scrub accidental credential echoes from assembled updates before storage and RPC returns.
 // Do not modify the in-progress accumulator: a token can span multiple stream chunks.
 function visibleState(active: ActiveSession): AcpSessionState {
+	if (active.local)
+		return JSON.parse(JSON.stringify(active.state), (_key, value) =>
+			typeof value === "string" ? redactSecrets(value) : value,
+		);
 	if (!active.github) return active.state;
 	return JSON.parse(JSON.stringify(active.state).replace(/github_pat_[a-zA-Z0-9_]*/g, "[REDACTED]"));
 }
 
 type ActiveSession = {
 	readonly github: boolean;
+	readonly local: boolean;
 	readonly thing: string;
 	readonly client: AcpClient;
 	acpSessionId: string;
@@ -729,12 +735,14 @@ export class AcpSupervisor {
 		images: readonly AcpImage[] = [],
 	): Promise<AcpSessionState> {
 		let active = this.#sessions.get(sessionThing);
+		if (provider.local && active && !active.client.closed) throw new Error("Local access requires a fresh process.");
 		if (!active || active.client.closed) {
 			active = await this.#spawnAndAttach(sessionThing, provider, currentState, assertAuthorized);
 		}
 		if (active.running) {
 			throw new Error("ACP session is already running a turn");
 		}
+		provider.local?.check();
 		active.client.checkImages(images);
 		this.#clearIdleTimer(active);
 		active.running = true;
@@ -786,10 +794,14 @@ export class AcpSupervisor {
 		const startedAt = Date.now();
 		active.turnStartedAt = startedAt;
 		try {
-			const outgoing = provider.mcpServers?.length
-				? "Delegation is enabled for this turn. For requested Pi or ACP thread actions use the roam_delegate MCP tool, not the roam CLI or API keys. If unavailable, report that the MCP bridge is unavailable.\n\n" +
+			provider.local?.check();
+			const outgoing = provider.local?.bin
+				? "Delegation is enabled for this turn. Use roam_delegate for child actions, or roam threads send <local Pi UUID> --prompt TEXT for a reviewed follow-up. Never request a Roam API key or retry automatically.\n\n" +
 					text
-				: text;
+				: provider.mcpServers?.some((s) => s.name === "roam-delegate")
+					? "Delegation is enabled for this turn. For requested Pi or ACP thread actions use the roam_delegate MCP tool, not the roam CLI or API keys. If unavailable, report that the MCP bridge is unavailable.\n\n" +
+						text
+					: text;
 			const res = await active.client.prompt(active.acpSessionId, outgoing, images);
 			const finishedAt = Date.now();
 			const elapsedMs = Math.max(0, finishedAt - startedAt);
@@ -1163,14 +1175,20 @@ export class AcpSupervisor {
 			binaryPath: provider.binaryPath,
 			profileDir,
 			apiKey: provider.apiKey,
+			trustedLocal: !!provider.local,
 		});
-		// Never use host credentials or pass the turn credential to login/model discovery.
+		if (provider.local) {
+			provider.local.check();
+			if (provider.local.bin) spec.env.PATH = `${provider.local.bin}:${spec.env.PATH}`;
+		}
+		// Never pass the one-shot credential to login/model discovery.
 		if (provider.githubToken) spec.env.GH_TOKEN = provider.githubToken;
 		const cwd = existsSync(currentState.folder) ? currentState.folder : tmpdir();
 		const transport = this.#transportFactory({ ...spec, cwd });
 
 		const active: ActiveSession = {
 			github: !!provider.githubToken,
+			local: !!provider.local,
 			thing: sessionThing,
 			client: null as unknown as AcpClient,
 			acpSessionId: currentState.acpSessionId,
@@ -1255,8 +1273,13 @@ export class AcpSupervisor {
 
 			await assertAuthorized?.(detectedAntigravity, init.agentInfo);
 
-			if (provider.githubToken && !init.capabilities.resumeSession && !init.capabilities.loadSession)
-				throw new Error("GitHub requires a resumable ACP session.");
+			provider.local?.check();
+			if (
+				(provider.githubToken || provider.local) &&
+				!init.capabilities.resumeSession &&
+				!init.capabilities.loadSession
+			)
+				throw new Error("Scoped access requires a resumable ACP session.");
 			if (provider.mcpServers?.length && !init.capabilities.resumeSession && !init.capabilities.loadSession)
 				throw new Error("Delegation requires a resumable ACP session.");
 			let opened =

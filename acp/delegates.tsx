@@ -21,6 +21,7 @@ export function Delegates({
 	const [info, setInfo] = useState<DelegationInfo>();
 	const [revision, refresh] = useState(0);
 	const [error, setError] = useState("");
+	const [reviews, setReviews] = useState<Record<string, { name: string; shared: boolean; requestId: string }>>({});
 	const [reviewError, setReviewError] = useState("");
 	const action = useAction();
 	const reader = useAction();
@@ -58,7 +59,9 @@ export function Delegates({
 		if (seen.current.has(id)) return;
 		seen.current.add(id);
 		setReviewError("");
-		const promise = action.overlap((ctx) => operate.decide({ id, allow, target }, ctx));
+		const promise = action.overlap((ctx) =>
+			operate.decide({ id, allow, target, requestId: reviews[id]?.requestId }, ctx),
+		);
 		refresh((n) => n + 1);
 		const result = await promise;
 		seen.current.delete(id);
@@ -80,12 +83,38 @@ export function Delegates({
 				const child = info.children.find((c) => c.handle === p.child);
 				const preset = presets.find((x) => x.alias === p.preset);
 				const launching = p.action === "launch";
+				const existing = p.action === "existing";
+				const review = reviews[p.id];
 				return (
 					<div className={styles.approvalBar} key={p.id} data-acp-proposal={p.action}>
 						<strong>
 							{p.action} · {launching ? p.name : child?.name}
 						</strong>
-						{launching ? (
+						{existing ? (
+							<>
+								<span>Pi thread · {p.child} · follow-up if busy</span>
+								{review ? (
+									<strong>
+										{review.name} · {review.shared ? "Shared or visibility uncertain" : "Private"}
+									</strong>
+								) : (
+									<button
+										className={styles.action}
+										type="button"
+										disabled={offline || action.pending}
+										onClick={async () => {
+											const r = await action.run((ctx) =>
+												operate.reviewExisting({ session: p.child, text: p.text }, ctx),
+											);
+											if (r.kind === "done") setReviews((prev) => ({ ...prev, [p.id]: r.value }));
+											else if (r.kind === "failed") setReviewError(r.error);
+										}}
+									>
+										Review destination
+									</button>
+								)}
+							</>
+						) : launching ? (
 							<span>
 								@{p.preset} ·{" "}
 								{preset
@@ -102,7 +131,9 @@ export function Delegates({
 						<div className={styles.row}>
 							<button
 								className={styles.action}
-								disabled={offline || seen.current.has(p.id) || (launching ? !preset : !child)}
+								disabled={
+									offline || seen.current.has(p.id) || (existing ? !review : launching ? !preset : !child)
+								}
 								type="button"
 								onClick={() => decide(p.id, true, launching ? preset : undefined)}
 							>

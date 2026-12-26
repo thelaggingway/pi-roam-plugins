@@ -1,5 +1,14 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+	chmodSync,
+	copyFileSync,
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { it } from "node:test";
@@ -100,6 +109,10 @@ printf '%s\\n' '[{"id":9532,"full_name":"example/shop-portal","visibility":"priv
 		);
 		const client = await server.client(page.as, context);
 		for (const harness of ["antigravity", "mistral-vibe"]) {
+			const mock = join(folder, ".local/bin", harness === "antigravity" ? "agy" : "vibe-acp");
+			mkdirSync(join(folder, ".local/bin"), { recursive: true });
+			copyFileSync(join(process.cwd(), "acp/test/mock-acp-agent.mjs"), mock);
+			chmodSync(mock, 0o700);
 			const { id, providerId } = await client.root(async (ctx) => {
 				const ws = await ctx.get(Workspace, { workspace: store.pi });
 				try {
@@ -109,11 +122,7 @@ printf '%s\\n' '[{"id":9532,"full_name":"example/shop-portal","visibility":"priv
 							name: harness,
 							input: {
 								harness,
-								binaryPath: join(
-									process.cwd(),
-									"acp/test",
-									harness === "antigravity" ? "mock-acp-agent.mjs" : "mock-vibe-agent.mjs",
-								),
+								binaryPath: mock,
 							},
 						},
 						ctx,
@@ -221,8 +230,25 @@ printf '%s\\n' '[{"id":9532,"full_name":"example/shop-portal","visibility":"priv
 			await browser.wait(`document.querySelector('[data-acp-extras]').offsetHeight>0`);
 			await browser.click("[data-acp-open-handoff]");
 			await browser.wait(`document.querySelector('[data-acp-handoff] textarea')?.value.includes('@roam')`);
-			await browser.click("[data-acp-handoff] button:last-child");
+			await browser.click("[data-acp-handoff] button[aria-pressed=false]");
+			await browser.wait(`document.querySelector('[data-acp-handoff] input[type=text]')`);
+			await browser.click("[data-acp-close-handoff]");
 			await browser.wait(`!document.querySelector('[data-acp-handoff]')`);
+			await browser.click('[aria-label="Composer tools"]');
+			const home = process.env.HOME;
+			try {
+				process.env.HOME = folder;
+				await browser.click("[data-acp-local-open]");
+				await browser.wait(`document.querySelector('[data-acp-local]')`);
+				assert.equal(await browser.evaluate(`document.querySelector('[data-acp-send]').disabled`), true);
+				await browser.click("[data-acp-local] label:last-of-type input");
+				await browser.wait(`!document.querySelector('[data-acp-send]').disabled`);
+				await browser.click("[data-acp-local] button");
+				await browser.wait(`!document.querySelector('[data-acp-local]')`);
+			} finally {
+				if (home === undefined) delete process.env.HOME;
+				else process.env.HOME = home;
+			}
 			await browser.click('[aria-label="Composer tools"]');
 			await browser.click("[data-acp-github-open]");
 			await browser.wait(`document.querySelector('[data-acp-github] input[type=password]')`);

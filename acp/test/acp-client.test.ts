@@ -446,9 +446,9 @@ describe("AcpSupervisor with Mistral Vibe (ACP v1) mock profile", () => {
 });
 
 describe("Real CLI unauthenticated initialize handshakes", () => {
-	it("completes unauthenticated ACP v1 initialize against installed agy (1.6.1)", async () => {
+	it("completes unauthenticated ACP v1 initialize against installed agy (1.6.1)", async (t) => {
 		const agyBin = "/data/home/.local/bin/agy";
-		if (!existsSync(agyBin)) return;
+		if (!existsSync(agyBin)) return t.skip("Optional fixture installation absent");
 		const profileDir = path.join(scratchRoot, "real-agy-probe");
 		mkdirSync(profileDir, { recursive: true, mode: 0o700 });
 		const spec = buildAcpSpawnSpec({ harness: "antigravity", binaryPath: agyBin, profileDir });
@@ -465,9 +465,9 @@ describe("Real CLI unauthenticated initialize handshakes", () => {
 		}
 	});
 
-	it("completes unauthenticated ACP v1 initialize against installed vibe-acp (3.2.7)", async () => {
+	it("completes unauthenticated ACP v1 initialize against installed vibe-acp (3.2.7)", async (t) => {
 		const vibeBin = "/data/home/.local/bin/vibe-acp";
-		if (!existsSync(vibeBin)) return;
+		if (!existsSync(vibeBin)) return t.skip("Optional fixture installation absent");
 		const profileDir = path.join(scratchRoot, "real-vibe-probe");
 		mkdirSync(profileDir, { recursive: true, mode: 0o700 });
 		const spec = buildAcpSpawnSpec({ harness: "mistral-vibe", binaryPath: vibeBin, profileDir });
