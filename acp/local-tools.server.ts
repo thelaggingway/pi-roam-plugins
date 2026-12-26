@@ -2,6 +2,7 @@ import { realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import {
+	BACKGROUND_CONTEXT,
 	type Caller,
 	type Ctx,
 	callerKeyOf,
@@ -9,6 +10,7 @@ import {
 	type PiRoamPrincipal,
 	ShareList,
 	type WorkspaceId,
+	withAbortSignal,
 } from "@earendil-works/pi-roam/v1";
 import { OwnerAccess, Things } from "@earendil-works/pi-roam/v1/server";
 import { defaultBinaryForHarness } from "./acp/harness.ts";
@@ -132,4 +134,61 @@ export async function requirePrivateLocal(
 		closed = true;
 		await Promise.all([watch.stop(), current.stop()]);
 	};
+}
+
+// A remembered grant is authorization metadata, never a credential or a client-supplied
+// environment. Keep watching effective access even with no composer open between turns.
+export type LocalGrant = {
+	id: string;
+	person: string;
+	binding: string;
+	names: string[];
+	machineFile: boolean;
+	abort: AbortController;
+};
+export async function monitorGrant(
+	host: import("@earendil-works/pi-roam/v1").Host<PiRoamPrincipal>,
+	workspace: WorkspaceId,
+	thing: AcpSessionId,
+	grant: LocalGrant,
+	retain: (ctx: Ctx<PiRoamPrincipal>) => Promise<unknown>,
+	drop: () => void,
+) {
+	const ready = Promise.withResolvers<void>();
+	const signal = grant.abort.signal;
+	const ended = () => {
+		ready.reject(deny());
+		drop();
+	};
+	void host
+		.root(
+			async (ctx) => {
+				await retain(ctx);
+				const shares = await ctx.get(ShareList, { workspace, thing });
+				const watch = await shares.list.watch(ctx);
+				const rows = watch.value.rows;
+				const sole = rows[0];
+				if (
+					rows.length !== 1 ||
+					!sole?.owner ||
+					sole.party.kind !== "person" ||
+					sole.party.person !== grant.person ||
+					signal.aborted
+				)
+					throw deny();
+				watch.start(async (event) => {
+					if (
+						event.kind === "failed" ||
+						event.retired ||
+						JSON.stringify(event.value.rows) !== JSON.stringify(rows)
+					)
+						drop();
+				});
+				ready.resolve();
+				await watch.closed;
+			},
+			withAbortSignal(signal, BACKGROUND_CONTEXT),
+		)
+		.then(ended, ended);
+	await ready.promise;
 }

@@ -133,17 +133,61 @@ it("private signed-in owner only: host fixture on new and resume, stale approval
 			const confirmed = await turn;
 			assert.ok(confirmed.transcript.at(-1)!.text.includes(dest.requestId));
 			await assert.rejects(parent.decide!({ id: p.id, allow: true, requestId: dest.requestId }, ctx));
+			const mode = await parent.localMode!.watch(ctx);
+			await parent.keepLocal!(await review(), ctx);
+			const readMode = async (enabled: boolean) => {
+				for (let i = 0; i < 60 && !!parent.localMode!.value !== enabled; i++) await wait(25);
+				assert.equal(!!parent.localMode!.value, enabled);
+				return parent.localMode!.value;
+			};
+			const threadLocal = (await readMode(true))!.id;
+			for (let i = 0; i < 2; i++)
+				assert.match((await parent.prompt!({ text, threadLocal }, ctx)).transcript.at(-1)!.text, /fixture=host/);
+			assert.match((await parent.prompt!({ text }, ctx)).transcript.at(-1)!.text, /fixture=isolated/);
+			await assert.rejects(v.prompt!({ text, threadLocal }, ctx));
+			await srv.host.root(
+				async (unsigned) => {
+					const ref = await unsigned.get(AcpSessionKind.contract, { workspace: pi, thing });
+					await assert.rejects(ref.prompt!({ text, threadLocal }, unsigned));
+				},
+				context,
+				{ principal: alice },
+			);
+			const current = await parent.session!.watch(ctx);
+			try {
+				const busy = parent.prompt!({ text: "HANG_FOR_CANCEL", threadLocal }, ctx).catch(() => undefined);
+				for (let i = 0; i < 100 && !parent.session!.value.pendingPermission; i++) await wait(40);
+				assert.ok(parent.session!.value.pendingPermission);
+				await parent.disableLocal!({ id: threadLocal }, ctx);
+				await Promise.race([
+					busy,
+					wait(4000, undefined, { ref: false }).then(() => {
+						throw new Error("Turn off did not stop active local work");
+					}),
+				]);
+			} finally {
+				await current.stop();
+			}
+
+			await readMode(false);
+			await assert.rejects(parent.prompt!({ text, threadLocal }, ctx));
+			assert.match((await parent.prompt!({ text }, ctx)).transcript.at(-1)!.text, /fixture=isolated/);
 			const changed = await review();
 			chmodSync(agy, 0o777);
 			await assert.rejects(send(changed));
 			chmodSync(agy, 0o700);
+			await parent.keepLocal!(await review(), ctx);
+			const previous = (await readMode(true))!.id;
 			const pending = await review();
 			const other = await person(srv, { name: "Other" }, context);
 			const party = { kind: "person" as const, person: other.person };
 			await ws.setRole!({ thing, party, role: "viewer" }, ctx);
+			await readMode(false);
+			await mode.stop();
 			await assert.rejects(send(pending));
 			await assert.rejects(review());
 			await ws.unsetRole!({ thing, party }, ctx);
+			await assert.rejects(parent.prompt!({ text, threadLocal: previous }, ctx));
 			const local = await review();
 			const watch = await parent.session!.watch(ctx);
 			try {

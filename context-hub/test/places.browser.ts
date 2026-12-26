@@ -243,7 +243,15 @@ printf '%s\\n' '[{"id":9532,"full_name":"example/shop-portal","visibility":"priv
 				assert.equal(await browser.evaluate(`document.querySelector('[data-acp-send]').disabled`), true);
 				await browser.click("[data-acp-local] label:last-of-type input");
 				await browser.wait(`!document.querySelector('[data-acp-send]').disabled`);
-				await browser.click("[data-acp-local] button");
+				await browser.click("[data-acp-keep-local]");
+				await browser.wait(`document.querySelector('[data-acp-thread-local]')`);
+				await page.open(`/-/acp/${id}/${store.pi}?app=ascend.app`);
+				await browser.wait(`document.querySelector('${input}')`);
+				await browser.wait(`document.querySelector('[data-acp-thread-local]')`);
+				await browser.click("[data-acp-thread-local] button");
+				await browser.wait(`!document.querySelector('[data-acp-thread-local]')`);
+				if (!(await browser.evaluate(`document.querySelector('${input}').value.length`)))
+					await browser.type(input, "test");
 				await browser.wait(`!document.querySelector('[data-acp-local]')`);
 			} finally {
 				if (home === undefined) delete process.env.HOME;

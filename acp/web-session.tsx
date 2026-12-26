@@ -38,7 +38,7 @@ import { Handoff } from "./handoff.tsx";
 import { SessionSheet } from "./session-sheet.tsx";
 import styles from "./web.module.css";
 
-export const SESSION_READ = ["session"] as const;
+export const SESSION_READ = ["session", "localMode"] as const;
 
 const EMPTY_PROVIDER_ROWS: readonly { readonly thing: string; readonly name: string }[] = [];
 
@@ -126,7 +126,7 @@ function Session({
 	workspace,
 	draftKey,
 }: ThingViewProps<typeof AcpSessionKind, typeof SESSION_READ> & { draftKey: string }) {
-	const { session } = held.data;
+	const { session, localMode } = held.data;
 	const connection = useRegistry(PageConnection);
 	const offline = connection !== undefined && connection !== "connected";
 	const [local, setLocal] = useState<{
@@ -149,6 +149,13 @@ function Session({
 	}
 	const [github, setGithub] = useState(false);
 	const githubSecret = useRef<HTMLInputElement>(null);
+	// Another tab may have enabled local mode. Do not combine it with a stale one-shot selection.
+	useLayoutEffect(() => {
+		if (localMode) {
+			setLocal(undefined);
+			setGithub(false);
+		}
+	}, [localMode]);
 	const [sharing, setSharing] = useState(false);
 	const [handoff, setHandoff] = useState(false);
 	const [delegate, setDelegate] = useState(false);
@@ -364,6 +371,7 @@ function Session({
 				operate.prompt(
 					{
 						...payload,
+						...(localMode ? { threadLocal: localMode.id } : {}),
 						...(local
 							? { local: { receipt: local.receipt, names: local.names, machineFile: local.machineFile } }
 							: {}),
@@ -502,9 +510,29 @@ function Session({
 						</button>
 					</output>
 				)}
-			{local && operate && (
+			{localMode && operate && (
+				<section className={styles.approvalBar} data-acp-thread-local="">
+					<strong>Local tools on · this thread</strong>
+					<span>
+						Owner sends only · queued messages are isolated
+						{localMode.names.length ? ` · MCP: ${localMode.names.join(", ")}` : ""}
+					</span>
+					<button
+						className={styles.action}
+						type="button"
+						disabled={localAction.pending || offline}
+						onClick={async () => {
+							const r = await localAction.run((ctx) => operate.disableLocal({ id: localMode.id }, ctx));
+							if (r.kind === "failed") setNotice(r.error);
+						}}
+					>
+						{busy ? "Turn off and stop local work" : "Turn off"}
+					</button>
+				</section>
+			)}
+			{local && !localMode && operate && (
 				<section className={styles.approvalBar} data-acp-local="">
-					<strong>Local tools · next send only</strong>
+					<strong>Local tools · choose how long</strong>
 					<span>
 						{local.binary} in {session.folder}
 					</span>
@@ -553,11 +581,33 @@ function Session({
 							checked={local.confirmed}
 							onChange={(e) => setLocal({ ...local, confirmed: e.target.checked })}
 						/>
-						Allow host account access for this send
+						Allow host account access for the next send, or keep it on below
 					</label>
 					<button type="button" className={styles.action} disabled={reading} onClick={() => setLocal(undefined)}>
 						Use isolated mode
 					</button>
+					<button
+						type="button"
+						data-acp-keep-local=""
+						className={styles.action}
+						disabled={!local.confirmed || reading || busy || offline}
+						onClick={async () => {
+							const r = await localAction.run((ctx) =>
+								operate.keepLocal(
+									{ receipt: local.receipt, names: local.names, machineFile: local.machineFile },
+									ctx,
+								),
+							);
+							if (r.kind === "done") setLocal(undefined);
+							else if (r.kind === "failed") setNotice(r.error);
+						}}
+					>
+						Keep on for this thread
+					</button>
+					<span>
+						Applies to your manual sends until turned off, sharing changes, or the service reloads. Turning off
+						stops active local work.
+					</span>
 				</section>
 			)}
 			{github && operate && (
@@ -786,7 +836,7 @@ function Session({
 									type="button"
 									data-acp-local-open=""
 									className={styles.action}
-									disabled={!!local || reading || busy || offline || github || handoff}
+									disabled={!!localMode || !!local || reading || busy || offline || github || handoff}
 									onClick={() => {
 										setExtras(false);
 										void reviewLocal();
@@ -800,7 +850,7 @@ function Session({
 									type="button"
 									data-acp-github-open=""
 									className={styles.action}
-									disabled={!!local || reading || busy || offline || delegate || handoff}
+									disabled={!!localMode || !!local || reading || busy || offline || delegate || handoff}
 									aria-pressed={github}
 									onClick={() => {
 										setGithub(!github);

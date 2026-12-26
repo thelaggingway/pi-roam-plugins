@@ -340,6 +340,7 @@ export const AcpSessionKind = acpPlugin.thing("session", {
 	input: AcpSessionInput,
 	state: {
 		session: AcpSessionState,
+		localMode: union([obj({ id: str(), names: arr(str()) }), nul()]),
 		summary: obj({ harness: AcpHarness, folder: str(), model: str(), status: AcpSessionStatus, updatedAt: int() }),
 	},
 	methods: {
@@ -349,6 +350,7 @@ export const AcpSessionKind = acpPlugin.thing("session", {
 				text: str({ min: 1, max: maxPrompt }),
 				images: opt(arr(AcpImage, { max: maxFiles })),
 				delegate: opt(bool()),
+				threadLocal: opt(str({ min: 1, max: 80 })),
 				local: opt(obj({ ...localSelection, receipt: str({ max: 80 }) })),
 				/** Ephemeral, explicitly supplied by the provider owner. Never copy to session or prompt text. */
 				githubToken: opt(str({ min: 1, max: 255 })),
@@ -367,6 +369,8 @@ export const AcpSessionKind = acpPlugin.thing("session", {
 			obj({ session: str({ max: 36 }), text: str({ min: 1, max: 20000 }), requestId: str({ max: 36 }) }),
 			obj({ status: oneOf("accepted", "denied", "unknown"), requestId: str() }),
 		),
+		keepLocal: method(obj({ ...localSelection, receipt: str({ max: 80 }) }), nul()),
+		disableLocal: method(obj({ id: str({ max: 80 }) }), nul()),
 		localReview: method(
 			obj(localSelection),
 			obj({
@@ -419,7 +423,7 @@ export const AcpSessionKind = acpPlugin.thing("session", {
 		fork: method(obj({}), obj({ acpSessionId: str() })),
 	},
 	ticks: {
-		read: { label: messages.message("tickRead"), gives: ["session", "summary"], atLeast: viewer },
+		read: { label: messages.message("tickRead"), gives: ["session", "summary", "localMode"], atLeast: viewer },
 		stop: { label: messages.message("tickStop"), gives: ["read", "cancel"], atLeast: viewer },
 		operate: {
 			label: messages.message("tickOperate"),
@@ -430,6 +434,8 @@ export const AcpSessionKind = acpPlugin.thing("session", {
 				"reviewExisting",
 				"sendExisting",
 				"localReview",
+				"keepLocal",
+				"disableLocal",
 				"proposals",
 				"decide",
 				"respondPermission",

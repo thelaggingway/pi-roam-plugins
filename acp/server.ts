@@ -55,7 +55,7 @@ import { ExistingHandoffs, launch } from "./delegate.server.ts";
 import { AcpInbox } from "./inbox.server.ts";
 import { AcpApprovalRequest } from "./inbox.ts";
 import { openLocalRoam } from "./local-roam.server.ts";
-import { localExecutable, requirePrivateLocal } from "./local-tools.server.ts";
+import { type LocalGrant, localExecutable, monitorGrant, requirePrivateLocal } from "./local-tools.server.ts";
 import { messages } from "./messages.ts";
 import { Delegation } from "./orchestration.server.ts";
 import { acpPlugin } from "./plugin.ts";
@@ -120,6 +120,18 @@ export default defineFacet((host, self) => {
 	const teams = new Map<string, Delegation>();
 	const localTurns = new Map<string, { person: string; revoke: () => void }>();
 	const receipts = new Map<string, { expires: number; binding: string; receipt: string; signIn: string }>();
+	const grants = new Map<string, LocalGrant>();
+	const observers = new Map<string, Set<() => void>>();
+	function notify(id: string) {
+		for (const cb of observers.get(id) ?? []) cb();
+	}
+	function forget(id: string, grant = grants.get(id)) {
+		if (!grant || grants.get(id) !== grant) return;
+		grants.delete(id);
+		grant.abort.abort();
+		localTurns.get(id)?.revoke();
+		notify(id);
+	}
 	const prompting = new Set<string>();
 	const inbox = new AcpInbox({
 		store: () => activeStore,
@@ -215,6 +227,7 @@ export default defineFacet((host, self) => {
 					activeStore = undefined;
 				}
 				activeRuntimeHost = undefined;
+				for (const id of grants.keys()) forget(id);
 				for (const group of teams.values()) group.close();
 				teams.clear();
 				inbox.close();
@@ -857,6 +870,8 @@ export default defineFacet((host, self) => {
 			}
 		},
 		deleted: async (thing, ctx) => {
+			forget(thing);
+			receipts.delete(thing);
 			teams.get(thing)?.close();
 			teams.delete(thing);
 			await supervisor.closeSession(thing);
@@ -870,6 +885,21 @@ export default defineFacet((host, self) => {
 		implement: ({ thing, workspace, caller, self: objSelf }) => {
 			const store = objSelf.get(AcpStore, {});
 			const bridge = objSelf.get(AcpHostBridge, {});
+			const revision = objSelf.writable(0);
+			const refresh = () => revision.set(revision.value + 1);
+			objSelf.open(
+				async () => {
+					const callbacks = observers.get(thing) ?? new Set<() => void>();
+					callbacks.add(refresh);
+					observers.set(thing, callbacks);
+					refresh();
+				},
+				() => {
+					const callbacks = observers.get(thing);
+					callbacks?.delete(refresh);
+					if (!callbacks?.size) observers.delete(thing);
+				},
+			);
 			const rowWatch = objSelf.liveQuery(store.sessions.one, { thing }, { first: 1 });
 
 			const loadSessionAndProvider = async (
@@ -924,7 +954,7 @@ export default defineFacet((host, self) => {
 					machineFile: selection.machineFile,
 				};
 				const mcp = access.names.length ? reviewSharedMcp(access) : { servers: [], digest: "" };
-				const binding = JSON.stringify([
+				const stable = JSON.stringify([
 					thing,
 					provider.thing,
 					provider.ownerPerson,
@@ -934,12 +964,17 @@ export default defineFacet((host, self) => {
 					provider.binaryPath,
 					binary,
 					state.folder,
-					state.acpSessionId,
-					state.updatedAt,
+
 					mcp.digest,
 					access.machineFile,
 				]);
-				return { binary, access, mcp, binding };
+				return {
+					binary,
+					access,
+					mcp,
+					stable,
+					binding: JSON.stringify([stable, state.acpSessionId, state.updatedAt]),
+				};
 			}
 			const handoffOwner = async (ctx: Ctx<PiRoamPrincipal>) => {
 				const denied = () => forbidden("Only the signed-in ACP provider owner can send to a Pi thread.");
@@ -962,6 +997,13 @@ export default defineFacet((host, self) => {
 					objSelf.derive([rowWatch], ([page]) => {
 						const { harness, folder, model, status, updatedAt } = page.rows[0]?.session ?? emptySessionState();
 						return { harness, folder, model, status, updatedAt };
+					}),
+				localMode: () =>
+					objSelf.derive([revision], () => {
+						const grant = grants.get(thing);
+						return grant && caller.kind === "person" && caller.person === grant.person
+							? { id: grant.id, names: grant.names }
+							: null;
 					}),
 				session: () => objSelf.derive([rowWatch], ([page]) => page.rows[0]?.session ?? emptySessionState()),
 				reviewExisting: async (input, ctx) => handoffs.review(ctx, await handoffOwner(ctx), input),
@@ -992,6 +1034,63 @@ export default defineFacet((host, self) => {
 						machine,
 					);
 					return child.id;
+				},
+				disableLocal: async ({ id }, ctx) => {
+					const { person } = await handoffOwner(ctx);
+					const grant = grants.get(thing);
+					if (grant?.person === person && grant.id === id) forget(thing, grant);
+					return null;
+				},
+				keepLocal: async (selection, ctx) => {
+					const { person, signIn } = await handoffOwner(ctx);
+					const { provider, state } = await loadSessionAndProvider(ctx, { verifyFolder: true });
+					await requirePrivateLocal(ctx, caller, workspace, thing, provider);
+					const saved = receipts.get(thing);
+					const runtime = activeRuntimeHost?.();
+					const { binding, stable } = localSnapshot(provider, state, selection);
+					if (
+						!runtime ||
+						!saved ||
+						saved.receipt !== selection.receipt ||
+						saved.binding !== binding ||
+						saved.signIn !== signIn ||
+						saved.expires <= Date.now() ||
+						grants.has(thing) ||
+						prompting.has(thing) ||
+						state.status !== "idle"
+					)
+						throw forbidden("Review local tools again.");
+					receipts.delete(thing);
+					const grant: LocalGrant = {
+						id: randomUUID(),
+						person,
+						binding: stable,
+						names: selection.names,
+						machineFile: selection.machineFile,
+						abort: new AbortController(),
+					};
+					let lost = false;
+					try {
+						await monitorGrant(
+							runtime,
+							workspace,
+							thing,
+							grant,
+							(ctx) => ctx.get(AcpHostBridge, {}),
+							() => {
+								lost = true;
+								forget(thing, grant);
+							},
+						);
+						if (lost || grants.has(thing) || prompting.has(thing) || ctx.abortSignal?.aborted)
+							throw forbidden("Local review changed.");
+						grants.set(thing, grant);
+						notify(thing);
+						return null;
+					} catch (err) {
+						grant.abort.abort();
+						throw err;
+					}
 				},
 				localReview: async (selection, ctx) => {
 					const { signIn } = await handoffOwner(ctx);
@@ -1050,7 +1149,7 @@ export default defineFacet((host, self) => {
 					});
 					return null;
 				},
-				prompt: async ({ text, images, delegate, githubToken, local }, ctx) => {
+				prompt: async ({ text, images, delegate, githubToken, local: once, threadLocal }, ctx) => {
 					if (prompting.has(thing)) throw invalid("args", "A prompt is already in progress.");
 					prompting.add(thing);
 					let group: Delegation | undefined;
@@ -1062,19 +1161,31 @@ export default defineFacet((host, self) => {
 							verifyFolder: true,
 						});
 						let runtimeCfgForTurn = runtimeCfg;
+						const grant = threadLocal ? grants.get(thing) : undefined;
+						if (
+							threadLocal &&
+							(!grant ||
+								grant.id !== threadLocal ||
+								once ||
+								caller.kind !== "person" ||
+								caller.person !== grant.person)
+						)
+							throw forbidden("Local tools are off. Review again.");
+						const local = grant ?? once;
 						if (local) {
 							if (githubToken !== undefined || caller.kind !== "person" || state.status !== "idle")
 								throw forbidden("Local tools require a dedicated idle turn.");
 							const saved = receipts.get(thing);
 							if (
-								!saved ||
-								ctx.principal?.kind !== "person" ||
-								saved.signIn !== ctx.principal.signIn ||
-								saved.receipt !== local.receipt ||
-								saved.expires <= Date.now()
+								!grant &&
+								(!saved ||
+									ctx.principal?.kind !== "person" ||
+									saved.signIn !== ctx.principal.signIn ||
+									saved.receipt !== once?.receipt ||
+									saved.expires <= Date.now())
 							)
 								throw forbidden("Review local tools again.");
-							receipts.delete(thing);
+							if (!grant) receipts.delete(thing);
 							let revoked = false;
 							const revoke = () => {
 								revoked = true;
@@ -1085,8 +1196,19 @@ export default defineFacet((host, self) => {
 							stopWatch = await requirePrivateLocal(ctx, caller, workspace, thing, provider, revoke);
 							localTurns.set(thing, { person: caller.person, revoke });
 							const check = () => {
-								if (revoked || localSnapshot(provider, state, local).binding !== saved.binding)
-									throw forbidden("Local approval revoked or configuration changed.");
+								try {
+									const current = localSnapshot(provider, state, local);
+									if (
+										revoked ||
+										(grant
+											? grants.get(thing) !== grant || current.stable !== grant.binding
+											: current.binding !== saved?.binding)
+									)
+										throw forbidden("Local approval revoked or configuration changed.");
+								} catch (err) {
+									if (grant) forget(thing, grant);
+									throw err;
+								}
 							};
 							check();
 							await supervisor.closeSession(thing);
