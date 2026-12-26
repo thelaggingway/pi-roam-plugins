@@ -6,6 +6,13 @@ I’m an InstaBox Ambassador in a personal capacity and receive compute credits.
 
 Standalone, zero-fork Pi Roam 1.10.0 execution-machine provider plugin (`fleet.instabox`) that registers InstaBox cloud sandboxes as first-class Pi Roam execution machines (`Machine` v1) while keeping model workers, OAuth tokens, Bifrost keys, and Durable session stores strictly on the Pi Roam host.
 
+## Native Pi child placement
+
+- In Ascend Home, New or a nested New session, choose **Run in InstaBox VM**. A dedicated box is for one thread. For trusted collaborators, choose **New shared VM · Git worktree** from a snapshot with a committed repo, or select an existing shared machine. Specify the absolute checkout root at or below the configured VM workspace (normally `/data/workspace`). Its parent must be writable. Files on the host are not copied.
+- In a host-side ACP thread, use **Delegate** and approve a native Pi preset or **Send to Pi** and select a new native thread. Choose a dedicated box, create a shared VM from the Fleet default snapshot, or reuse a shared VM. The ACP program stays on the host; these controls do not require Local tools or forward host credentials to the VM. Review Fleet's snapshot and any configured VM secrets separately.
+- In an exclusive owner Pi session, use `fleet_instabox__create_box` for a dedicated machine. On a shared VM use `fleet_instabox__prepare_worktree` once per child with its machine ID and optional VM repo path. Use the returned machine and folder as a private session’s folder location with `pi__sessions__session__make`. An agent needs live Work permission and exclusive ownership, rechecked during preparation. No automatic fallback to host or main checkout.
+- Each worktree starts at committed HEAD on its own `pi/<uuid>` branch. This separates edits, **not** permissions, processes or secrets. Use dedicated boxes for independent trust boundaries. Worktrees persist; review changes and remove finished checkouts with Git before requesting VM cleanup. If a launch fails or is revoked mid-flight, check Fleet, sessions and `git worktree list` before retrying: a paid machine or checkout may already exist.
+
 ## Inline machine references
 
 With Context Hub enabled, type `@instabox` or at least two characters of a registered machine name in Pi or ACP. Choose the **InstaBox devices** result. For example, **Sleeping Box** inserts `@instabox:sleeping-box`. The owner-only picker reads the Pi directory, not a remote cloud inventory. A VM not registered in Pi won't appear. Hidden registrations are excluded. Names that normalize to the same slug or have no usable slug get a Pi thing ID suffix. Renaming a machine can change its reference.

@@ -148,7 +148,7 @@ export const InstaboxAccess = instaboxPlugin.local("access", {
 			obj({ machine: InstaboxMachineId, input: InstaboxMachineInput, idempotencyKey: opt(str()) }),
 			nul(),
 		),
-		wake: method(obj({ machine: InstaboxMachineId }), CloudState),
+		wake: method(obj({ machine: InstaboxMachineId, ifSleeping: opt(bool()) }), CloudState),
 		pause: method(obj({ machine: InstaboxMachineId }), CloudState),
 		refresh: method(obj({ machine: InstaboxMachineId }), CloudState),
 		bindSession: method(obj({ machine: InstaboxMachineId, sessionId: str() }), str()),
@@ -724,9 +724,10 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>): void {
 					return null;
 				}),
 
-			wake: async ({ machine }, ctx) =>
+			wake: async ({ machine, ifSleeping }, ctx) =>
 				withMachineLock(machine, async () => {
 					const row = await requireRow(machine, ctx);
+					if (ifSleeping && row.cloudState === "running") return "running" as const;
 					if (row.cloudState === "quarantined") {
 						throw new ChordError({
 							code: "unavailable",

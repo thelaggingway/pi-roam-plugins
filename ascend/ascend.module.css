@@ -3725,3 +3725,22 @@ html:not([data-ascend-shell]) .appearance {
 	font: inherit;
 	resize: vertical;
 }
+
+.homeEnvSwitch button:disabled {
+	cursor: not-allowed;
+	opacity: 0.68;
+}
+
+fieldset.instaboxOptionsRow {
+	border: 0;
+	margin: 0;
+	padding: 0;
+	min-width: 0;
+}
+.instaboxOptionsRow small {
+	flex-basis: 100%;
+	color: var(--semantic-color-text-secondary);
+}
+.instaboxOptionsRow .instaboxSelect {
+	max-width: 100%;
+}

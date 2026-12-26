@@ -8,7 +8,16 @@
 //      owner's exclusive parent thread can provision dedicated (or shared) InstaBox VMs and launch child
 //      threads directly inside them via `pi__sessions__session__make`.
 
-import { arr, BACKGROUND_CONTEXT, contribute, defineFacet, obj, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import {
+	arr,
+	BACKGROUND_CONTEXT,
+	contribute,
+	defineFacet,
+	obj,
+	opt,
+	str,
+	type WorkspaceId,
+} from "@earendil-works/pi-roam/v1";
 import { conversationKey } from "@earendil-works/pi-roam/v1/harness";
 import {
 	Connection,
@@ -58,7 +67,7 @@ type TrackedLease = {
 const fleetNamespace = {
 	name: "fleet_instabox",
 	description:
-		'Manage InstaBox cloud VMs for the owner\'s exclusive sessions. Call `fleet_instabox__create_box` to spin up a fresh dedicated VM (default `universal`, or pass `shared: true` for multi-thread/worktree sharing), then launch a child thread on it with `pi__sessions__session__make` using `location: { kind: "folder", location: { machine, folder } }`.',
+		'Manage InstaBox cloud VMs for the owner\'s exclusive sessions. Call `fleet_instabox__create_box` to spin up a fresh dedicated VM (default `universal`, or pass `shared: true` for multi-thread/worktree sharing), for shared VMs use fleet_instabox__prepare_worktree once per child on a committed VM repo, then launch a child thread on it with `pi__sessions__session__make` using `location: { kind: "folder", location: { machine, folder } }`.',
 };
 
 const fleetTools = [
@@ -79,12 +88,27 @@ const fleetTools = [
 		name: "fleet_instabox__create_box",
 		scope: "main",
 		description:
-			"Provision a fresh InstaBox VM (defaults to `universal` template, dedicated 1-box-per-thread; pass `shared: true` to allow multiple/child threads on one box). Returns `{ machine, folder, ... }` ready for `pi__sessions__session__make`.",
+			"Provision a fresh InstaBox VM (defaults to `universal` template, dedicated 1-box-per-thread; pass `shared: true` to allow multiple/child threads on one box). Returns `{ machine, folder, ... }`. For shared boxes prepare a separate child folder with `fleet_instabox__prepare_worktree` before creating each session.",
 		parameters: AgentCreateBoxInput,
 		structuredOutputSchema: AgentBoxSummary,
 		execute: async (args, _api, context) => {
 			const box = await chord(async (ctx) => (await ctx.get(InstaboxAgentFleet, {})).createBox(args, ctx), context);
 			return answered(box);
+		},
+	}),
+	defineTool({
+		name: "fleet_instabox__prepare_worktree",
+		scope: "main",
+		description:
+			"Create one unique Git branch and worktree for a native Pi child on an explicitly shared VM. May wake it. Repo defaults to its configured workspace, must already contain a commit. Pass returned machine and folder to pi__sessions__session__make. Only share between trusted threads.",
+		parameters: obj({ machine: InstaboxMachineId, repo: opt(str({ max: 4096 })) }),
+		structuredOutputSchema: obj({ machine: InstaboxMachineId, folder: str() }),
+		execute: async ({ machine, repo }, _api, context) => {
+			const folder = await chord(
+				async (ctx) => (await ctx.get(InstaboxAgentFleet, {})).prepareWorktree({ machine, repo: repo ?? "" }, ctx),
+				context,
+			);
+			return answered({ machine, folder });
 		},
 	}),
 	defineTool({

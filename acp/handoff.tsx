@@ -3,9 +3,10 @@ import { useAction, useLinks } from "@earendil-works/pi-roam/v1/web";
 import { usePreference } from "@earendil-works/pi-roam/v1/web/preferences";
 import { useState } from "react";
 import { isAcp, Presets } from "../composer/presets.ts";
-import type { AcpTranscriptItem } from "./contract.ts";
+import type { AcpTranscriptItem, PiPlacement } from "./contract.ts";
 import { existingSession } from "./existing.ts";
 import { excerpt } from "./operator.ts";
+import { incomplete, Placement } from "./placement.tsx";
 import type { AcpSessionOperate } from "./session-sheet.tsx";
 import styles from "./web.module.css";
 
@@ -29,6 +30,7 @@ export function Handoff({
 	const [alias, select] = useState("");
 	const target = presets.find((p) => p.alias === alias);
 	const [text, edit] = useState(draft);
+	const [placement, place] = useState<PiPlacement>();
 	const [location, chooseLocation] = useState<string>();
 	const [added, mark] = useState(false);
 	const [created, setCreated] = useState("");
@@ -125,16 +127,21 @@ export function Handoff({
 				</>
 			) : (
 				<>
-					<p>Uses scratch unless selected below.</p>
-					<label>
-						<input
-							type="checkbox"
-							checked={location === folder}
-							disabled={locked}
-							onChange={(e) => chooseLocation(e.target.checked ? folder : undefined)}
-						/>{" "}
-						Work in this folder: {folder}
-					</label>
+					{location === undefined && <Placement value={placement} change={place} disabled={locked} />}
+					{!placement && (
+						<label>
+							<input
+								type="checkbox"
+								checked={location !== undefined}
+								disabled={locked}
+								onChange={(e) => chooseLocation(e.target.checked ? folder : undefined)}
+							/>{" "}
+							Work in this folder: {folder}
+							{location !== undefined && location !== folder && (
+								<strong>Folder changed. Uncheck to review again.</strong>
+							)}
+						</label>
+					)}
 					{!presets.length && <p>Save a native Pi model preset in Composer first.</p>}
 					<label>
 						Pi preset{" "}
@@ -180,11 +187,19 @@ export function Handoff({
 							<button
 								className={styles.action}
 								type="button"
-								disabled={!target || !text.trim() || text.length > 20000 || offline || action.pending}
+								disabled={
+									!target ||
+									invalid ||
+									incomplete(placement) ||
+									(location !== undefined && location !== folder)
+								}
 								onClick={async () => {
 									if (!target) return;
 									const res = await action.run((ctx) =>
-										operate.handoff({ target, text, ...(location === folder ? { folder } : {}) }, ctx),
+										operate.handoff(
+											{ target, text, placement, ...(location === folder ? { folder } : {}) },
+											ctx,
+										),
 									);
 									if (res.kind === "done") setCreated(res.value);
 								}}
@@ -228,7 +243,9 @@ export function Handoff({
 							: "delivery unknown. Check the thread before sending again."}
 				</output>
 			)}
-			{action.error && !receipt && <output>{action.error} Check existing threads before retrying.</output>}
+			{action.error && !receipt && (
+				<output>{action.error} Check existing threads and any selected Fleet resources before retrying.</output>
+			)}
 		</section>
 	);
 }

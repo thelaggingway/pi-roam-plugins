@@ -3,7 +3,7 @@
 // and a clean 3-tab mobile triage bar (Home / Feed / Session).
 
 import { Drawer } from "@earendil-works/elanor-react";
-import { PI_WORKSPACE, type SessionId, type ThingId, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import type { SessionId, ThingId, WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { CodingApp } from "@earendil-works/pi-roam/v1/coding";
 import {
 	type AppProps,
@@ -33,7 +33,7 @@ import {
 	ViewAgendaIcon,
 } from "@earendil-works/pi-roam/v1/web";
 import { useChrome } from "@earendil-works/pi-roam/v1/web/chrome";
-import { SessionFrame, SessionHere, StartComposer } from "@earendil-works/pi-roam/v1/web/coding";
+import { SessionFrame, SessionHere } from "@earendil-works/pi-roam/v1/web/coding";
 import { usePreference } from "@earendil-works/pi-roam/v1/web/preferences";
 import {
 	memo,
@@ -80,7 +80,7 @@ import { AscendApp } from "./contract.ts";
 import { type AscendView, type AscendViewProps, AscendViews } from "./contract.web.ts";
 import { type Asked, Dialogs } from "./dialogs.tsx";
 import { type FleetStatus, useFleetStatus } from "./fleet-status.tsx";
-import { AcpStartComposer, Home, Wallpaper } from "./home.tsx";
+import { AcpStartComposer, Home, SessionLauncher, Wallpaper } from "./home.tsx";
 import { HostResourcesButton } from "./host-resources.tsx";
 import {
 	appearanceVarsOf,
@@ -845,49 +845,24 @@ const SettingsView = memo(function SettingsView({
 });
 
 /** `/new/<session>`: nested under that one once it starts; also supports picking an ACP provider tab. */
-function NewSession({ shell: { go, pi, look, spot, sessionById, acpProviders, triage } }: { readonly shell: Shell }) {
-	const parent = sessionById.get(spot.piece[0]);
-	const nativePicker = useRef<NonNullable<AcpPickerBridge["nativePicker"]>["current"]>(null);
-	const [acpPick, setAcpPick] = useState<AcpLaunchPick>();
-	const bridge = useMemo<AcpPickerBridge>(
-		() => ({
-			nativePicker,
-			providers: acpProviders,
-			active: acpPick,
-			onPickAcp: (pick) => setAcpPick(pick),
-			onClearAcp: () => setAcpPick(undefined),
-		}),
-		[acpProviders, acpPick],
-	);
-	return pi === PI_WORKSPACE ? null : (
+function NewSession({ shell }: { readonly shell: Shell }) {
+	const id = shell.spot.piece[0];
+	const parent = shell.sessionById.get(id);
+	return (
 		<div className={`${styles.scroll} ${styles.start}`}>
-			<Wallpaper look={look} />
-			{parent === undefined ? null : (
-				<p className={styles.nestNote}>
-					It will be nested under <b>{parent.name}</b>.
-				</p>
+			<Wallpaper look={shell.look} />
+			{id !== undefined && parent === undefined ? (
+				<p className={styles.nestNote}>Parent session unavailable. Open it before starting a nested session.</p>
+			) : (
+				<>
+					{parent && (
+						<p className={styles.nestNote}>
+							It will be nested under <b>{parent.name}</b>.
+						</p>
+					)}
+					<SessionLauncher key={id ?? "new"} shell={shell} parent={parent} />
+				</>
 			)}
-			<AcpPickerBridgeContext.Provider value={bridge}>
-				{acpPick !== undefined ? (
-					<div className={styles.composer}>
-						<AcpStartComposer
-							onBack={() => setAcpPick(undefined)}
-							onPickChange={setAcpPick}
-							onStarted={(thing, workspace) => go(acpSpot(thing, workspace))}
-							pi={pi}
-							pick={acpPick}
-						/>
-					</div>
-				) : (
-					<StartComposer
-						onStarted={(session) => {
-							if (parent !== undefined) triage.set({ session, parent: parent.id });
-							go(sessionSpot(session));
-						}}
-						place={parent?.project ?? pi}
-					/>
-				)}
-			</AcpPickerBridgeContext.Provider>
 		</div>
 	);
 }

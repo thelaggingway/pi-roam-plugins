@@ -3,11 +3,12 @@
 
 import type { FacetHost, PiRoamPrincipal } from "@earendil-works/pi-roam/v1";
 import { admitOwner, thingServer } from "@earendil-works/pi-roam/v1/server";
-import { machineGone, machineStatus } from "@earendil-works/pi-roam/v1/server/environments";
+import { MachineConnections, machineGone, machineStatus } from "@earendil-works/pi-roam/v1/server/environments";
 import { controllerViewOf, InstaboxAccess, requireOwner, requireOwnerOrExclusiveOwnerAgent } from "./access.ts";
 import { InstaboxControllerKind, InstaboxMachineKind } from "./contract.ts";
 import { InstaboxController } from "./own.ts";
 import { asCleanupStatus, asCloudState, InstaboxStore } from "./store.ts";
+import { prepareThread } from "./thread.server.ts";
 
 /** Serves `InstaboxMachineKind`, `InstaboxControllerKind`, and `InstaboxController` on `host`. */
 export function serveInstaboxThings(host: FacetHost<PiRoamPrincipal>): void {
@@ -37,7 +38,8 @@ export function serveInstaboxThings(host: FacetHost<PiRoamPrincipal>): void {
 	// Execution machine thing kind (`implements: Machine`).
 	thingServer(host, InstaboxMachineKind, {
 		policy: { restrict: {} },
-		implement: ({ thing, caller, self }) => {
+		implement: ({ thing, workspace, caller, self }) => {
+			const connections = self.registry(MachineConnections);
 			const store = self.get(InstaboxStore, {});
 			const access = self.get(InstaboxAccess, {});
 			const row = store.machines.at(thing);
@@ -66,6 +68,10 @@ export function serveInstaboxThings(host: FacetHost<PiRoamPrincipal>): void {
 				problem: () => self.derive([problem], ([last]) => last.problem),
 
 				// Owner-only mutating lifecycle methods (never accessible to non-owners or agents with `work`!).
+				prepareThread: async (input, ctx) => {
+					await requireOwner(caller, ctx);
+					return prepareThread(ctx, connections.value, caller, workspace, thing, input);
+				},
 				wake: async (ctx) => {
 					await requireOwner(caller, ctx);
 					return access.wake({ machine: thing }, ctx);

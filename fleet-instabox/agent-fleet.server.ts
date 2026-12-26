@@ -3,11 +3,12 @@
 
 import { allow, constant, deny, type FacetHost, invalid, type PiRoamPrincipal } from "@earendil-works/pi-roam/v1";
 import { callerOfPrincipal, Things } from "@earendil-works/pi-roam/v1/server";
-import { reconnectMachine } from "@earendil-works/pi-roam/v1/server/environments";
+import { MachineConnections, reconnectMachine } from "@earendil-works/pi-roam/v1/server/environments";
 import { InstaboxAccess, requireOwnerOrExclusiveOwnerAgent } from "./access.ts";
 import { type InstaboxMachineId, type InstaboxMachineInput, InstaboxMachineKind } from "./contract.ts";
 import { type AgentBoxSummary, DEFAULT_WORKSPACE_DIR, InstaboxAgentFleet, SHARED_MULTI_SESSION } from "./own.ts";
 import { asCloudState, InstaboxStore, type StoredMachineRow } from "./store.ts";
+import { prepareThread } from "./thread.server.ts";
 
 const NOT_AGENT = deny("fleet.instabox: agent fleet API is only available to session agents");
 
@@ -31,10 +32,15 @@ export function serveAgentFleet(host: FacetHost<PiRoamPrincipal>): void {
 		InstaboxAgentFleet,
 		(_params, principal, _admitted, self) => {
 			const caller = callerOfPrincipal(principal);
+			const connections = self.registry(MachineConnections);
 			const store = self.get(InstaboxStore, {});
 			const access = self.get(InstaboxAccess, {});
 
 			return {
+				prepareWorktree: async ({ machine, repo }, ctx) => {
+					if (caller.kind !== "agent") throw invalid("args", "Only available to session agents.");
+					return prepareThread(ctx, connections.value, caller, caller.session, machine, { shared: true, repo });
+				},
 				listBoxes: async (ctx) => {
 					await requireOwnerOrExclusiveOwnerAgent(caller, ctx);
 					const rows = await store.listMachines(ctx);

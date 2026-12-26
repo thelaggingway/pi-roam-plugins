@@ -25,10 +25,12 @@ import {
 	SmartToyIcon,
 	useAction,
 	useHeld,
+	useMe,
 	usePreHold,
 	useRegistry,
 	useRolePlaces,
 	useTargetNames,
+	useThing,
 	useWorkspace,
 } from "@earendil-works/pi-roam/v1/web";
 import { StartComposer } from "@earendil-works/pi-roam/v1/web/coding";
@@ -40,6 +42,7 @@ import { AcpSessionKind } from "../acp/contract.ts";
 import {
 	INSTABOX_SIZE_PRESETS,
 	INSTABOX_TEMPLATE_PRESETS,
+	type InstaboxMachineId,
 	type InstaboxMachineInput,
 	InstaboxMachineKind,
 } from "../fleet-instabox/contract.ts";
@@ -51,6 +54,7 @@ import { type AcpSessionItem, acpHarnessLabel, acpStatusToState, isAcpAway } fro
 import styles from "./ascend.module.css";
 import type { SessionGroup } from "./contract.ts";
 import type { FleetBox } from "./fleet-status.tsx";
+import { boxProblem, type Placement, privatePlacement, validRepo } from "./instabox-placement.ts";
 import { leadingEmoji } from "./leading-emoji.ts";
 import { type Look, sanitizeWallpaperUrl } from "./look.ts";
 import { acpSpot, sessionSpot } from "./route.ts";
@@ -141,17 +145,13 @@ export function Wallpaper({ look }: { readonly look: Look }) {
 
 export function Home({ shell }: { readonly shell: Shell }) {
 	const preHold = usePreHold();
-	const { sessions, acpSessions, acpProviders, agents, fleet, look, go, pi, triage, views, setFilter, ask } = shell;
+	const { sessions, acpSessions, agents, look, go, pi, triage, views, setFilter, ask } = shell;
 	const [now] = useState(() => Date.now());
 	const [homeWindow, setHomeWindow] = useState<HomeWindow>("6h");
 	const [tab, setTab] = useState<HomeTab | undefined>();
 	const [showAllRows, setShowAllRows] = useState(false);
 	const [showAllSpaces, setShowAllSpaces] = useState(false);
 	const [confirmSweep, setConfirmSweep] = useState(false);
-	const nativePicker = useRef<NonNullable<AcpPickerBridge["nativePicker"]>["current"]>(null);
-	const [acpPick, setAcpPick] = useState<AcpLaunchPick>();
-	const [boxMode, setBoxMode] = useState(false);
-
 	const activePi = useMemo(
 		() => sessions.rows.filter((session) => !isAway(session, triage.of.get(session.id), now)),
 		[sessions.rows, triage.of, now],
@@ -335,17 +335,6 @@ export function Home({ shell }: { readonly shell: Shell }) {
 		return filterBulkEligibleSessions(older, "settle", triage.of, now, sessions.rows);
 	}, [windowMs, now, activePi, triage.of, sessions.rows]);
 
-	const bridge = useMemo<AcpPickerBridge>(
-		() => ({
-			nativePicker,
-			providers: acpProviders,
-			active: acpPick,
-			onPickAcp: (pick) => setAcpPick(pick),
-			onClearAcp: () => setAcpPick(undefined),
-		}),
-		[acpProviders, acpPick],
-	);
-
 	const emptyText: Record<HomeTab, string> = {
 		review: "Nothing waiting for review in this window.",
 		working: "No sessions are working right now.",
@@ -394,44 +383,7 @@ export function Home({ shell }: { readonly shell: Shell }) {
 							.
 						</p>
 					</header>
-					{fleet.controllerId !== undefined && acpPick === undefined ? (
-						<div className={styles.homeEnvSwitch} data-ascend-home-env="">
-							<button aria-pressed={!boxMode} onClick={() => setBoxMode(false)} type="button">
-								Standard
-							</button>
-							<button
-								aria-pressed={boxMode}
-								data-ascend-new-instabox=""
-								onClick={() => setBoxMode(true)}
-								type="button"
-							>
-								<ComputerIcon />
-								Run in InstaBox VM
-							</button>
-						</div>
-					) : null}
-					<AcpPickerBridgeContext.Provider value={bridge}>
-						<div className={styles.composer}>
-							{acpPick !== undefined ? (
-								<AcpStartComposer
-									onBack={() => setAcpPick(undefined)}
-									onPickChange={setAcpPick}
-									onStarted={(thing, workspace) => go(acpSpot(thing, workspace))}
-									pi={pi}
-									pick={acpPick}
-								/>
-							) : boxMode && fleet.controllerId !== undefined && pi !== PI_WORKSPACE ? (
-								<InstaboxStartComposer
-									boxes={fleet.boxes}
-									onBack={() => setBoxMode(false)}
-									onStarted={(session) => go(sessionSpot(session))}
-									pi={pi}
-								/>
-							) : pi === PI_WORKSPACE ? null : (
-								<StartComposer key={pi} onStarted={(session) => go(sessionSpot(session))} place={pi} />
-							)}
-						</div>
-					</AcpPickerBridgeContext.Provider>
+					<SessionLauncher shell={shell} />
 				</div>
 
 				{allActivity.length > 0 ? (
@@ -649,22 +601,112 @@ const ANY_PLACE = {} as const;
 const CONTROLLER_READ = ["config"] as const;
 const INSTABOX_TEMPLATES = INSTABOX_TEMPLATE_PRESETS.filter((p) => p.value !== "custom");
 
-/**
- * 1-click InstaBox VM thread launcher on Home:
- * - Default ("New dedicated VM"): provisions a fresh dedicated `universal` InstaBox VM for this thread,
- *   creates a Pi session placed at `/data/workspace`, sends the first message, and opens it immediately.
- * - Existing VM: lists ALL registered InstaBox VMs (including paused ones) and auto-wakes a paused VM
- *   in ~2s before creating and opening the thread.
- */
+/** Keep Home and /new (including nested threads) on the same placement path. */
+export function SessionLauncher({
+	shell: { go, pi, acpProviders, fleet, triage },
+	parent,
+}: {
+	readonly shell: Shell;
+	readonly parent?: Session | undefined;
+}) {
+	const nativePicker = useRef<NonNullable<AcpPickerBridge["nativePicker"]>["current"]>(null);
+	const [acpPick, setAcpPick] = useState<AcpLaunchPick>();
+	const [boxMode, setBoxMode] = useState(false);
+
+	const bridge = useMemo<AcpPickerBridge>(
+		() => ({
+			nativePicker,
+			providers: acpProviders,
+			active: acpPick,
+			onPickAcp: (pick) => setAcpPick(pick),
+			onClearAcp: () => setAcpPick(undefined),
+		}),
+		[acpProviders, acpPick],
+	);
+
+	const me = useMe();
+	const unavailable =
+		me?.kind !== "person" || !me.owner
+			? "owner only"
+			: fleet.controllerId === undefined
+				? "Fleet unavailable"
+				: undefined;
+	const [busy, setBusy] = useState(false);
+	const nest = (session: SessionId) => {
+		if (parent) triage.set({ session, parent: parent.id });
+	};
+	const started = (session: SessionId) => {
+		nest(session);
+		go(sessionSpot(session));
+	};
+	if (pi === PI_WORKSPACE) return null;
+	return (
+		<>
+			{acpPick === undefined ? (
+				<div className={styles.homeEnvSwitch} data-ascend-home-env="">
+					<button disabled={busy} aria-pressed={!boxMode} onClick={() => setBoxMode(false)} type="button">
+						Standard
+					</button>
+					<button
+						disabled={busy || !!unavailable}
+						aria-pressed={boxMode}
+						data-ascend-new-instabox=""
+						onClick={() => setBoxMode(true)}
+						type="button"
+					>
+						<ComputerIcon />
+						Run in InstaBox VM{unavailable && ` · ${unavailable}`}
+					</button>
+				</div>
+			) : (
+				<small>ACP runs on the host only.</small>
+			)}
+			<div className={styles.composer}>
+				{boxMode ? (
+					<InstaboxStartComposer
+						boxes={fleet.boxes}
+						unavailable={unavailable}
+						onBusy={setBusy}
+						onMade={nest}
+						onStarted={(session) => go(sessionSpot(session))}
+						pi={pi}
+						nestedPlace={parent?.project}
+					/>
+				) : (
+					<AcpPickerBridgeContext.Provider value={bridge}>
+						{acpPick ? (
+							<AcpStartComposer
+								onBack={() => setAcpPick(undefined)}
+								onPickChange={setAcpPick}
+								onStarted={(thing, workspace) => go(acpSpot(thing, workspace))}
+								pi={pi}
+								pick={acpPick}
+							/>
+						) : (
+							<StartComposer key={pi} onStarted={started} place={parent?.project ?? pi} />
+						)}
+					</AcpPickerBridgeContext.Provider>
+				)}
+			</div>
+		</>
+	);
+}
+
 function InstaboxStartComposer({
 	pi,
 	boxes,
-	onBack,
+	nestedPlace,
+	unavailable,
+	onBusy,
+	onMade,
 	onStarted,
 }: {
 	readonly pi: WorkspaceId;
 	readonly boxes: readonly FleetBox[];
-	readonly onBack: () => void;
+	readonly nestedPlace: WorkspaceId | undefined;
+	readonly unavailable: string | undefined;
+	readonly onBusy: (busy: boolean) => void;
+	readonly onMade: (session: SessionId) => void;
 	readonly onStarted: (session: SessionId) => void;
 }) {
 	const places = useRolePlaces(pi, ANY_PLACE);
@@ -678,9 +720,9 @@ function InstaboxStartComposer({
 		[places, pi],
 	);
 	const [targetWorkspace, setTargetWorkspace] = useState<WorkspaceId>(pi);
-	const effectiveWorkspace =
-		targetWorkspace === pi || projects.some((p) => p.workspace === targetWorkspace) ? targetWorkspace : pi;
-
+	const effectiveWorkspace = nestedPlace ?? targetWorkspace;
+	const staleProject =
+		nestedPlace === undefined && targetWorkspace !== pi && !projects.some((p) => p.workspace === targetWorkspace);
 	const piRoot = useWorkspace(pi, NO_READ);
 	const targetWs = useWorkspace(effectiveWorkspace, NO_READ);
 	const makeThing = piRoot.kind === "ready" ? piRoot.held.can.make : undefined;
@@ -701,52 +743,96 @@ function InstaboxStartComposer({
 	const defaultAutoSuspend =
 		controllerHold.kind === "ready" ? controllerHold.held.data.config.defaultAutoSuspendSeconds : 600;
 
-	const [boxTarget, setBoxTarget] = useState<string>("new");
+	const [boxTarget, setBoxTarget] = useState<InstaboxMachineId | "new">("new");
+	const [repo, setRepo] = useState("/data/workspace");
+	const [request, setRequest] = useState<{
+		machine: InstaboxMachineId;
+		placement: Placement;
+		text: string;
+		model: ModelChoice;
+	}>();
+	const machine = useThing(InstaboxMachineKind, pi, request?.machine, NO_READ);
 	const [imageChoice, setImageChoice] = useState<string>("default");
 	const [size, setSize] = useState<string>("");
 	const [shared, setShared] = useState<boolean>(false);
 	const [prompt, setPrompt] = useState<string>("");
 	const [stage, setStage] = useState<string>("");
+	const [deliveryError, setDeliveryError] = useState<{ session: SessionId; error: string }>();
 	const [pendingSend, setPendingSend] = useState<{ readonly session: SessionId; readonly text: string }>();
 	const action = useAction();
 
 	const effectiveSnapshot = imageChoice === "default" ? defaultSnapshotId : "";
 	const effectiveTemplate = imageChoice === "default" ? defaultTemplate : imageChoice;
 	const selectedExisting = boxTarget === "new" ? undefined : boxes.find((b) => b.id === boxTarget);
-	const canSubmit =
-		!action.pending &&
-		pendingSend === undefined &&
-		prompt.trim() !== "" &&
-		makeWs !== undefined &&
-		model !== null &&
-		model !== undefined &&
-		(boxTarget !== "new" || makeThing !== undefined);
+	const busy = action.pending || request !== undefined || pendingSend !== undefined;
+	const repoRoot = selectedExisting?.workspaceDir ?? "/data/workspace";
+	const problem =
+		unavailable ??
+		(controllerHold.kind !== "ready"
+			? "Fleet settings unavailable. Check owner access."
+			: staleProject || !makeWs
+				? "Session workspace unavailable."
+				: boxTarget === "new"
+					? makeThing
+						? undefined
+						: "VM provisioning unavailable."
+					: boxProblem(selectedExisting, shared)) ??
+		(shared && !validRepo(repo, repoRoot)
+			? `Enter an absolute Git repository path at or under ${repoRoot} on the VM.`
+			: undefined);
+	const canSubmit = !busy && !problem && prompt.trim() !== "" && model != null;
 
+	// A freshly made thing must first be held by its exact ID. Only an explicit launch sets request.
+	const inFlight = useRef(false);
+	const finish = useEffectEvent(async (job: NonNullable<typeof request>) => {
+		if (inFlight.current || machine.kind === "loading") return;
+		inFlight.current = true;
+		const res = await action.run(async (ctx) => {
+			if (unavailable || controllerHold.kind !== "ready" || !makeWs || staleProject)
+				throw new Error("InstaBox or session workspace unavailable.");
+			if (machine.kind === "failed") throw new Error(machine.error);
+			if (machine.kind === "unavailable") throw new Error(machine.why ?? "InstaBox VM unavailable.");
+			const location = await privatePlacement(
+				job.machine,
+				job.placement,
+				machine.held.can.manage?.prepareThread,
+				ctx,
+			);
+			setStage("Starting private session inside VM…");
+			const madeSession = await makeWs.makeWorkspace(
+				{
+					kind: SessionWorkspace.name,
+					name: job.text.slice(0, 64),
+					input: { model: job.model, ...location, nameFromFirstMessage: true },
+				},
+				ctx,
+			);
+			return sessionOf(madeSession.workspace);
+		});
+		inFlight.current = false;
+		setRequest(undefined);
+		setStage("");
+		if (res.kind === "done") {
+			onMade(res.value);
+			setPendingSend({ session: res.value, text: job.text });
+		} else onBusy(false);
+	});
+	useEffect(() => {
+		if (request && machine.kind !== "loading") void finish(request);
+	}, [request, machine.kind]);
 	const launch = async () => {
 		if (!canSubmit || model === null || model === undefined || makeWs === undefined) return;
 		const text = prompt.trim();
-		const title = text.slice(0, 64);
+		setDeliveryError(undefined);
 
-		const res = await action.run(async (ctx) => {
-			let machineId: ThingId;
-			let folder = "/data/workspace";
-
-			if (selectedExisting !== undefined) {
-				machineId = selectedExisting.id;
-				folder = selectedExisting.workspaceDir || "/data/workspace";
-				if (selectedExisting.cloudState !== "running" && selectedExisting.wake !== undefined) {
-					setStage(`Resuming ${selectedExisting.name}…`);
-					await selectedExisting.wake(ctx);
-				}
-			} else {
+		onBusy(true);
+		let machine = boxTarget;
+		if (machine === "new") {
+			const res = await action.run(async (ctx) => {
 				if (makeThing === undefined) throw new Error("Cannot provision InstaBox VM here.");
 				const pickedSize = INSTABOX_SIZE_PRESETS.find((p) => p.value === size);
-				const slug = title
-					.toLowerCase()
-					.replace(/[^a-z0-9]+/g, "-")
-					.replace(/^-|-$/g, "")
-					.slice(0, 24);
-				const boxName = slug ? `box-${slug}` : `box-${effectiveTemplate}`;
+				// The cloud-visible name must not contain a private prompt.
+				const boxName = `box-${shared ? "shared" : "dedicated"}-${Date.now().toString(36)}`;
 				setStage(
 					effectiveSnapshot
 						? `Provisioning VM from snapshot ${effectiveSnapshot}…`
@@ -760,7 +846,7 @@ function InstaboxStartComposer({
 					...(pickedSize?.memMiB !== undefined ? { memMiB: pickedSize.memMiB } : {}),
 					...(shared ? { boundSessionId: "*" } : {}),
 					autoSuspendSeconds: defaultAutoSuspend,
-					workspaceDir: folder,
+					workspaceDir: "/data/workspace",
 				};
 				const madeBox = await makeThing.makeThing(
 					{
@@ -770,29 +856,18 @@ function InstaboxStartComposer({
 					},
 					ctx,
 				);
-				machineId = madeBox.thing;
+				return madeBox.thing as InstaboxMachineId;
+			});
+			if (res.kind !== "done") {
+				setStage("");
+				onBusy(false);
+				return;
 			}
-
-			setStage("Starting session inside VM…");
-			const madeSession = await makeWs.makeWorkspace(
-				{
-					kind: SessionWorkspace.name,
-					name: title,
-					input: {
-						model,
-						location: { kind: "folder", location: { machine: machineId as never, folder } },
-						nameFromFirstMessage: true,
-					},
-				},
-				ctx,
-			);
-			return sessionOf(madeSession.workspace);
-		});
-
-		setStage("");
-		if (res.kind === "done") {
-			setPendingSend({ session: res.value, text });
+			machine = res.value;
+			setBoxTarget(machine);
 		}
+		setStage(shared ? "Preparing Git worktree…" : "Preparing dedicated VM…");
+		setRequest({ machine, model, text, placement: { shared, repo: shared ? repo.trim() : "" } });
 	};
 
 	return (
@@ -807,26 +882,21 @@ function InstaboxStartComposer({
 			<div className={styles.acpComposerHead}>
 				<span className={styles.acpChip}>
 					<ComputerIcon />
-					<b>{selectedExisting ? selectedExisting.name : "New dedicated InstaBox VM"}</b>
-					{selectedExisting ? (
-						<span>
-							{selectedExisting.cloudState === "running"
-								? "running"
-								: `${selectedExisting.cloudState} · auto-resumes`}
-						</span>
-					) : (
-						<span>{shared ? "shared" : "1 box for this thread"}</span>
-					)}
+					<b>
+						{boxTarget === "new"
+							? shared
+								? "New shared InstaBox VM"
+								: "New dedicated InstaBox VM"
+							: (selectedExisting?.name ?? "Unavailable VM")}
+					</b>
+					<span>Private Pi session</span>
 				</span>
-				<button className={styles.acpSwitchBack} onClick={onBack} type="button">
-					Back to standard
-				</button>
 			</div>
 
 			<textarea
 				aria-label="Prompt for InstaBox VM session"
 				className={styles.acpTextarea}
-				disabled={action.pending || pendingSend !== undefined}
+				disabled={busy}
 				onChange={(event) => setPrompt(event.currentTarget.value)}
 				onKeyDown={(event) => {
 					if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
@@ -852,7 +922,7 @@ function InstaboxStartComposer({
 			/>
 
 			<div className={styles.acpComposerFoot}>
-				<div className={styles.instaboxOptionsRow}>
+				<fieldset disabled={busy} className={styles.instaboxOptionsRow}>
 					<ModelPicker
 						addProvidersAt={effectiveWorkspace}
 						models={models}
@@ -863,16 +933,39 @@ function InstaboxStartComposer({
 					<select
 						aria-label="InstaBox target"
 						className={styles.instaboxSelect}
-						onChange={(event) => setBoxTarget(event.currentTarget.value)}
-						value={boxTarget}
+						onChange={(event) => {
+							const value = event.currentTarget.value;
+							const box = boxes.find((b) => b.id === value);
+							if (box) {
+								setBoxTarget(box.id);
+								setShared(box.shared);
+								setRepo(box.workspaceDir);
+							} else if (value === "new" || value === "shared") {
+								setBoxTarget("new");
+								setShared(value === "shared");
+								setRepo("/data/workspace");
+							}
+						}}
+						value={boxTarget === "new" && shared ? "shared" : boxTarget}
 					>
 						<option value="new">+ New dedicated VM</option>
-						{boxes.map((b) => (
-							<option key={b.id} value={b.id}>
-								{b.name} ({b.cloudState === "running" ? "running" : `${b.cloudState} · auto-wake`}
-								{b.shared ? ", shared" : ""})
+						<option value="shared">+ New shared VM · Git worktree</option>
+						{boxTarget !== "new" && !selectedExisting && (
+							<option disabled value={boxTarget}>
+								Unavailable VM
 							</option>
-						))}
+						)}
+						{boxes.map((b) => {
+							const reason = boxProblem(b, b.shared);
+							return (
+								<option disabled={!!reason} key={b.id} value={b.id}>
+									{b.name} (
+									{reason ??
+										`${b.shared ? "shared · Git worktree" : "dedicated"}, ${b.cloudState === "running" ? "running" : `${b.cloudState} · auto-wake`}`}
+									)
+								</option>
+							);
+						})}
 					</select>
 					{boxTarget === "new" ? (
 						<>
@@ -905,17 +998,25 @@ function InstaboxStartComposer({
 									</option>
 								))}
 							</select>
-							<label className={styles.btwCheck}>
-								<input
-									checked={shared}
-									onChange={(event) => setShared(event.currentTarget.checked)}
-									type="checkbox"
-								/>
-								Shared box
-							</label>
 						</>
 					) : null}
-					{projects.length > 0 ? (
+					{shared && (
+						<>
+							<label>
+								Git repo on VM{" "}
+								<input
+									className={styles.instaboxSelect}
+									value={repo}
+									onChange={(e) => setRepo(e.currentTarget.value)}
+								/>
+							</label>
+							<small>
+								Each thread gets a new Git worktree. The repo must already exist at or under {repoRoot} on the
+								VM with a commit. For a new VM, use a snapshot or image containing it. No host files are copied.
+							</small>
+						</>
+					)}
+					{nestedPlace === undefined && (projects.length > 0 || staleProject) ? (
 						<select
 							aria-label="Project"
 							className={styles.instaboxSelect}
@@ -923,6 +1024,11 @@ function InstaboxStartComposer({
 							value={effectiveWorkspace}
 						>
 							<option value={pi}>No project</option>
+							{staleProject && (
+								<option disabled value={targetWorkspace}>
+									Unavailable project
+								</option>
+							)}
 							{projects.map((p) => (
 								<option key={p.workspace} value={p.workspace}>
 									{p.name}
@@ -930,20 +1036,29 @@ function InstaboxStartComposer({
 							))}
 						</select>
 					) : null}
-				</div>
-				<Button
-					density="compact"
-					disabled={!canSubmit}
-					pending={action.pending || pendingSend !== undefined}
-					type="submit"
-				>
-					{stage || (selectedExisting ? "Start in VM" : "Spin up VM & start")}
+				</fieldset>
+				<Button density="compact" disabled={!canSubmit} pending={busy} type="submit">
+					{stage || (boxTarget !== "new" ? "Start in VM" : "Spin up VM & start")}
 				</Button>
 			</div>
 
+			{!busy && <ErrorLine text={problem} />}
+			{deliveryError && (
+				<div>
+					<ErrorLine text={`Session created but delivery not confirmed: ${deliveryError.error}`} />
+					<button type="button" onClick={() => onStarted(deliveryError.session)}>
+						Open the session before resending
+					</button>
+				</div>
+			)}
 			{pendingSend !== undefined ? (
 				<SeedInstaboxMessage
 					onSent={() => onStarted(pendingSend.session)}
+					onFailed={(error) => {
+						setDeliveryError({ session: pendingSend.session, error });
+						setPendingSend(undefined);
+						onBusy(false);
+					}}
 					session={pendingSend.session}
 					text={pendingSend.text}
 				/>
@@ -956,30 +1071,35 @@ function InstaboxStartComposer({
 function SeedInstaboxMessage({
 	session,
 	text,
+	onFailed,
 	onSent,
 }: {
 	readonly session: SessionId;
 	readonly text: string;
 	readonly onSent: () => void;
+	readonly onFailed: (error: string) => void;
 }) {
 	const feed = useHeld(AgentConversation, { session, conversation: ROOT_MAIN }, NO_READ);
 	const send = feed.kind === "ready" ? feed.held.can.send : undefined;
 	const action = useAction();
 	const begun = useRef(false);
-	const fire = useEffectEvent(async (submit: NonNullable<typeof send>) => {
-		if (begun.current) return;
+	const fire = useEffectEvent(async () => {
+		if (begun.current || feed.kind === "loading") return;
 		begun.current = true;
+		if (!send) {
+			onFailed(feed.kind === "failed" ? feed.error : "Session unavailable or send permission denied.");
+			return;
+		}
 		const res = await action.run((ctx) =>
-			submit.submit({ parts: [text], whenBusy: "followUp", requestId: `ascend-instabox-${session}` }, ctx),
+			send.submit({ parts: [text], whenBusy: "followUp", requestId: `ascend-instabox-${session}` }, ctx),
 		);
 		if (res.kind === "done") onSent();
-		else begun.current = false;
+		else onFailed(res.kind === "failed" ? res.error : "Message pending");
 	});
 	useEffect(() => {
-		if (send !== undefined) void fire(send);
-	}, [send]);
-	const error = action.error ?? (feed.kind === "failed" ? feed.error : undefined);
-	return error ? <ErrorLine text={error} /> : null;
+		if (feed.kind !== "loading") void fire();
+	}, [feed.kind]);
+	return null;
 }
 
 /**

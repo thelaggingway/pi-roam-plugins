@@ -52,7 +52,7 @@ import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-roam/v1/w
 import { InstaboxAccess, problemOf } from "../access.ts";
 import { DEFAULT_INSTABOX_API_URL, InstaboxClient } from "../client.ts";
 import { type InstaboxMachineId, type InstaboxMachineInput, InstaboxMachineKind } from "../contract.ts";
-import { InstaboxController, InstaboxTargets } from "../own.ts";
+import { InstaboxAgentFleet, InstaboxController, InstaboxTargets } from "../own.ts";
 import { buildLauncherCommand, scrubSecrets, writeRestrictedSshConfig } from "../transport/launcher.ts";
 import { startMockInstaboxApi } from "./mock-instabox-api.mjs";
 
@@ -1311,4 +1311,101 @@ describe("fleet.instabox: OpenAPI compliance, stale cleanup fencing, CLI Bearer 
 		assert.equal(after.boundSessionId, "*");
 		assert.equal(after.activeLeaseCount, 0);
 	});
+});
+
+it("prepares scoped Pi thread locations, with separate real worktrees on one VM", async (t) => {
+	const api = await startMockInstaboxApi({ initialProvisionState: "suspended" });
+	t.after(() => api.close());
+	const root = await mkdtemp(join(tmpdir(), "pi-children-"));
+	t.after(() => rm(root, { recursive: true, force: true }));
+	const repo = join(root, "source repo");
+	await initCleanGitRepo(repo, join(root, "origin"));
+	const srv = await testServer({ plugins: [PLUGIN_ROOT, TEST_MODEL_PROVIDER] }, context);
+	t.after(() => srv.close(context));
+	await configureController(srv, {
+		apiBaseUrl: api.baseUrl,
+		launcherCommand: [process.execPath, MOCK_LAUNCHER],
+		launcherWorkspaceRoot: root,
+	});
+	const pi = await piWorkspace(srv);
+	const who = await owner(srv, context);
+	const box = await createMachine(srv, pi, "shared-pi", {
+		mode: "provision",
+		machineName: "shared-pi",
+		workspaceDir: repo,
+		boundSessionId: "*",
+	});
+	const dedicated = await createMachine(srv, pi, "private-pi", {
+		mode: "provision",
+		machineName: "private-pi",
+		workspaceDir: repo,
+	});
+	const launch = (machine = box, shared = true, path = repo, as: PiRoamPrincipal = who) =>
+		asPersonOnMachine(srv, as, pi, machine, (ref, ctx) => ref.prepareThread!({ shared, repo: path }, ctx));
+	await assert.rejects(() => launch(box, false, ""), /binding/i);
+	await assert.rejects(() => launch(dedicated), /binding/i);
+	await assert.rejects(() => launch(box, true, `${repo}/..`), /absolute/i);
+	await assert.rejects(() => launch(box, true, root), /under/i);
+	assert.equal(api.counters.resumeCount, 0);
+	const [a, b] = await Promise.all([launch(), launch()]);
+	assert.notEqual(a, b);
+	assert.equal(api.counters.resumeCount, 1);
+	await writeFile(join(a, "README.txt"), "A");
+	assert.equal(await readFile(join(b, "README.txt"), "utf8"), "hello instabox\n");
+	assert.equal(await readFile(join(repo, "README.txt"), "utf8"), "hello instabox\n");
+	for (const dir of [a, b])
+		assert.match((await execFile("git", ["-C", dir, "branch", "--show-current"])).stdout, /^pi\//);
+	const children = await Promise.all(
+		[a, b].map(async (folder) => {
+			const h = await testHarness(
+				srv,
+				{
+					plugins: [PLUGIN_ROOT, builtInPlugin("environments"), builtInPlugin("tools")],
+					location: { machine: box as MachineId, folder: folder as FolderPath },
+				},
+				context,
+			);
+			t.after(() => h.close(context));
+			await h.held(box as ThingId, (held) => held.granted.has("work"), context);
+			h.respond([
+				fauxAssistantMessage([fauxToolCall("bash", { command: "pwd && cat README.txt" })], {
+					stopReason: "toolUse",
+				}),
+				fauxAssistantMessage("Done."),
+			]);
+			assert.equal((await h.ask("Inspect the checkout.", context)).status, "done");
+			const res = h.results().find((r) => r.tool === "bash");
+			assert.ok(res && !res.isError && res.text.includes(folder), res?.text);
+			assert.ok(
+				res.text.endsWith(folder === a ? "A" : "hello instabox\n") ||
+					res.text.trim().endsWith(folder === a ? "A" : "hello instabox"),
+				res.text,
+			);
+			return h;
+		}),
+	);
+	const prepareAsAgent = (machine: InstaboxMachineId) =>
+		children[0]!.host.root(
+			async (ctx) => (await ctx.get(InstaboxAgentFleet, {})).prepareWorktree({ machine, repo }, ctx),
+			context,
+		);
+	await assert.rejects(() => prepareAsAgent(dedicated), /binding|access denied/i);
+	await mkdir(join(repo, "nested"));
+	await assert.rejects(() => launch(box, true, join(repo, "nested")), /root of a Git checkout/);
+	// Simulate provider idle suspension without a local pause event.
+	const cloud = await asPersonOnMachine(srv, who, pi, box, async (ref) => ref.machineId!.value);
+	api.machines.get(cloud)!.state = "suspended";
+	const third = await prepareAsAgent(box);
+	assert.equal(api.counters.resumeCount, 2);
+	assert.ok(third !== a && third !== b);
+	const other = await person(srv, { name: "Other admin", in: [pi], role: "admin" }, context);
+	await assert.rejects(() => launch(box, true, repo, other), /owner|denied/i);
+	await assert.rejects(() => prepareAsAgent(box), /owner|denied/i);
+	assert.equal(await launch(dedicated, false, ""), repo);
+	await asPersonOnMachine(srv, who, pi, dedicated, (ref, ctx) =>
+		ref.bindSession!({ sessionId: "already-taken" }, ctx),
+	);
+	await assert.rejects(() => launch(dedicated, false, ""), /binding/i);
+	await asPersonOnMachine(srv, who, pi, box, (ref, ctx) => ref.settle!({}, ctx));
+	await assert.rejects(() => launch(), /unavailable/i);
 });

@@ -21,6 +21,7 @@ export type FleetBox = {
 	readonly workspaceDir: string;
 	readonly boundSessionId: string;
 	readonly shared: boolean;
+	readonly canPrepare: boolean;
 	readonly wake: ((ctx: Context) => Promise<CloudState>) | undefined;
 };
 
@@ -40,6 +41,7 @@ type MachineSummary = {
 	readonly template: string;
 	readonly workspaceDir: string;
 	readonly boundSessionId: string;
+	readonly canPrepare: boolean;
 	readonly wake: ((ctx: Context) => Promise<CloudState>) | undefined;
 };
 
@@ -61,6 +63,7 @@ export function useFleetStatus(pi: WorkspaceId): FleetStatus {
 				prev?.template === summary.template &&
 				prev?.workspaceDir === summary.workspaceDir &&
 				prev?.boundSessionId === summary.boundSessionId &&
+				prev?.canPrepare === summary.canPrepare &&
 				prev?.wake === summary.wake
 			)
 				return current;
@@ -85,6 +88,7 @@ export function useFleetStatus(pi: WorkspaceId): FleetStatus {
 				workspaceDir: info?.workspaceDir || "/data/workspace",
 				boundSessionId,
 				shared: boundSessionId === "*",
+				canPrepare: info?.canPrepare ?? false,
 				wake: info?.wake,
 			};
 		});
@@ -138,9 +142,20 @@ const WatchFleetMachine = memo(function WatchFleetMachine({
 	const workspaceDir = useWatch(manage?.workspaceDir) ?? "/data/workspace";
 	const boundSessionId = useWatch(manage?.boundSessionId) ?? "";
 	const wake = manage?.wake;
+	const settled = useWatch(manage?.settledAt);
+	const cleanup = useWatch(manage?.cleanupStatus);
+	const canPrepare =
+		manage?.prepareThread !== undefined && settled === 0 && (cleanup === "idle" || cleanup === "unverified");
 	useEffect(() => {
-		if (status === undefined) return;
-		onReport(thing, { status, cloudState, template, workspaceDir, boundSessionId, wake });
-	}, [thing, status, cloudState, template, workspaceDir, boundSessionId, wake, onReport]);
+		onReport(thing, {
+			status: status ?? "unavailable",
+			canPrepare,
+			cloudState,
+			template,
+			workspaceDir,
+			boundSessionId,
+			wake,
+		});
+	}, [thing, status, canPrepare, cloudState, template, workspaceDir, boundSessionId, wake, onReport]);
 	return null;
 });

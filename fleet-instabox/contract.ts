@@ -136,6 +136,7 @@ export const InstaboxMachineKind = instaboxPlugin.thing("machine", {
 	methods: {
 		/** Explicitly wakes a suspended/stopped sandbox (owner-only). */
 		wake: method(undefined, CloudState),
+		prepareThread: method(obj({ shared: bool(), repo: str({ max: 4096 }) }), str()),
 		/** Invalidates connections and suspends the sandbox (owner-only). */
 		pause: method(undefined, CloudState),
 		/** Passively refreshes cloud state via GET without waking the sandbox (owner-only). */
@@ -172,6 +173,7 @@ export const InstaboxMachineKind = instaboxPlugin.thing("machine", {
 				"generation",
 				"problem",
 				"wake",
+				"prepareThread",
 				"pause",
 				"refresh",
 				"bindSession",

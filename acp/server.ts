@@ -966,7 +966,11 @@ export default defineFacet((host, self) => {
 				session: () => objSelf.derive([rowWatch], ([page]) => page.rows[0]?.session ?? emptySessionState()),
 				reviewExisting: async (input, ctx) => handoffs.review(ctx, await handoffOwner(ctx), input),
 				sendExisting: async (input, ctx) => handoffs.send(ctx, await handoffOwner(ctx), input),
-				handoff: async ({ target, text, folder }, ctx) => {
+				handoff: async ({ target, text, folder, placement }, ctx) => {
+					if (placement) {
+						if (folder !== undefined) throw invalid("args", "Choose either Fleet or a host folder.");
+						await handoffOwner(ctx);
+					}
 					if (caller.kind !== "person" || isAcp(target))
 						throw forbidden("Choose a native Pi preset as the provider owner.");
 					const { provider, state } = await loadSessionAndProvider(ctx);
@@ -990,6 +994,7 @@ export default defineFacet((host, self) => {
 						() => {},
 						target,
 						machine,
+						placement,
 					);
 					return child.id;
 				},
@@ -1016,7 +1021,7 @@ export default defineFacet((host, self) => {
 						return { active: false, children: [], pending: [] };
 					return group.info();
 				},
-				decide: async ({ id, allow, target, requestId }, ctx) => {
+				decide: async ({ id, allow, target, requestId, placement }, ctx) => {
 					const group = teams.get(thing);
 					if (!group || caller.kind !== "person" || caller.person !== group.person)
 						throw invalid("args", "No active delegation for this person.");
@@ -1036,18 +1041,28 @@ export default defineFacet((host, self) => {
 							caller,
 							ctx,
 						);
-					await group.decide(ctx, workspace, state.folder, id, allow, target, async (session, text) => {
-						if (!requestId) throw invalid("args", "Review destination first.");
-						const result = await handoffs.send(ctx, await handoffOwner(ctx), { session, text, requestId });
-						if (result.status !== "accepted")
-							throw invalid(
-								"args",
-								result.status === "denied"
-									? "Send denied: review the destination and permissions again."
-									: "Delivery unknown: check the destination before retrying.",
-							);
-						return JSON.stringify(result);
-					});
+					if (allow && placement) await handoffOwner(ctx);
+					await group.decide(
+						ctx,
+						workspace,
+						state.folder,
+						id,
+						allow,
+						target,
+						async (session, text) => {
+							if (!requestId) throw invalid("args", "Review destination first.");
+							const result = await handoffs.send(ctx, await handoffOwner(ctx), { session, text, requestId });
+							if (result.status !== "accepted")
+								throw invalid(
+									"args",
+									result.status === "denied"
+										? "Send denied: review the destination and permissions again."
+										: "Delivery unknown: check the destination before retrying.",
+								);
+							return JSON.stringify(result);
+						},
+						placement,
+					);
 					return null;
 				},
 				prompt: async ({ text, images, delegate, githubToken, local }, ctx) => {
