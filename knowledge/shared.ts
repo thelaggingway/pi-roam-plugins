@@ -1,5 +1,5 @@
 import { arr, bool, int, method, obj, oneOf, Server, type Static, str } from "@earendil-works/pi-roam/v1";
-import { domains } from "./contract.ts";
+import { domains, Note, Receipt } from "./contract.ts";
 import { knowledge } from "./plugin.ts";
 export const Grant = obj({ id: str(), name: str(), write: bool(), created: int(), expires: int() });
 export const Removal = obj({ id: str(), title: str(), version: int(), reason: str(), by: str(), at: int() });
@@ -23,6 +23,7 @@ export const Mint = obj({ name: str({ min: 1, max: 64 }), write: bool(), days: i
 export const Decision = obj({ id: str(), version: int(), approve: bool() });
 export const Browse = obj({ query: str({ max: 220 }), offset: int({ min: 0 }) });
 export const Results = obj({ total: int(), items: arr(Card) });
+export const Titles = arr(obj({ id: str(), title: str(), project: str(), domain: str(), version: int() }));
 export const SharedManager = knowledge.remote("shared-manager", {
 	version: 1,
 	params: {},
@@ -30,9 +31,11 @@ export const SharedManager = knowledge.remote("shared-manager", {
 	admission: obj({}),
 	state: { status: Summary },
 	methods: {
+		create: method(Note, Receipt),
 		mint: method(Mint, obj({ token: str() })),
 		revoke: method(obj({ id: str() })),
 		decide: method(Decision),
 		browse: method(Browse, Results),
+		titles: method(obj({ query: str({ max: 220 }) }), Titles),
 	},
 });

@@ -13,7 +13,7 @@
 | roam-api | `roam-api.capabilities` | Static `@roam` and topic references on Home, Pi and ACP. No key or API lookup. |
 | fleet.instabox | `fleet-instabox.devices` | Owner-only, inline and browser. Matches visible registered VM names locally; inserts `@instabox:<name-slug>` with an ID suffix for otherwise ambiguous names. No VM probes. |
 | automations | `automations.tasks` | Explicit owner task names, enabled state and review navigation. |
-| knowledge | `knowledge.pages` | Explicit owner-only local titles. Inserts a citation, never the body, draft proposals or WeKnora results. |
+| knowledge | `knowledge.pages` | Explicit owner-only shared card titles. Inserts a citation, never the body, draft proposals or WeKnora results. |
 | swarm | `swarm.delegation`, `swarm.agents` | Explicit planning drafts, existing swarms, native-session worker references and review links. |
 | executor | `executor.apps` | Owner-only, explicit app directory. Load/Refresh fetches the inventory; Inspect requests bounded tool and skill metadata. See [cache and privacy](../executor/README.md). |
 | executor | `executor.app-refs` | Owner-only cached references on Home, in Pi and ACP. Enable inline matching under Settings → Executor. Optional separate lazy refresh loads the authorized inventory if missing/expired; filtering stays local. Both surfaces insert `@executor:<slug>` as draft text. |

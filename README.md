@@ -36,7 +36,7 @@ I’m an InstaBox Ambassador in a personal capacity and receive compute credits.
 
 | Folder | Plugin ID | Role | Depends on |
 | --- | --- | --- | --- |
-| [`knowledge/`](knowledge/README.md) | `knowledge` | Owner notebook, reviewed capture, sourced recall and optional WeKnora publishing. | No external service required for local use. |
+| [`knowledge/`](knowledge/README.md) | `knowledge` | Shared Pi and Executor cards, sourced recall and optional WeKnora publishing. | No external service required for local use. |
 | [`council/`](council/README.md) | `council` | Multi-model council with enforced read-only advisors debating up to two rounds before the Chair decides | `ascend` |
 | [`canvas/`](canvas/README.md) | `canvas` | Spatial board showing every session and its subagents, grouped by state or project | `ascend` |
 | [`amp/`](amp/README.md) | `amp` | Live AmpCode threads via server-side Secrets vault & cursor-paginated ETag streaming | — (standalone) |

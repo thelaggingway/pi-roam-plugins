@@ -27,10 +27,10 @@ import { Secrets, withSecret } from "@earendil-works/pi-roam/v1/server/secrets";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { Agent, Anchor, Book, EmbeddingStatus, Embeddings, Notebook } from "./contract.ts";
 import { testEmbedding } from "./embedding.ts";
-import { empty, propose, recall, save } from "./library.ts";
+import { empty, recall, save } from "./library.ts";
 import { setupLite } from "./lite.ts";
 import { knowledge } from "./plugin.ts";
-import { serveShared } from "./shared.server.ts";
+import { Shared, serveShared } from "./shared.server.ts";
 import { connector } from "./weknora.ts";
 
 type Context = Ctx<PiRoamPrincipal>;
@@ -276,7 +276,7 @@ export default defineFacet((host) => {
 				const owner = await requireExclusiveOwnerAgent(principal.session, ctx);
 				const store = await ctx.get(Store, {});
 				const data = await store.read({ owner }, ctx);
-				if (!data.book.enabled) throw forbidden("Enable private session access in Knowledge.");
+				if (!data.book.enabled) throw forbidden("Enable session access in Knowledge.");
 				return { owner, store, data, session: principal.session };
 			}
 			return {
@@ -287,16 +287,13 @@ export default defineFacet((host) => {
 						return false;
 					}
 				},
-				capture: async (n, ctx) => {
-					const { owner, store, data, session } = await authorized(ctx);
-					const b = structuredClone(data.book);
-					const id = propose(b, n, session, uuidv7(), Date.now());
-					await store.put({ owner, data: { ...data, book: b } }, ctx);
-					return { id };
+				capture: async (input, ctx) => {
+					const { owner } = await authorized(ctx);
+					return (await ctx.get(Shared, {})).capture({ owner, input, manual: false }, ctx);
 				},
-				recall: async (q, ctx) => {
-					const { data } = await authorized(ctx);
-					return recall(data.book, q);
+				recall: async (input, ctx) => {
+					const { owner } = await authorized(ctx);
+					return (await ctx.get(Shared, {})).recall({ owner, input }, ctx);
 				},
 			};
 		},

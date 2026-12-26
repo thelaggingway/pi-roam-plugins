@@ -8,6 +8,8 @@ import { Agent, Embeddings, type Note, Notebook } from "../contract.ts";
 import { testEmbedding } from "../embedding.ts";
 import { empty, propose, recall, save } from "../library.ts";
 
+import { SharedManager } from "../shared.ts";
+
 const note: Note = {
 	domain: "Infrastructure",
 	project: "Pi Roam",
@@ -32,7 +34,7 @@ it("deduplicates, rejects obvious secrets and stale edits, keeps three older rev
 	assert.equal(recall(b, { query: "worktrees" }).pages.length, 0);
 	assert.equal(recall(b, { query: "fleet", project: "other" }).pages.length, 0);
 });
-it("admits only owner, treats agent captures as drafts, checks sharing and persists after restart", async (t) => {
+it("admits only owner, shares native cards with the API without touching private pages, checks sharing and persists after restart", async (t) => {
 	let srv = await testServer({ plugins: ["."] }, context);
 	t.after(() => srv.close(context));
 	const { pi } = await thingsStore(srv.host, context);
@@ -77,13 +79,40 @@ it("admits only owner, treats agent captures as drafts, checks sharing and persi
 			await w.stop();
 		}
 	}, context);
-	const draft = await worker.root(async (ctx) => {
+	const input = { ...note, source: `https://app.notion.com/p/${"a".repeat(32)}`, expectedVersion: 0 };
+	const receipt = await worker.root(async (ctx) => {
 		const api = await ctx.get(Agent, {});
 		assert.equal(await api.assisted({}, ctx), true);
-		const draft = await api.capture(note, ctx);
-		assert.equal((await api.recall({ query: "Fleet" }, ctx)).pages.length, 0);
-		return draft.id;
+		await assert.rejects(api.capture({ ...input, domain: "Personal" }, ctx));
+		await assert.rejects(api.capture({ ...input, source: "private" }, ctx));
+		const r = await api.capture(input, ctx);
+		assert.equal(r.version, 1);
+		await assert.rejects(api.capture({ ...input, title: "Other" }, ctx));
+		await assert.rejects(api.capture({ ...input, documentId: r.id, expectedVersion: 2 }, ctx));
+		assert.equal((await api.recall({ query: "Fleet" }, ctx)).pages[0]?.id, r.id);
+		return r;
 	}, context);
+	const { token } = await user.root(async (ctx) => {
+		const manager = await ctx.get(SharedManager, {});
+		assert.equal((await manager.browse({ query: "", offset: 0 }, ctx)).items[0]?.id, receipt.id);
+		return manager.mint({ name: "fixture", days: 1, write: true }, ctx);
+	}, context);
+	const url = `http://127.0.0.1:${srv.port}/x/knowledge/v1/documents/${receipt.id}`;
+	const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
+	assert.equal((await (await fetch(url, { headers })).json()).data.title, "Fleet");
+	assert.equal(
+		(await fetch(url, { headers, method: "PATCH", body: JSON.stringify({ ...input, body: "API edit", version: 1 }) }))
+			.status,
+		200,
+	);
+	await worker.root(async (ctx) => {
+		const api = await ctx.get(Agent, {});
+		assert.equal((await api.recall({ query: "Fleet" }, ctx)).pages[0]?.body, "API edit");
+		const x = { ...input, expectedVersion: 2, documentId: receipt.id, body: "Native edit" };
+		assert.equal((await api.capture(x, ctx)).version, 3);
+		await assert.rejects(api.capture(x, ctx));
+	}, context);
+	assert.equal((await (await fetch(url, { headers })).json()).data.body, "Native edit");
 	const calls: string[] = [];
 	const mock = createServer(async (req, res) => {
 		calls.push(`${req.method} ${req.url}`);
@@ -108,8 +137,9 @@ it("admits only owner, treats agent captures as drafts, checks sharing and persi
 		const api = await ctx.get(Notebook, {});
 		const watch = await api.book.watch(ctx);
 		try {
-			assert.equal(api.book.value.drafts[0]?.id, draft);
-			await api.save({ note, base: 0, draft }, ctx);
+			assert.equal(api.book.value.drafts.length, 0);
+			assert.equal(api.book.value.pages.length, 0);
+			await api.save({ note, base: 0 }, ctx);
 			await assert.rejects(api.save({ note, base: 0 }, ctx));
 			const id = api.book.value.pages[0]!.id;
 			await api.connect({ port: addr.port, base: "kb", key: "fixture" }, ctx);
@@ -133,7 +163,8 @@ it("admits only owner, treats agent captures as drafts, checks sharing and persi
 	]);
 	await worker.root(async (ctx) => {
 		const api = await ctx.get(Agent, {});
-		assert.equal((await api.recall({ query: "fleet" }, ctx)).pages[0]?.version, 2);
+		assert.equal((await api.recall({ query: "fleet" }, ctx)).pages[0]?.version, 3);
+		assert.equal((await api.recall({ query: "revised" }, ctx)).pages.length, 0);
 	}, context);
 	await user.root(async (ctx) => {
 		const ws = await ctx.get(Workspace, { workspace: session });
@@ -143,7 +174,7 @@ it("admits only owner, treats agent captures as drafts, checks sharing and persi
 		const api = await ctx.get(Agent, {});
 		await assert.rejects(api.recall({ query: "Fleet" }, ctx));
 		assert.equal(await api.assisted({}, ctx), false);
-		await assert.rejects(api.capture(note, ctx));
+		await assert.rejects(api.capture(input, ctx));
 	}, context);
 	srv = await srv.restart(context);
 	await (await srv.client(who, context)).root(async (ctx) => {

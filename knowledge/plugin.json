@@ -1,8 +1,8 @@
 {
 	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
 	"name": "knowledge",
-	"version": "0.4.1",
+	"version": "0.5.0",
 	"title": "Knowledge",
-	"description": "An owner notebook with reviewed agent proposals, cited recall and optional WeKnora indexing.",
+	"description": "Shared cards for Pi and Executor, cited recall, optional WeKnora indexing and manual private notes.",
 	"default": "off"
 }

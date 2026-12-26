@@ -1,5 +1,6 @@
 import { ErrorLine, useAction, useHeld } from "@earendil-works/pi-roam/v1/web";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { domains, type Note } from "./contract.ts";
 import styles from "./shared.module.css";
 import { SharedManager } from "./shared.ts";
 
@@ -25,7 +26,7 @@ type Found = {
 	readonly items: readonly SharedHit[];
 };
 
-export function SharedPanel() {
+export function SharedPanel({ settings = false }: { settings?: boolean }) {
 	const h = useHeld(SharedManager, params, statusFields);
 	const held = h.kind === "ready" ? h.held : undefined;
 	const action = useAction(held);
@@ -40,9 +41,22 @@ export function SharedPanel() {
 	const [confirmTitle, setConfirmTitle] = useState("");
 	const [confirmVersion, setConfirmVersion] = useState("");
 
+	const [adding, setAdding] = useState(false);
 	const [searchQuery, setSearchQuery] = useState("");
 	const [found, setFound] = useState<Found>();
 
+	const shared = held?.plain;
+	const { overlap } = action;
+	useEffect(() => {
+		let current = true;
+		if (!shared || settings) return;
+		void overlap((ctx) => shared.browse({ query: "", offset: 0 }, ctx)).then((r) => {
+			if (current && r.kind === "done") setFound({ query: "", ...r.value });
+		});
+		return () => {
+			current = false;
+		};
+	}, [shared, settings, overlap]);
 	if (!held) {
 		const message =
 			h.kind === "failed"
@@ -50,14 +64,8 @@ export function SharedPanel() {
 				: h.kind === "unavailable"
 					? "Shared knowledge is available only to the signed-in Pi owner."
 					: "Loading shared knowledge settings…";
-		return (
-			<details data-shared="">
-				<summary>Shared Knowledge &amp; API</summary>
-				<p>{message}</p>
-			</details>
-		);
+		return <p>{message}</p>;
 	}
-
 	const status = held.data.status;
 	const api = held.plain;
 	const basePath = "/x/knowledge/v1";
@@ -114,6 +122,140 @@ export function SharedPanel() {
 			});
 	};
 
+	if (!settings)
+		return (
+			<div className={styles.panel} data-shared="">
+				<ErrorLine text={action.error} />
+				<section className={styles.section} data-shared-browse="">
+					<header>
+						<h3>{status.count} shared cards</h3>
+						<button type="button" data-add-shared="" disabled={busy} onClick={() => setAdding(!adding)}>
+							{adding ? "Cancel" : "+ New shared card"}
+						</button>
+					</header>
+					{adding && (
+						<form
+							data-create-shared=""
+							onSubmit={(e) => {
+								e.preventDefault();
+								const data = new FormData(e.currentTarget);
+								const value = (key: string) => String(data.get(key) ?? "").trim();
+								void action
+									.run((ctx) =>
+										api.create(
+											{
+												domain: value("domain") as Note["domain"],
+												title: value("title"),
+												project: value("project"),
+												body: value("body"),
+												source: value("source"),
+											},
+											ctx,
+										),
+									)
+									.then((r) => {
+										if (r.kind === "done") {
+											setAdding(false);
+											setSearchQuery("");
+											browse(0, "");
+										}
+									});
+							}}
+						>
+							<p>
+								Visible to authorized agents. Use the verified summary from a Current Notion report. Never
+								include private information or secrets.
+							</p>
+							<label>
+								Domain
+								<select name="domain">
+									{domains
+										.filter((d) => d !== "Personal")
+										.map((d) => (
+											<option key={d}>{d}</option>
+										))}
+								</select>
+							</label>
+							<label>
+								Project
+								<input required name="project" maxLength={72} />
+							</label>
+							<label>
+								Title
+								<input required name="title" maxLength={120} />
+							</label>
+							<label>
+								Summary
+								<textarea required rows={4} name="body" maxLength={900} />
+							</label>
+							<label>
+								Notion report
+								<input required name="source" type="url" placeholder="https://app.notion.com/p/…" />
+							</label>
+							<button disabled={busy} type="submit">
+								Publish shared card
+							</button>
+						</form>
+					)}
+					<p className={styles.muted}>Pi threads and Executor use this collection.</p>
+					<div className={styles.searchRow}>
+						<input
+							type="search"
+							aria-label="Search shared knowledge"
+							placeholder="Search shared entries"
+							value={searchQuery}
+							onChange={(e) => setSearchQuery(e.currentTarget.value)}
+						/>
+						<button
+							type="button"
+							disabled={busy}
+							onClick={() => {
+								const query = searchQuery.trim();
+								browse(0, query);
+							}}
+						>
+							Search shared
+						</button>
+					</div>
+					{found ? (
+						<>
+							<small>
+								Showing {found.items.length} of {found.total} entries
+							</small>
+							{found.items.length === 0 ? <p>No matching shared entries.</p> : null}
+							{found.items.map((item) => (
+								<article key={`${item.id}-${item.version}`} className={styles.card}>
+									<small>
+										{item.domain} / {item.project} · v{item.version}
+									</small>
+									<h3>{item.title}</h3>
+									<pre>{item.body}</pre>
+									<p>
+										Source:{" "}
+										{/^https:\/\/app\.notion\.com\/p\/[0-9a-f]{32}$/.test(item.source) ? (
+											<a href={item.source} target="_blank" rel="noreferrer">
+												Open Notion report
+											</a>
+										) : (
+											item.source
+										)}
+									</p>
+									<small>
+										{item.by} · {new Date(item.at).toLocaleString()} ·{" "}
+										{item.indexed ? "Indexed" : "Not indexed"} · document {item.id}
+									</small>
+								</article>
+							))}
+							{found.items.length < found.total ? (
+								<button type="button" disabled={busy} onClick={() => browse(found.items.length, found.query)}>
+									Load more
+								</button>
+							) : null}
+						</>
+					) : null}
+				</section>
+			</div>
+		);
 	return (
 		<details
 			data-shared=""
@@ -121,12 +263,12 @@ export function SharedPanel() {
 				if (!event.currentTarget.open) setToken(undefined);
 			}}
 		>
-			<summary>Shared Knowledge &amp; API</summary>
+			<summary>API keys, requests &amp; activity</summary>
 			<div className={styles.panel}>
 				<p className={styles.separation}>
-					Shared Knowledge is separate from your private notebook pages and from your Pi owner API keys. Keys
-					created here work only with the shared knowledge API at <code data-shared-api-base="">{apiBase}</code>.
-					They cannot read private pages or manage Pi. Never paste a Pi key here.
+					Shared is the default for Pi and Executor. Keys created here work only with the shared knowledge API at{" "}
+					<code data-shared-api-base="">{apiBase}</code>. They cannot read private pages or manage Pi. Never paste
+					a Pi key here.
 				</p>
 				<small>
 					{status.count} shared entries · {status.keys.length} keys · {status.requests.length} pending requests
@@ -340,60 +482,6 @@ export function SharedPanel() {
 							</article>
 						);
 					})}
-				</section>
-
-				<section className={styles.section} data-shared-browse="">
-					<h3>Browse shared knowledge</h3>
-					<p className={styles.muted}>
-						Results load only when you press the button, 20 at a time. Titles, bodies and sources are shown as
-						plain text.
-					</p>
-					<div className={styles.searchRow}>
-						<input
-							type="search"
-							aria-label="Search shared knowledge"
-							placeholder="Search shared entries"
-							value={searchQuery}
-							onChange={(e) => setSearchQuery(e.currentTarget.value)}
-						/>
-						<button
-							type="button"
-							disabled={busy}
-							onClick={() => {
-								const query = searchQuery.trim();
-								browse(0, query);
-							}}
-						>
-							Search shared
-						</button>
-					</div>
-					{found ? (
-						<>
-							<small>
-								Showing {found.items.length} of {found.total} entries
-							</small>
-							{found.items.length === 0 ? <p>No matching shared entries.</p> : null}
-							{found.items.map((item) => (
-								<article key={`${item.id}-${item.version}`} className={styles.card}>
-									<small>
-										{item.domain} / {item.project} · v{item.version}
-									</small>
-									<h3>{item.title}</h3>
-									<pre>{item.body}</pre>
-									<p>Source: {item.source}</p>
-									<small>
-										{item.by} · {new Date(item.at).toLocaleString()} ·{" "}
-										{item.indexed ? "Indexed" : "Not indexed"} · document {item.id}
-									</small>
-								</article>
-							))}
-							{found.items.length < found.total ? (
-								<button type="button" disabled={busy} onClick={() => browse(found.items.length, found.query)}>
-									Load more
-								</button>
-							) : null}
-						</>
-					) : null}
 				</section>
 
 				<section className={styles.section} data-shared-audit="">

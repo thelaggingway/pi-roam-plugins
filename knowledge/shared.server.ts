@@ -24,10 +24,10 @@ import {
 	uuidv7,
 } from "@earendil-works/pi-roam/v1";
 import { admitOwner, Http, type HttpRequest, type HttpResponse, OwnerAccess } from "@earendil-works/pi-roam/v1/server";
-import { domains, type Note } from "./contract.ts";
+import { Capture, domains, Hits, type Note, Query, Receipt } from "./contract.ts";
 import { clean, identity } from "./library.ts";
 import { knowledge } from "./plugin.ts";
-import { Browse, Card, Decision, Mint, Results, SharedManager, Summary } from "./shared.ts";
+import { Browse, Card, Decision, Mint, Results, SharedManager, Summary, Titles } from "./shared.ts";
 import type { connector } from "./weknora.ts";
 
 type Index = { binding: string; api: ReturnType<typeof connector> };
@@ -58,7 +58,7 @@ const Cards = knowledge.table("shared-cards", {
 });
 const empty = (): Summary => ({ keys: [], requests: [], count: 0, audit: [] });
 const auth = { id: str(), digest: str() };
-const Shared = knowledge.local("shared-store", {
+export const Shared = knowledge.local("shared-store", {
 	version: 1,
 	params: {},
 	members: {
@@ -67,6 +67,9 @@ const Shared = knowledge.local("shared-store", {
 		revoke: method(obj({ owner: PersonId, id: str() })),
 		decide: method(obj({ owner: PersonId, input: Decision })),
 		browse: method(obj({ owner: PersonId, input: Browse }), Results),
+		titles: method(obj({ owner: PersonId, query: str() }), Titles),
+		capture: method(obj({ owner: PersonId, input: Capture, manual: bool() }), Receipt),
+		recall: method(obj({ owner: PersonId, input: Query }), Hits),
 		validate: method(obj(auth), bool()),
 		run: method(obj({ ...auth, path: str(), method: str(), payload: str() }), obj({ status: int(), body: str() })),
 	},
@@ -162,7 +165,165 @@ export function serveShared(host: FacetHost<PiRoamPrincipal>, getIndex: GetIndex
 					if (!row.data.archived) all.push(row.data);
 				return all;
 			}, ctx);
+		async function saveShared(
+			owner: PersonId,
+			actor: { credential: string } | { native: "Pi thread" | "Owner" },
+			p: Record<string, unknown>,
+			method: string,
+			path: string,
+			match: RegExpExecArray | null,
+			id: string,
+			suffix: string | undefined,
+			ctx: Ctx<PiRoamPrincipal>,
+		) {
+			const by = "credential" in actor ? actor.credential : actor.native;
+			const create = method === "POST" && path === "documents";
+			const request = method === "POST" && suffix === "deletion-requests";
+			if (!create && !request && !(method === "PATCH" && match && !suffix)) return error(404, "not_found");
+			let note: Note | undefined,
+				reason = "";
+			try {
+				if (!create) requireInput(Number.isSafeInteger(p.version));
+				if (request) reason = field(p.reason, 300);
+				else note = parseNote(p);
+			} catch {
+				return error(400, "invalid_fields");
+			}
+			const idx = note ? await getIndex(owner, ctx).catch(() => undefined) : undefined;
+			const outcome = await self.tx(async (tx) => {
+				if ("credential" in actor) {
+					const k = await tx.get(keys, { id: by });
+					if (!k?.write || k.owner !== owner || k.expires <= Date.now()) return { reply: denied() };
+				}
+				const status = structuredClone((await tx.get(info, { owner }))?.status ?? empty());
+				const prev = (await tx.get(docs, { owner, id }))?.data;
+				if (!create && (!prev || prev.archived)) return { reply: error(404, "not_found") };
+				if (prev && prev.card.version !== p.version) return { reply: error(409, "stale_revision") };
+				if (prev?.pending) return { reply: error(409, "delivery_unconfirmed") };
+				if (prev && request) {
+					if (status.requests.some((x) => x.id === id) || status.requests.length >= 100)
+						return { reply: error(409, "pending_review") };
+					status.requests.push({
+						id,
+						version: prev.card.version,
+						title: prev.card.title,
+						at: Date.now(),
+						reason,
+						by,
+					});
+					audit(status, by, "request-archive", id);
+					tx.put(info, { owner, status });
+					return { reply: result(202, { id, status: "pending" }) };
+				}
+				if (!note) return { reply: error(400, "invalid_fields") };
+				if (prev && identity(prev.card) !== identity(note)) return { reply: error(409, "identity_change") };
+				if (
+					prev &&
+					"native" in actor &&
+					(prev.card.source !== note.source ||
+						prev.card.project !== note.project ||
+						prev.card.title !== note.title)
+				)
+					return { reply: error(409, "source_or_identity_changed") };
+				if (prev && "native" in actor && prev.card.body === note.body) return { reply: result(200, prev.card) };
+				if (create) {
+					if (status.count >= maxCards) return { reply: error(409, "capacity") };
+					for await (const row of tx.rows(
+						docs,
+						query(Cards).where((r) => eq(r.owner, owner)),
+					))
+						if (
+							!row.data.archived &&
+							(identity(row.data.card) === identity(note) ||
+								("native" in actor && row.data.card.source === note.source))
+						)
+							return { reply: error(409, "duplicate") };
+					status.count++;
+				}
+				const card = { ...note, id, version: (prev?.card.version ?? 0) + 1, at: Date.now(), by, indexed: false };
+				const doc: Stored = {
+					card,
+					archived: false,
+					history: prev ? [prev.card, ...prev.history].slice(0, 5) : [],
+					...(prev?.remote ? { remote: prev.remote, binding: prev.binding } : {}),
+					...(idx ? { binding: idx.binding, pending: card.at } : {}),
+				};
+				if (prev?.remote && (!idx || prev.binding !== idx.binding)) return { reply: error(409, "index_changed") };
+				status.requests = status.requests.filter((r) => r.id !== id);
+				audit(status, by, create ? "create" : "update", id);
+				tx.put(docs, { owner, id, data: doc });
+				tx.put(info, { owner, status });
+				return { doc };
+			}, ctx);
+			if (outcome.reply) return outcome.reply;
+			const doc = outcome.doc;
+			if (idx) {
+				try {
+					const remote = await idx.api.publish({ ...doc.card, history: [], session: "", remote: doc.remote });
+					const indexed = await idx.api.completed(remote).catch(() => false);
+					await self.tx(async (tx) => {
+						const current = await tx.get(docs, { owner, id });
+						if (!current || current.data.card.version !== doc.card.version || current.data.archived)
+							throw Error("changed");
+						const next = { ...current.data, remote, card: { ...doc.card, indexed } };
+						delete next.pending;
+						tx.put(docs, { owner, id, data: next });
+					}, ctx);
+					return result(create ? 201 : 200, {
+						...doc.card,
+						indexed,
+						delivery: indexed ? "indexed" : "accepted",
+					});
+				} catch {
+					return result(202, { ...doc.card, delivery: "unconfirmed" });
+				}
+			}
+			return result(create ? 201 : 200, { ...doc.card, delivery: "local" });
+		}
 		return {
+			recall: async ({ owner, input }, ctx) => ({
+				pages: select(await list(owner, ctx), input.query, input.project ?? "", 0, 5).items.map(
+					({ id, domain, project, title, body, source, at, version }) => ({
+						id,
+						domain,
+						project,
+						title,
+						body,
+						source,
+						at,
+						version,
+						session: "",
+					}),
+				),
+			}),
+			capture: async ({ owner, input, manual }, ctx) => {
+				const { documentId, expectedVersion, ...note } = input;
+				if (
+					note.body.length > 900 ||
+					!/^https:\/\/app\.notion\.com\/p\/[a-f0-9]{32}$/.test(note.source) ||
+					(expectedVersion === 0 ? documentId !== undefined : !documentId || !/^[a-f0-9-]{36}$/.test(documentId))
+				)
+					throw invalid(
+						"args",
+						"Use a verified Notion report, a concise summary and the current ID/version for edits.",
+					);
+				const path = documentId ? `documents/${documentId}` : "documents";
+				const r = await saveShared(
+					owner,
+					{ native: manual ? "Owner" : "Pi thread" },
+					{ ...note, version: expectedVersion },
+					documentId ? "PATCH" : "POST",
+					path,
+					/^documents\/([0-9a-f-]{36})$/.exec(path),
+					documentId ?? uuidv7(),
+					undefined,
+					ctx,
+				);
+				const v = JSON.parse(r.body);
+				if (r.status >= 400)
+					throw invalid("args", `Shared capture failed: ${v.code}. Recall first; never fall back to private.`);
+				return { id: v.id, version: v.version, indexed: v.indexed };
+			},
 			status: self.queries(
 				info,
 				{ reads: ["status"], map: ({ status }) => status },
@@ -194,6 +355,15 @@ export function serveShared(host: FacetHost<PiRoamPrincipal>, getIndex: GetIndex
 					tx.put(info, { owner, status });
 					return null;
 				}, ctx),
+			titles: async ({ owner, query }, ctx) => {
+				const words = normalize(query).split(/\s+/u);
+				return (await list(owner, ctx))
+					.map(({ card }) => card)
+					.filter((c) => words.every((w) => normalize(`${c.title} ${c.domain} ${c.project}`).includes(w)))
+					.sort((a, b) => b.at - a.at)
+					.slice(0, 30)
+					.map(({ id, domain, project, title, version }) => ({ id, domain, project, title, version }));
+			},
 			browse: async ({ owner, input }, ctx) => select(await list(owner, ctx), input.query, "", input.offset, 20),
 			decide: ({ owner, input: { id, version, approve } }, ctx) =>
 				self.tx(async (tx) => {
@@ -311,94 +481,7 @@ export function serveShared(host: FacetHost<PiRoamPrincipal>, getIndex: GetIndex
 					}
 					return result(200, data.card);
 				}
-				const create = method === "POST" && path === "documents";
-				const request = method === "POST" && suffix === "deletion-requests";
-				if (!create && !request && !(method === "PATCH" && match && !suffix)) return error(404, "not_found");
-				let note: Note | undefined,
-					reason = "";
-				try {
-					if (!create) requireInput(Number.isSafeInteger(p.version));
-					if (request) reason = field(p.reason, 300);
-					else note = parseNote(p);
-				} catch {
-					return error(400, "invalid_fields");
-				}
-				const idx = note ? await getIndex(owner, ctx).catch(() => undefined) : undefined;
-				const outcome = await self.tx(async (tx) => {
-					const k = await tx.get(keys, { id: by });
-					if (!k?.write || k.expires <= Date.now()) return { reply: denied() };
-					const status = structuredClone((await tx.get(info, { owner }))?.status ?? empty());
-					const prev = (await tx.get(docs, { owner, id }))?.data;
-					if (!create && (!prev || prev.archived)) return { reply: error(404, "not_found") };
-					if (prev && prev.card.version !== p.version) return { reply: error(409, "stale_revision") };
-					if (prev?.pending) return { reply: error(409, "delivery_unconfirmed") };
-					if (prev && request) {
-						if (status.requests.some((x) => x.id === id) || status.requests.length >= 100)
-							return { reply: error(409, "pending_review") };
-						status.requests.push({
-							id,
-							version: prev.card.version,
-							title: prev.card.title,
-							at: Date.now(),
-							reason,
-							by,
-						});
-						audit(status, by, "request-archive", id);
-						tx.put(info, { owner, status });
-						return { reply: result(202, { id, status: "pending" }) };
-					}
-					if (!note) return { reply: error(400, "invalid_fields") };
-					if (prev && identity(prev.card) !== identity(note)) return { reply: error(409, "identity_change") };
-					if (create) {
-						if (status.count >= maxCards) return { reply: error(409, "capacity") };
-						for await (const row of tx.rows(
-							docs,
-							query(Cards).where((r) => eq(r.owner, owner)),
-						))
-							if (!row.data.archived && identity(row.data.card) === identity(note))
-								return { reply: error(409, "duplicate") };
-						status.count++;
-					}
-					const card = { ...note, id, version: (prev?.card.version ?? 0) + 1, at: Date.now(), by, indexed: false };
-					const doc: Stored = {
-						card,
-						archived: false,
-						history: prev ? [prev.card, ...prev.history].slice(0, 5) : [],
-						...(prev?.remote ? { remote: prev.remote, binding: prev.binding } : {}),
-						...(idx ? { binding: idx.binding, pending: card.at } : {}),
-					};
-					if (prev?.remote && (!idx || prev.binding !== idx.binding))
-						return { reply: error(409, "index_changed") };
-					status.requests = status.requests.filter((r) => r.id !== id);
-					audit(status, by, create ? "create" : "update", id);
-					tx.put(docs, { owner, id, data: doc });
-					tx.put(info, { owner, status });
-					return { doc };
-				}, ctx);
-				if (outcome.reply) return outcome.reply;
-				const doc = outcome.doc;
-				if (idx) {
-					try {
-						const remote = await idx.api.publish({ ...doc.card, history: [], session: "", remote: doc.remote });
-						const indexed = await idx.api.completed(remote).catch(() => false);
-						await self.tx(async (tx) => {
-							const current = await tx.get(docs, { owner, id });
-							if (!current || current.data.card.version !== doc.card.version || current.data.archived)
-								throw Error("changed");
-							const next = { ...current.data, remote, card: { ...doc.card, indexed } };
-							delete next.pending;
-							tx.put(docs, { owner, id, data: next });
-						}, ctx);
-						return result(create ? 201 : 200, {
-							...doc.card,
-							indexed,
-							delivery: indexed ? "indexed" : "accepted",
-						});
-					} catch {
-						return result(202, { ...doc.card, delivery: "unconfirmed" });
-					}
-				}
-				return result(create ? 201 : 200, { ...doc.card, delivery: "local" });
+				return saveShared(owner, { credential: by }, p, method, path, match, id, suffix, ctx);
 			},
 		};
 	});
@@ -411,9 +494,11 @@ export function serveShared(host: FacetHost<PiRoamPrincipal>, getIndex: GetIndex
 			const rows = self.liveQuery(store.status.all, { owner }, { first: 1 });
 			return {
 				status: self.derive([rows], ([r]) => r.rows[0] ?? empty()),
+				create: (note, ctx) => store.capture({ owner, input: { ...note, expectedVersion: 0 }, manual: true }, ctx),
 				mint: (input, ctx) => store.mint({ owner, input }, ctx),
 				revoke: ({ id }, ctx) => store.revoke({ owner, id }, ctx),
 				decide: (input, ctx) => store.decide({ owner, input }, ctx),
+				titles: ({ query }, ctx) => store.titles({ owner, query }, ctx),
 				browse: (input, ctx) => store.browse({ owner, input }, ctx),
 			};
 		},

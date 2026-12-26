@@ -16,6 +16,7 @@ import {
 	type Proposal,
 } from "./contract.ts";
 import { identity, markdown } from "./library.ts";
+import { SharedManager } from "./shared.ts";
 import { SharedPanel } from "./shared.web.tsx";
 import styles from "./web.module.css";
 
@@ -45,7 +46,7 @@ export default defineFacet((_, self) => {
 		{
 			id: "knowledge",
 			label: "Knowledge",
-			description: "Private pages and proposed updates",
+			description: "Shared cards, sources and settings",
 			icon: Icon,
 			order: 12,
 			component: Home,
@@ -55,7 +56,7 @@ export default defineFacet((_, self) => {
 		{
 			id: "knowledge.pages",
 			title: "Knowledge",
-			description: "Browse approved titles. Inserts a citation only, not the page body.",
+			description: "Browse shared titles. Inserts a citation only, not the page body.",
 			category: "context",
 			surfaces: ["home", "session", "acp"],
 			explicit: true,
@@ -65,29 +66,38 @@ export default defineFacet((_, self) => {
 	]);
 });
 function References({ report, query }: SourceProps) {
-	const hold = useHeld(Notebook, params, read);
-	const pages = hold.kind === "ready" ? hold.held.data.book.pages : undefined;
-	const items = JSON.stringify(
-		(pages ?? [])
-			.filter((p) => matches(p, query, false))
-			.slice(0, 30)
-			.map((p) => ({
-				id: p.id,
-				label: p.title,
-				hint: `${p.project} · ${p.domain}`,
-				text: `Knowledge: ${p.project} / ${p.title} (revision ${p.version})`,
-			})),
-	);
-	const kind = hold.kind;
-	useEffect(
-		() =>
+	const h = useHeld(SharedManager, params, [] as const);
+	const held = h.kind === "ready" ? h.held : undefined;
+	const { overlap } = useAction(held);
+	const api = held?.plain;
+	const loading = h.kind === "loading";
+	useEffect(() => {
+		let current = true;
+		if (!api) {
+			report({ items: [], loading, notice: loading ? "Loading…" : "Owner access required." });
+			return;
+		}
+		report({ items: [], loading: true });
+		void overlap((ctx) => api.titles({ query: query.slice(0, 220) }, ctx)).then((r) => {
+			if (!current) return;
+			if (r.kind !== "done") {
+				report({ items: [], notice: "Shared titles unavailable." });
+				return;
+			}
 			report({
-				items: JSON.parse(items),
-				loading: kind === "loading",
-				notice: kind === "ready" ? "Title only. Review before sharing." : "Owner access required.",
-			}),
-		[items, report, kind],
-	);
+				items: r.value.map((p) => ({
+					id: p.id,
+					label: p.title,
+					hint: `${p.project} · ${p.domain}`,
+					text: `Knowledge: ${p.project} / ${p.title} (revision ${p.version})`,
+				})),
+				notice: "Shared titles only. Review before sharing.",
+			});
+		});
+		return () => {
+			current = false;
+		};
+	}, [api, query, report, overlap, loading]);
 	return null;
 }
 function matches(p: Note, q: string, full = true) {
@@ -119,6 +129,7 @@ function Library() {
 	const action = useAction(held);
 	const [query, setQuery] = useState("");
 	const [domain, setDomain] = useState("");
+	const [view, setView] = useState<"shared" | "private" | "settings">("shared");
 	const [review, setReview] = useState(false);
 	const [rank, setRank] = useState<string[]>();
 	const [editing, setEditing] = useState<Page | Proposal | "new">();
@@ -136,264 +147,292 @@ function Library() {
 	return (
 		<div className={styles.shell} data-knowledge="">
 			<div className={styles.content}>
-				<header>
-					<div>
-						<small>PRIVATE NOTEBOOK</small>
-						<h2>Knowledge</h2>
-					</div>
-					<button type="button" disabled={!!editing} onClick={() => setEditing("new")}>
-						+ New page
-					</button>
-				</header>
-				<ErrorLine text={action.error} />
-				{editing ? (
-					<form
-						key={active?.id ?? "new"}
-						onSubmit={(e) => {
-							e.preventDefault();
-							const data = new FormData(e.currentTarget);
-							const value = (k: string) => String(data.get(k) ?? "");
-							const note = {
-								domain: active?.domain ?? (value("domain") as Note["domain"]),
-								title: active?.title ?? value("title"),
-								project: active?.project ?? value("project"),
-								body: value("body"),
-								source: value("source"),
-							};
-							void action
-								.run((ctx) =>
-									api.save(
-										{
-											note,
-											base: active ? ("base" in active ? active.base : active.version) : 0,
-											...(draft ? { draft: draft.id } : active ? { original: active.id } : {}),
-										},
-										ctx,
-									),
-								)
-								.then((r) => {
-									if (r.kind === "done") {
-										setEditing(undefined);
-										setReview(false);
-										setRank(undefined);
-										setQuery("");
-										setDomain("");
-									}
-								});
-						}}
-					>
-						<h3>{draft ? "Review proposal" : active ? "Edit page" : "New page"}</h3>
-						{draft && (
-							<small>
-								Unverified · proposed by session {draft.session}. Check facts and source before approval.
-							</small>
-						)}
-						{draft && prior && (
-							<details open>
-								<summary>Current page · v{prior.version}</summary>
-								<pre>{prior.body}</pre>
-								<small>{prior.source}</small>
-							</details>
-						)}
-						{active ? (
-							<b>
-								{active.domain} / {active.project} / {active.title}
-							</b>
-						) : (
-							<>
-								<label>
-									Domain
-									<select name="domain">
-										{domains.map((d) => (
-											<option key={d}>{d}</option>
-										))}
-									</select>
-								</label>
-								<label>
-									Project
-									<input name="project" required maxLength={72} />
-								</label>
-								<label>
-									Title
-									<input name="title" required maxLength={120} />
-								</label>
-							</>
-						)}
-						<label>
-							Content · Markdown
-							<textarea name="body" required maxLength={6000} rows={9} defaultValue={active?.body} />
-						</label>
-						<label>
-							Source · document, commit or reference
-							<input name="source" maxLength={400} required defaultValue={active?.source} />
-						</label>
-						<small>Do not store credentials. Saves locally; does not publish.</small>
-						{draft && ((prior?.version ?? 0) !== draft.base || prior?.id !== draft.original) ? (
-							<p>Outdated proposal. Compare and manually edit the current page instead.</p>
-						) : (
-							<button disabled={busy} type="submit">
-								{draft ? "Approve page" : "Save page"}
-							</button>
-						)}
-						<button type="button" disabled={busy} onClick={() => setEditing(undefined)}>
-							Cancel
+				<h2>Knowledge</h2>
+				<nav aria-label="Knowledge views">
+					{(["shared", "private", "settings"] as const).map((v) => (
+						<button
+							type="button"
+							key={v}
+							data-view={v}
+							aria-pressed={view === v}
+							disabled={!!editing || busy}
+							onClick={() => setView(v)}
+						>
+							{v === "shared" ? "Shared" : v === "private" ? `Private · ${book.pages.length}` : "Settings"}
 						</button>
-					</form>
-				) : (
+					))}
+				</nav>
+				<ErrorLine text={action.error} />
+				{view === "shared" ? (
+					<SharedPanel />
+				) : view === "private" ? (
 					<>
-						<nav>
-							<button type="button" aria-pressed={!review} onClick={() => setReview(false)}>
-								Pages · {book.pages.length}
+						<header>
+							<small>PRIVATE · Only saved here when you choose. Not available to agents.</small>
+							<button type="button" disabled={!!editing} onClick={() => setEditing("new")}>
+								+ New private page
 							</button>
-							<button type="button" aria-pressed={review} onClick={() => setReview(true)}>
-								Review · {book.drafts.length}
-							</button>
-						</nav>
-						{review ? (
-							<>
-								{book.drafts.length === 0 && <p>No pending suggestions.</p>}
-								{book.drafts.map((d) => (
-									<article key={d.id}>
-										<small>
-											{d.domain} / {d.project}
-										</small>
-										<h3>{d.title}</h3>
-										<button type="button" onClick={() => setEditing(d)}>
-											Review
-										</button>{" "}
-										<button
-											type="button"
-											disabled={busy}
-											onClick={() => void action.run((ctx) => api.dismiss({ id: d.id }, ctx))}
-										>
-											Dismiss
-										</button>
-									</article>
-								))}
-							</>
-						) : (
-							<>
-								<div className={styles.row}>
-									<input
-										type="search"
-										aria-label="Search pages"
-										placeholder="Search pages and sources"
-										maxLength={220}
-										value={query}
-										disabled={busy}
-										onChange={(e) => {
-											setQuery(e.currentTarget.value);
-											setRank(undefined);
-										}}
-									/>
-									<select
-										aria-label="Filter domain"
-										value={domain}
-										onChange={(e) => setDomain(e.currentTarget.value)}
-									>
-										<option value="">All domains</option>
-										{domains.map((d) => (
-											<option key={d}>{d}</option>
-										))}
-									</select>
-								</div>
-								{book.base && (
-									<button
-										type="button"
-										disabled={busy || !query.trim()}
-										onClick={() => {
-											if (rank) setRank(undefined);
-											else
-												void action
-													.run((ctx) => api.search({ query }, ctx))
-													.then((r) => {
-														if (r.kind === "done") setRank(r.value.pages.map((p) => p.id));
-													});
-										}}
-									>
-										{rank ? "Return to local results" : "Send query to WeKnora"}
+						</header>
+						<ErrorLine text={action.error} />
+						{editing ? (
+							<form
+								key={active?.id ?? "new"}
+								onSubmit={(e) => {
+									e.preventDefault();
+									const data = new FormData(e.currentTarget);
+									const value = (k: string) => String(data.get(k) ?? "");
+									const note = {
+										domain: active?.domain ?? (value("domain") as Note["domain"]),
+										title: active?.title ?? value("title"),
+										project: active?.project ?? value("project"),
+										body: value("body"),
+										source: value("source"),
+									};
+									void action
+										.run((ctx) =>
+											api.save(
+												{
+													note,
+													base: active ? ("base" in active ? active.base : active.version) : 0,
+													...(draft ? { draft: draft.id } : active ? { original: active.id } : {}),
+												},
+												ctx,
+											),
+										)
+										.then((r) => {
+											if (r.kind === "done") {
+												setEditing(undefined);
+												setReview(false);
+												setRank(undefined);
+												setQuery("");
+												setDomain("");
+											}
+										});
+								}}
+							>
+								<h3>{draft ? "Review proposal" : active ? "Edit page" : "New page"}</h3>
+								{draft && (
+									<small>
+										Unverified · proposed by session {draft.session}. Check facts and source before approval.
+									</small>
+								)}
+								{draft && prior && (
+									<details open>
+										<summary>Current page · v{prior.version}</summary>
+										<pre>{prior.body}</pre>
+										<small>{prior.source}</small>
+									</details>
+								)}
+								{active ? (
+									<b>
+										{active.domain} / {active.project} / {active.title}
+									</b>
+								) : (
+									<>
+										<label>
+											Domain
+											<select name="domain">
+												{domains.map((d) => (
+													<option key={d}>{d}</option>
+												))}
+											</select>
+										</label>
+										<label>
+											Project
+											<input name="project" required maxLength={72} />
+										</label>
+										<label>
+											Title
+											<input name="title" required maxLength={120} />
+										</label>
+									</>
+								)}
+								<label>
+									Content · Markdown
+									<textarea name="body" required maxLength={6000} rows={9} defaultValue={active?.body} />
+								</label>
+								<label>
+									Source · document, commit or reference
+									<input name="source" maxLength={400} required defaultValue={active?.source} />
+								</label>
+								<small>Do not store credentials. Saves locally; does not publish.</small>
+								{draft && ((prior?.version ?? 0) !== draft.base || prior?.id !== draft.original) ? (
+									<p>Outdated proposal. Compare and manually edit the current page instead.</p>
+								) : (
+									<button disabled={busy} type="submit">
+										{draft ? "Approve page" : "Save page"}
 									</button>
 								)}
-								{!pages.length && (
-									<p>
-										{book.pages.length
-											? "No matching pages."
-											: "Start with a decision, playbook or project fact. Each page keeps its source and recent revisions."}
-									</p>
-								)}
-								{pages.map((p) => (
-									<details key={p.id}>
-										<summary>
-											<small>
-												{p.domain} / {p.project} · v{p.version}
-											</small>
-											<b>{p.title}</b>
-										</summary>
-										<pre>{p.body}</pre>
-										<p>Source: {p.source}</p>
-										<small>
-											{new Date(p.at).toLocaleString()} {p.session && `· proposed by ${p.session}`}
-										</small>
-										{p.history.map((v) => (
-											<details key={v.version}>
-												<summary>
-													Revision {v.version} · {new Date(v.at).toLocaleDateString()}
-												</summary>
-												<pre>{v.body}</pre>
-												<small>{v.source}</small>
-											</details>
-										))}
-										<nav>
-											<button type="button" disabled={busy || !!p.pending} onClick={() => setEditing(p)}>
-												Edit
-											</button>
-											{book.base && (
+								<button type="button" disabled={busy} onClick={() => setEditing(undefined)}>
+									Cancel
+								</button>
+							</form>
+						) : (
+							<>
+								<nav>
+									<button type="button" aria-pressed={!review} onClick={() => setReview(false)}>
+										Pages · {book.pages.length}
+									</button>
+									<button type="button" aria-pressed={review} onClick={() => setReview(true)}>
+										Review · {book.drafts.length}
+									</button>
+								</nav>
+								{review ? (
+									<>
+										{book.drafts.length === 0 && <p>No pending suggestions.</p>}
+										{book.drafts.map((d) => (
+											<article key={d.id}>
+												<small>
+													{d.domain} / {d.project}
+												</small>
+												<h3>{d.title}</h3>
+												<button type="button" onClick={() => setEditing(d)}>
+													Review
+												</button>{" "}
 												<button
 													type="button"
-													disabled={busy || p.synced === p.version}
-													onClick={() => {
-														const ref = { id: p.id, version: p.version };
-														if (p.pending) {
-															if (
-																confirm(
-																	"Check WeKnora first. Unlocking does not undo a write. Retrying an unconfirmed creation could duplicate it.",
-																)
-															)
-																void action.run((ctx) => api.unlock(ref, ctx));
-														} else if (
-															confirm(
-																`Send the approved page and source to WeKnora ${book.base}? This may invoke configured models and replace the linked document.`,
-															)
-														)
-															void action.run((ctx) => api.publish(ref, ctx));
-													}}
+													disabled={busy}
+													onClick={() => void action.run((ctx) => api.dismiss({ id: d.id }, ctx))}
 												>
-													{p.pending
-														? "Check delivery / unlock"
-														: p.synced === p.version
-															? "Published"
-															: p.remote
-																? "Update WeKnora"
-																: "Publish to WeKnora"}
+													Dismiss
 												</button>
-											)}
+											</article>
+										))}
+									</>
+								) : (
+									<>
+										<div className={styles.row}>
+											<input
+												type="search"
+												aria-label="Search pages"
+												placeholder="Search pages and sources"
+												maxLength={220}
+												value={query}
+												disabled={busy}
+												onChange={(e) => {
+													setQuery(e.currentTarget.value);
+													setRank(undefined);
+												}}
+											/>
+											<select
+												aria-label="Filter domain"
+												value={domain}
+												onChange={(e) => setDomain(e.currentTarget.value)}
+											>
+												<option value="">All domains</option>
+												{domains.map((d) => (
+													<option key={d}>{d}</option>
+												))}
+											</select>
+										</div>
+										{book.base && (
 											<button
 												type="button"
-												disabled={busy || !!p.pending}
+												disabled={busy || !query.trim()}
 												onClick={() => {
-													if (confirm("Delete local page and history? WeKnora copies will remain."))
-														void action.run((ctx) => api.remove({ id: p.id, version: p.version }, ctx));
+													if (rank) setRank(undefined);
+													else
+														void action
+															.run((ctx) => api.search({ query }, ctx))
+															.then((r) => {
+																if (r.kind === "done") setRank(r.value.pages.map((p) => p.id));
+															});
 												}}
 											>
-												Remove
+												{rank ? "Return to local results" : "Send query to WeKnora"}
 											</button>
-										</nav>
-									</details>
-								))}
+										)}
+										{!pages.length && (
+											<p>
+												{book.pages.length
+													? "No matching pages."
+													: "Start with a decision, playbook or project fact. Each page keeps its source and recent revisions."}
+											</p>
+										)}
+										{pages.map((p) => (
+											<details key={p.id}>
+												<summary>
+													<small>
+														{p.domain} / {p.project} · v{p.version}
+													</small>
+													<b>{p.title}</b>
+												</summary>
+												<pre>{p.body}</pre>
+												<p>Source: {p.source}</p>
+												<small>
+													{new Date(p.at).toLocaleString()} {p.session && `· proposed by ${p.session}`}
+												</small>
+												{p.history.map((v) => (
+													<details key={v.version}>
+														<summary>
+															Revision {v.version} · {new Date(v.at).toLocaleDateString()}
+														</summary>
+														<pre>{v.body}</pre>
+														<small>{v.source}</small>
+													</details>
+												))}
+												<nav>
+													<button
+														type="button"
+														disabled={busy || !!p.pending}
+														onClick={() => setEditing(p)}
+													>
+														Edit
+													</button>
+													{book.base && (
+														<button
+															type="button"
+															disabled={busy || p.synced === p.version}
+															onClick={() => {
+																const ref = { id: p.id, version: p.version };
+																if (p.pending) {
+																	if (
+																		confirm(
+																			"Check WeKnora first. Unlocking does not undo a write. Retrying an unconfirmed creation could duplicate it.",
+																		)
+																	)
+																		void action.run((ctx) => api.unlock(ref, ctx));
+																} else if (
+																	confirm(
+																		`Send the approved page and source to WeKnora ${book.base}? This may invoke configured models and replace the linked document.`,
+																	)
+																)
+																	void action.run((ctx) => api.publish(ref, ctx));
+															}}
+														>
+															{p.pending
+																? "Check delivery / unlock"
+																: p.synced === p.version
+																	? "Published"
+																	: p.remote
+																		? "Update WeKnora"
+																		: "Publish to WeKnora"}
+														</button>
+													)}
+													<button
+														type="button"
+														disabled={busy || !!p.pending}
+														onClick={() => {
+															if (confirm("Delete local page and history? WeKnora copies will remain."))
+																void action.run((ctx) =>
+																	api.remove({ id: p.id, version: p.version }, ctx),
+																);
+														}}
+													>
+														Remove
+													</button>
+												</nav>
+											</details>
+										))}
+									</>
+								)}
 							</>
-						)}
-						<details>
-							<summary>Access, export &amp; WeKnora</summary>
+						)}{" "}
+					</>
+				) : (
+					<>
+						<details open>
+							<summary>Session access, private export &amp; WeKnora</summary>
 							<label>
 								<input
 									type="checkbox"
@@ -404,11 +443,11 @@ function Library() {
 										void action.run((ctx) => api.enable({ enabled }, ctx));
 									}}
 								/>{" "}
-								Allow all exclusive owner Pi sessions to recall approved pages and propose changes
+								Allow exclusive owner Pi sessions to read and write shared cards
 							</label>
 							<p>
-								Includes private worker sessions. Recalled text may reach model providers. Proposals require
-								review.
+								Shared cards are available to authorized agents and may be indexed. This setting does not expose
+								private notes or control Executor keys.
 							</p>
 							{book.enabled && (
 								<label>
@@ -421,7 +460,7 @@ function Library() {
 											void action.run((ctx) => api.enable({ enabled: true, assisted }, ctx));
 										}}
 									/>{" "}
-									Suggest drafts after verified milestones (best effort; can use extra model tokens)
+									Suggest shared capture after verified milestones (best effort; can use extra model tokens)
 								</label>
 							)}
 							<button type="button" disabled={!book.pages.length} onClick={() => exportPages(book.pages)}>
@@ -484,7 +523,7 @@ function Library() {
 							)}
 						</details>
 						<EmbeddingSettings connected={!!book.base} />
-						<SharedPanel />
+						<SharedPanel settings />
 					</>
 				)}
 			</div>

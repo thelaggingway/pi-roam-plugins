@@ -75,12 +75,15 @@ export const Notebook = knowledge.remote("notebook", {
 		search: method(Query, Hits),
 	},
 });
-export const Agent = knowledge.remote("agent", {
+// New endpoint: old draft-only workers must never publish by accident.
+export const Capture = obj({ ...note, expectedVersion: int({ min: 0 }), documentId: opt(id) });
+export const Receipt = obj({ id, version: int(), indexed: bool() });
+export const Agent = knowledge.remote("shared-agent", {
 	version: 1,
 	params: {},
 	hostAddress: () => Server(),
 	admission: obj({}),
-	methods: { assisted: method(obj({}), bool()), capture: method(Note, obj({ id })), recall: method(Query, Hits) },
+	methods: { assisted: method(obj({}), bool()), capture: method(Capture, Receipt), recall: method(Query, Hits) },
 });
 
 export const embeddingPreset = {
