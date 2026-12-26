@@ -777,7 +777,11 @@ export class AcpSupervisor {
 		const startedAt = Date.now();
 		active.turnStartedAt = startedAt;
 		try {
-			const res = await active.client.prompt(active.acpSessionId, text, images);
+			const outgoing = provider.mcpServers?.length
+				? "Delegation is enabled for this turn. For requested Pi or ACP thread actions use the roam_delegate MCP tool, not the roam CLI or API keys. If unavailable, report that the MCP bridge is unavailable.\n\n" +
+					text
+				: text;
+			const res = await active.client.prompt(active.acpSessionId, outgoing, images);
 			const finishedAt = Date.now();
 			const elapsedMs = Math.max(0, finishedAt - startedAt);
 			const finalStatus: AcpTranscriptItem["status"] = res.stopReason === "cancelled" ? "cancelled" : "done";

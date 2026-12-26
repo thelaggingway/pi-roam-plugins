@@ -200,6 +200,12 @@ printf '%s\\n' '[{"id":9532,"full_name":"example/shop-portal","visibility":"priv
 				await browser.call("Input.insertText", { text: "now" });
 				assert.ok(await browser.evaluate(`document.querySelector('${input}').value.endsWith('@${text} now')`));
 			}
+			await browser.type(input, " @roam ");
+			await browser.wait(`document.querySelector('[data-acp-delegate-hint]')`);
+			await browser.click("[data-acp-delegate-hint] button");
+			await browser.wait(`document.querySelector('[data-acp-delegate-armed]')`);
+			await browser.click("[data-acp-delegate-armed] button");
+			await browser.wait(`document.querySelector('[data-acp-delegate-hint]')`);
 			await browser.size(PHONE);
 			await browser.wait(`document.querySelector('[data-mobile-thread] [data-acp-transcript]')`);
 			await browser.click("[data-acp-session-trigger]");

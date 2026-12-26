@@ -167,6 +167,25 @@ export function buildHarnessEnv(options: {
 	if (existsSync(hostLocalBin) && !env.PATH.split(path.delimiter).includes(hostLocalBin)) {
 		env.PATH = `${hostLocalBin}${path.delimiter}${env.PATH}`;
 	}
+	// Host mise shims cannot resolve global tools under the isolated HOME/XDG dirs.
+	// Keep PATH precedence and use only host-selected global installs, never host config.
+	const mise = path.join(homedir(), ".local", "share", "mise");
+	const entries = env.PATH.split(path.delimiter);
+	const shim = entries.indexOf(path.join(mise, "shims"));
+	if (shim !== -1) {
+		const bins: string[] = [];
+		for (const tool of ["node", "gh"]) {
+			for (const subdir of ["bin", ".mise-bins"]) {
+				const bin = path.join(mise, "installs", tool, "global", subdir);
+				if (existsSync(path.join(bin, tool))) {
+					bins.push(bin);
+					break;
+				}
+			}
+		}
+		entries.splice(shim, 0, ...bins);
+		env.PATH = entries.join(path.delimiter);
+	}
 	const hostExecutorDir = path.join(homedir(), ".executor");
 	if (existsSync(hostExecutorDir)) {
 		env.EXECUTOR_KEY_STORAGE = "file";

@@ -69,6 +69,7 @@ describe("acp worker thingTools (Code Mode delegation)", () => {
 		const startFn = agentTool(AcpSessionKind.name, "start");
 		const listFn = agentTool(AcpSessionKind.name, "list");
 		const promptFn = agentTool(AcpSessionKind.name, "prompt");
+		const historyFn = agentTool(AcpSessionKind.name, "history");
 		const statusFn = agentTool(AcpSessionKind.name, "status");
 		const stopFn = agentTool(AcpSessionKind.name, "stop");
 
@@ -81,8 +82,10 @@ describe("acp worker thingTools (Code Mode delegation)", () => {
 			const listed = await tools.${listFn}({});
 			const prompted = await tools.${promptFn}({ session, text: "delegated from codemode" });
 			const st = await tools.${statusFn}({ session });
+			const history = await tools.${historyFn}({session: "https://example.invalid/-/acp/" + session + "/" + session + "?app=ascend.app",limit:1});
+			const earlier = await tools.${historyFn}({session,before:history.before});
 			const stopped = await tools.${stopFn}({ session });
-			return { session, count: listed.sessions.length, reply: prompted.lastReply, status: st.status, stopped: stopped.status };
+			return { history, earlier, session, count: listed.sessions.length, reply: prompted.lastReply, status: st.status, stopped: stopped.status };
 		`;
 
 		harness.respond([
@@ -98,6 +101,11 @@ describe("acp worker thingTools (Code Mode delegation)", () => {
 		assert.equal(results[0]!.isError, false, results[0]!.text);
 		const text = results[0]!.text;
 		const parsed = JSON.parse(text.slice(text.indexOf("{")));
+		assert.equal(parsed.history.turns.length, 1);
+		assert.equal(parsed.history.hasEarlier, true);
+		assert.equal(parsed.history.turns[0].text, parsed.reply);
+		assert.equal("thought" in parsed.history.turns[0], false);
+		assert.equal(parsed.earlier.turns.at(-1).text, "delegated from codemode");
 		assert.equal(parsed.count, 1);
 		assert.match(parsed.reply, /delegated from codemode/);
 		assert.equal(parsed.status, "idle");

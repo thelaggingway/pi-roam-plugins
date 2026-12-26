@@ -387,7 +387,10 @@ function runAcpServer() {
 			});
 
 			let extraNote = "";
-			if (text.startsWith("MOCK_DELEGATE ") && proposalSocket) {
+			const request = text.match(
+				/^Delegation is enabled for this turn\.[^\n]*roam_delegate[^\n]*\n\n(MOCK_DELEGATE .*)$/,
+			)?.[1];
+			if (request && proposalSocket) {
 				const answer = await new Promise((resolve, reject) => {
 					const conn = createConnection(proposalSocket);
 					conn.setTimeout(15000, () => conn.destroy(new Error("Timed out")));
@@ -397,9 +400,9 @@ function runAcpServer() {
 						conn.write(
 							`${JSON.stringify({
 								arguments: {
-									action: text.split(" ")[2] || "launch",
-									child: text.split(" ")[1],
-									preset: text.split(" ")[1],
+									action: request.split(" ")[2] || "launch",
+									child: request.split(" ")[1],
+									preset: request.split(" ")[1],
 									name: "Reviewed child",
 									text: "child prompt",
 								},

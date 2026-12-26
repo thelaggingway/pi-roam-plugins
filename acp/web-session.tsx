@@ -433,8 +433,21 @@ function Session({
 				/>
 			) : null}
 
+			{operate && !delegate && session.harness !== "custom" && /(?:^|\s)@roam(?=\s|$)/i.test(promptText) && (
+				<output data-acp-delegate-hint="">
+					@roam is text only. To request a thread, enable delegation for this send and approve each action.{" "}
+					<button
+						type="button"
+						className={styles.action}
+						disabled={busy || offline}
+						onClick={() => setDelegate(true)}
+					>
+						Enable delegation
+					</button>
+				</output>
+			)}
 			{delegate && (
-				<output>
+				<output data-acp-delegate-armed="">
 					Delegation for next send · Each action needs your approval.{" "}
 					<button className={styles.action} type="button" onClick={() => setDelegate(false)}>
 						Remove
