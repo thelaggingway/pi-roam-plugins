@@ -10,13 +10,13 @@ import { clean } from "../library.ts";
 
 import { SharedManager } from "../shared.ts";
 
-const note: Note = {
+const note = {
 	domain: "Infrastructure",
 	project: "Pi Roam",
 	title: "Fleet",
 	body: "Preserve worktrees.",
 	source: "Runbook 1",
-};
+} satisfies Note;
 it("rejects obvious credentials", () => {
 	assert.throws(() => clean({ ...note, body: "password=example" }));
 });

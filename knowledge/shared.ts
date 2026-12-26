@@ -1,5 +1,5 @@
 import { arr, bool, int, method, obj, oneOf, Server, type Static, str } from "@earendil-works/pi-roam/v1";
-import { domains, Note, Receipt } from "./contract.ts";
+import { domains, Receipt, SharedInput } from "./contract.ts";
 import { knowledge } from "./plugin.ts";
 export const Grant = obj({ id: str(), name: str(), write: bool(), created: int(), expires: int() });
 export const Removal = obj({ id: str(), title: str(), version: int(), reason: str(), by: str(), at: int() });
@@ -31,7 +31,7 @@ export const SharedManager = knowledge.remote("shared-manager", {
 	admission: obj({}),
 	state: { status: Summary },
 	methods: {
-		create: method(Note, Receipt),
+		create: method(SharedInput, Receipt),
 		mint: method(Mint, obj({ token: str() })),
 		revoke: method(obj({ id: str() })),
 		decide: method(Decision),

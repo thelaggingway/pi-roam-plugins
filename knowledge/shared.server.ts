@@ -24,7 +24,7 @@ import {
 	uuidv7,
 } from "@earendil-works/pi-roam/v1";
 import { admitOwner, Http, type HttpRequest, type HttpResponse, OwnerAccess } from "@earendil-works/pi-roam/v1/server";
-import { Capture, domains, Hits, Match, Note, Query, Receipt } from "./contract.ts";
+import { Capture, sharedDomains as domains, Hits, Match, Note, Query, Receipt } from "./contract.ts";
 import { clean, identity } from "./library.ts";
 import { knowledge } from "./plugin.ts";
 import { Browse, Card, Decision, Mint, Results, SharedManager, Summary, Titles } from "./shared.ts";

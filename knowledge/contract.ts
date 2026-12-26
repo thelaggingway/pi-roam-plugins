@@ -7,7 +7,18 @@ export const Anchor = knowledge.thing("connector", {
 	input: obj({}),
 	ticks: { view: { label: messages.message("title"), atLeast: admin, for: "people", gives: [] } },
 });
-export const domains = ["Projects", "Infrastructure", "Decisions", "Playbooks", "Research", "WyrdWerk"] as const;
+// Immutable v1 storage enum for library and shared-cards. Restrict inputs separately.
+export const domains = [
+	"Projects",
+	"Infrastructure",
+	"Decisions",
+	"Playbooks",
+	"Research",
+	"Personal",
+	"WyrdWerk",
+] as const;
+export const sharedDomains = domains.filter((d) => d !== "Personal");
+const legacyDomain = oneOf(...domains);
 const note = {
 	domain: oneOf(...domains),
 	project: str({ min: 1, max: 72 }),
@@ -16,29 +27,20 @@ const note = {
 	source: str({ min: 1, max: 400 }),
 };
 export const Note = obj(note);
+export const SharedInput = obj({ ...note, domain: oneOf(...sharedDomains) });
 export type Note = Static<typeof Note>;
 const id = str({ min: 1, max: 128 });
 const revision = { ...note, at: int(), session: str(), version: int() };
-const legacyDomain = oneOf("Projects", "Infrastructure", "Decisions", "Playbooks", "Research", "Personal", "WyrdWerk");
 export const Page = obj({
 	...revision,
 	id,
-	domain: legacyDomain,
-	history: arr(obj({ ...revision, domain: legacyDomain })),
+	history: arr(obj(revision)),
 	remote: opt(id),
 	synced: opt(int()),
 	pending: opt(int()),
 });
 export type Page = Static<typeof Page>;
-export const Proposal = obj({
-	...note,
-	domain: legacyDomain,
-	id,
-	session: id,
-	at: int(),
-	base: int(),
-	original: opt(id),
-});
+export const Proposal = obj({ ...note, id, session: id, at: int(), base: int(), original: opt(id) });
 export type Proposal = Static<typeof Proposal>;
 export const Book = obj({
 	enabled: bool(),
@@ -85,7 +87,12 @@ export const KnowledgeSettings = knowledge.remote("shared-settings", {
 	},
 });
 // New endpoint: old draft-only workers must never publish by accident.
-export const Capture = obj({ ...note, expectedVersion: int({ min: 0 }), documentId: opt(id) });
+export const Capture = obj({
+	...note,
+	domain: oneOf(...sharedDomains),
+	expectedVersion: int({ min: 0 }),
+	documentId: opt(id),
+});
 export const Receipt = obj({ id, version: int(), indexed: bool() });
 export const Agent = knowledge.remote("shared-agent", {
 	version: 1,

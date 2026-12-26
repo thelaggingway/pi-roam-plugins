@@ -1,6 +1,6 @@
 import { ErrorLine, useAction, useHeld } from "@earendil-works/pi-roam/v1/web";
 import { useEffect, useState } from "react";
-import { domains, type Note } from "./contract.ts";
+import { sharedDomains as domains } from "./contract.ts";
 import styles from "./shared.module.css";
 import { SharedManager } from "./shared.ts";
 
@@ -144,7 +144,7 @@ export function SharedPanel({ settings = false }: { settings?: boolean }) {
 									.run((ctx) =>
 										api.create(
 											{
-												domain: value("domain") as Note["domain"],
+												domain: value("domain") as (typeof domains)[number],
 												title: value("title"),
 												project: value("project"),
 												body: value("body"),
