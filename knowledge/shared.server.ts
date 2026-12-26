@@ -24,7 +24,7 @@ import {
 	uuidv7,
 } from "@earendil-works/pi-roam/v1";
 import { admitOwner, Http, type HttpRequest, type HttpResponse, OwnerAccess } from "@earendil-works/pi-roam/v1/server";
-import { Capture, domains, Hits, type Note, Query, Receipt } from "./contract.ts";
+import { Capture, domains, Hits, Match, Note, Query, Receipt } from "./contract.ts";
 import { clean, identity } from "./library.ts";
 import { knowledge } from "./plugin.ts";
 import { Browse, Card, Decision, Mint, Results, SharedManager, Summary, Titles } from "./shared.ts";
@@ -62,6 +62,7 @@ export const Shared = knowledge.local("shared-store", {
 	version: 1,
 	params: {},
 	members: {
+		compare: method(obj({ owner: PersonId, notes: arr(Note) }), arr(Match)),
 		status: queries(Summary, { all: obj({ owner: PersonId }) }),
 		mint: method(obj({ owner: PersonId, input: Mint }), obj({ token: str() })),
 		revoke: method(obj({ owner: PersonId, id: str() })),
@@ -93,7 +94,7 @@ function field(x: unknown, max: number) {
 }
 function parseNote(p: Record<string, unknown>): Note {
 	const domain = domains.find((d) => d === p.domain);
-	requireInput(domain && domain !== "Personal");
+	requireInput(domain);
 	const note = clean({
 		domain,
 		title: field(p.title, 120),
@@ -259,7 +260,7 @@ export function serveShared(host: FacetHost<PiRoamPrincipal>, getIndex: GetIndex
 			const doc = outcome.doc;
 			if (idx) {
 				try {
-					const remote = await idx.api.publish({ ...doc.card, history: [], session: "", remote: doc.remote });
+					const remote = await idx.api.publish({ ...doc.card, remote: doc.remote });
 					const indexed = await idx.api.completed(remote).catch(() => false);
 					await self.tx(async (tx) => {
 						const current = await tx.get(docs, { owner, id });
@@ -281,6 +282,25 @@ export function serveShared(host: FacetHost<PiRoamPrincipal>, getIndex: GetIndex
 			return result(create ? 201 : 200, { ...doc.card, delivery: "local" });
 		}
 		return {
+			compare: async ({ owner, notes }, ctx) => {
+				const rows = await list(owner, ctx);
+				return notes.map((n) => {
+					const matches = rows.filter((r) => identity(r.card) === identity(n) || r.card.source === n.source);
+					if (!matches.length) {
+						// A renamed card or a different Notion URL is not a reason to publish the same text twice.
+						if (rows.some((r) => r.card.body === n.body || r.history.some((h) => h.body === n.body)))
+							return "conflict" as const;
+						return "missing" as const;
+					}
+					const row = matches[0]!;
+					if (matches.length !== 1 || identity(row.card) !== identity(n) || row.pending)
+						return "conflict" as const;
+					if (row.card.body === n.body) return "current" as const;
+					return row.history.some((h) => identity(h) === identity(n) && h.body === n.body)
+						? ("history" as const)
+						: ("conflict" as const);
+				});
+			},
 			recall: async ({ owner, input }, ctx) => ({
 				pages: select(await list(owner, ctx), input.query, input.project ?? "", 0, 5).items.map(
 					({ id, domain, project, title, body, source, at, version }) => ({
@@ -321,7 +341,7 @@ export function serveShared(host: FacetHost<PiRoamPrincipal>, getIndex: GetIndex
 				);
 				const v = JSON.parse(r.body);
 				if (r.status >= 400)
-					throw invalid("args", `Shared capture failed: ${v.code}. Recall first; never fall back to private.`);
+					throw invalid("args", `Shared capture failed: ${v.code}. Recall the shared record before retrying.`);
 				return { id: v.id, version: v.version, indexed: v.indexed };
 			},
 			status: self.queries(
@@ -405,7 +425,7 @@ export function serveShared(host: FacetHost<PiRoamPrincipal>, getIndex: GetIndex
 					return result(200, [
 						{
 							id: "shared",
-							domains: domains.filter((d) => d !== "Personal"),
+							domains: [...domains],
 							count: await self.tx(async (tx) => (await tx.get(info, { owner }))?.status.count ?? 0, ctx),
 						},
 					]);

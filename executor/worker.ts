@@ -16,7 +16,7 @@ const EXECUTOR_PROMPT_TEXT = [
 	'- Start any Executor-backed task by loading `executor__skills({ app: "boot", name: "boot" })`, `executor__skills({ app: "guide", name: "guide" })`, and `executor__skills({ app: "memory", name: "memory-index" })`.',
 	"- Discover live tools with `executor__search` and `executor__describe` before invoking `executor__call` or `executor__execute`.",
 	"- If a call pauses for human approval and returns a `requestId` / `approvalUrl`, surface it to the user and continue with `executor__resume` — never re-run the paused call.",
-	"- Follow the `guide` write-back protocol at milestones (ephemeral handoffs/decisions -> `memory`, permanent docs -> `notion`).",
+	"- Use shared Knowledge exclusively for durable recall and verified decisions. Follow knowledge/recall and knowledge/capture (Current Notion report first, one shared write, verify receipt). Memory is for temporary coordination only.",
 ].join("\n");
 
 const CliOutput = obj({

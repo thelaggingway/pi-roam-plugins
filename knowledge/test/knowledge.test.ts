@@ -4,9 +4,9 @@ import { it } from "node:test";
 import { BACKGROUND_CONTEXT as context, sessionOf, Workspace } from "@earendil-works/pi-roam/v1";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { owner, person, refused, testServer, thingsStore } from "@earendil-works/pi-roam/v1/testing";
-import { Agent, Embeddings, type Note, Notebook } from "../contract.ts";
+import { Agent, Embeddings, KnowledgeSettings, type Note } from "../contract.ts";
 import { testEmbedding } from "../embedding.ts";
-import { empty, propose, recall, save } from "../library.ts";
+import { clean } from "../library.ts";
 
 import { SharedManager } from "../shared.ts";
 
@@ -17,31 +17,17 @@ const note: Note = {
 	body: "Preserve worktrees.",
 	source: "Runbook 1",
 };
-it("deduplicates, rejects obvious secrets and stale edits, keeps three older revisions", () => {
-	const b = empty();
-	assert.throws(() => propose(b, note, "s", "d", 1));
-	b.enabled = true;
-	assert.throws(() => propose(b, { ...note, body: "password=example" }, "s", "d", 1));
-	propose(b, note, "s", "d", 1);
-	assert.equal(propose(b, note, "s", "e", 2), "d");
-	assert.equal(recall(b, { query: "Fleet" }).pages.length, 0);
-	save(b, note, 0, "p", 3, "d");
-	assert.equal(b.drafts.length, 0);
-	assert.throws(() => save(b, { ...note, title: " fleet " }, 0, "q", 4));
-	for (let i = 1; i <= 6; i++) save(b, { ...note, body: `update ${i}` }, i, "x", i + 3, undefined, "p");
-	assert.equal(b.pages.length, 1);
-	assert.equal(b.pages[0]?.history.length, 3);
-	assert.equal(recall(b, { query: "worktrees" }).pages.length, 0);
-	assert.equal(recall(b, { query: "fleet", project: "other" }).pages.length, 0);
+it("rejects obvious credentials", () => {
+	assert.throws(() => clean({ ...note, body: "password=example" }));
 });
-it("admits only owner, shares native cards with the API without touching private pages, checks sharing and persists after restart", async (t) => {
+it("admits only owner, shares native cards with the API with shared-only settings, checks sharing and persists after restart", async (t) => {
 	let srv = await testServer({ plugins: ["."] }, context);
 	t.after(() => srv.close(context));
 	const { pi } = await thingsStore(srv.host, context);
 	const who = await owner(srv, context);
 	const visitor = await person(srv, { name: "Other", in: [pi], role: "editor" }, context);
 	await (await srv.client(visitor, context)).root(async (ctx) => {
-		await refused(ctx.get(Notebook, {}));
+		await refused(ctx.get(KnowledgeSettings, {}));
 		await refused(ctx.get(Embeddings, {}));
 	}, context);
 	const user = await srv.client(who, context);
@@ -55,13 +41,13 @@ it("admits only owner, shares native cards with the API without touching private
 	}, context);
 	const worker = await srv.client({ kind: "worker", session }, context);
 	await worker.root(async (ctx) => {
-		await refused(ctx.get(Notebook, {}));
+		await refused(ctx.get(KnowledgeSettings, {}));
 		await refused(ctx.get(Embeddings, {}));
 		const api = await ctx.get(Agent, {});
 		await assert.rejects(api.recall({ query: "Fleet" }, ctx));
 	}, context);
 	await user.root(async (ctx) => {
-		const api = await ctx.get(Notebook, {});
+		const api = await ctx.get(KnowledgeSettings, {});
 		await api.enable({ enabled: true, assisted: true }, ctx);
 		const provider = await ctx.get(Embeddings, {});
 		const w = await provider.status.watch(ctx);
@@ -83,7 +69,7 @@ it("admits only owner, shares native cards with the API without touching private
 	const receipt = await worker.root(async (ctx) => {
 		const api = await ctx.get(Agent, {});
 		assert.equal(await api.assisted({}, ctx), true);
-		await assert.rejects(api.capture({ ...input, domain: "Personal" }, ctx));
+		await assert.rejects(api.capture({ ...input, domain: "Personal" as never }, ctx));
 		await assert.rejects(api.capture({ ...input, source: "private" }, ctx));
 		const r = await api.capture(input, ctx);
 		assert.equal(r.version, 1);
@@ -134,33 +120,22 @@ it("admits only owner, shares native cards with the API without touching private
 	const addr = mock.address();
 	assert.ok(addr && typeof addr !== "string");
 	await user.root(async (ctx) => {
-		const api = await ctx.get(Notebook, {});
+		const api = await ctx.get(KnowledgeSettings, {});
 		const watch = await api.book.watch(ctx);
 		try {
-			assert.equal(api.book.value.drafts.length, 0);
-			assert.equal(api.book.value.pages.length, 0);
-			await api.save({ note, base: 0 }, ctx);
-			await assert.rejects(api.save({ note, base: 0 }, ctx));
-			const id = api.book.value.pages[0]!.id;
+			assert.equal(api.book.value.remaining, 0);
+			assert.ok(!("pages" in api.book.value));
+			assert.ok(!("drafts" in api.book.value));
+			assert.ok(!("save" in api));
 			await api.connect({ port: addr.port, base: "kb", key: "fixture" }, ctx);
 			assert.equal(calls.length, 0);
 			assert.ok(!JSON.stringify(api.book.value).includes("fixture"));
-			await api.publish({ id, version: 1 }, ctx);
-			await assert.rejects(api.publish({ id, version: 1 }, ctx));
-			await api.save({ note: { ...note, body: "revised" }, base: 1, original: id }, ctx);
-			await api.publish({ id, version: 2 }, ctx);
-			const result = await api.search({ query: "semantic" }, ctx);
-			assert.equal(result.pages[0]?.body, "revised");
 			await api.disconnect({}, ctx);
 		} finally {
 			await watch.stop();
 		}
 	}, context);
-	assert.deepEqual(calls, [
-		"POST /api/v1/knowledge-bases/kb/knowledge/manual",
-		"PUT /api/v1/knowledge/manual/doc",
-		"POST /api/v1/knowledge-search",
-	]);
+	assert.deepEqual(calls, []);
 	await worker.root(async (ctx) => {
 		const api = await ctx.get(Agent, {});
 		assert.equal((await api.recall({ query: "fleet" }, ctx)).pages[0]?.version, 3);
@@ -178,22 +153,12 @@ it("admits only owner, shares native cards with the API without touching private
 	}, context);
 	srv = await srv.restart(context);
 	await (await srv.client(who, context)).root(async (ctx) => {
-		const api = await ctx.get(Notebook, {});
+		const api = await ctx.get(KnowledgeSettings, {});
 		const watch = await api.book.watch(ctx);
-		assert.equal(watch.value.pages[0]?.body, "revised");
+		assert.equal(watch.value.enabled, true);
+		assert.equal(watch.value.remaining, 0);
 		await watch.stop();
 	}, context);
-});
-it("rejects stale proposals and treats remote matches only as local page IDs", () => {
-	const b = empty();
-	b.enabled = true;
-	save(b, note, 0, "page", 10);
-	propose(b, { ...note, body: "draft" }, "session", "proposal", 11);
-	save(b, { ...note, body: "edited first" }, 1, "unused", 12, undefined, "page");
-	assert.throws(() => save(b, note, 1, "unused", 13, "proposal"));
-	assert.throws(() => save(b, note, 2, "unused", 13, "proposal"));
-	assert.equal(recall(b, { query: "Fleet" }, ["unrelated"]).pages.length, 0);
-	assert.equal(b.pages[0]?.body, "edited first");
 });
 it("rejects redirects, unexpected receipts, malformed paths and large responses", async (t) => {
 	const { connector } = await import("../weknora.ts");
@@ -213,11 +178,10 @@ it("rejects redirects, unexpected receipts, malformed paths and large responses"
 	const addr = mock.address();
 	assert.ok(addr && typeof addr !== "string");
 	const api = connector(addr.port, "kb", "fixture");
-	const b = empty();
-	save(b, note, 0, "a", 1);
-	await assert.rejects(api.publish(b.pages[0]!));
+
+	await assert.rejects(api.publish(note));
 	assert.equal(count, 1);
-	await assert.rejects(api.publish(b.pages[0]!), /Invalid receipt/);
+	await assert.rejects(api.publish(note), /Invalid receipt/);
 	await assert.rejects(api.search("test"), /too large/);
 });
 it("restricts embedding checks to fixed sample, gateway, model and valid vector", async () => {

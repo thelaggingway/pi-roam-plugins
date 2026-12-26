@@ -112,6 +112,6 @@ Release checks: `npm run check`, 225 non-browser tests (installed-agent probes e
 
 ### Knowledge
 
-`npm run test:knowledge` uses a disposable server, loopback mock and Chromium (set `CHROMIUM_BIN` as for the other browser suites). Checks owner/private-session access, proposal review, linked updates, search, restart persistence, and desktop/phone editing. Does not require WeKnora or any production credential.
+`npm run test:knowledge` uses a disposable server, loopback mock and Chromium (set `CHROMIUM_BIN` as for the other browser suites). Checks owner/private-session access, one-time owner reconciliation, linked updates, search, restart persistence, and desktop/phone editing. Does not require WeKnora or any production credential.
 
-Knowledge API isolation: the disposable suite issues genuine keys in both namespaces, requires mutual rejection, checks signed-in owner management, stale revisions, secret filtering, private page exclusion, scoped writes, mock ingestion and ranking, revocation and archive approval. The browser test creates and dismisses a disposable read-only key on a phone. Never use production keys for these tests.
+Knowledge API isolation: the disposable suite issues genuine keys in both namespaces, requires mutual rejection, checks signed-in owner management, stale revisions, secret filtering, legacy isolation, scoped writes, mock ingestion and ranking, revocation and archive approval. The browser test creates and dismisses a disposable read-only key on a phone. Never use production keys for these tests.

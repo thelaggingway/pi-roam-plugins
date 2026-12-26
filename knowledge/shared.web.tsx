@@ -169,11 +169,9 @@ export function SharedPanel({ settings = false }: { settings?: boolean }) {
 							<label>
 								Domain
 								<select name="domain">
-									{domains
-										.filter((d) => d !== "Personal")
-										.map((d) => (
-											<option key={d}>{d}</option>
-										))}
+									{domains.map((d) => (
+										<option key={d}>{d}</option>
+									))}
 								</select>
 							</label>
 							<label>
@@ -267,8 +265,7 @@ export function SharedPanel({ settings = false }: { settings?: boolean }) {
 			<div className={styles.panel}>
 				<p className={styles.separation}>
 					Shared is the default for Pi and Executor. Keys created here work only with the shared knowledge API at{" "}
-					<code data-shared-api-base="">{apiBase}</code>. They cannot read private pages or manage Pi. Never paste
-					a Pi key here.
+					<code data-shared-api-base="">{apiBase}</code>. They cannot manage Pi. Never paste a Pi key here.
 				</p>
 				<small>
 					{status.count} shared entries · {status.keys.length} keys · {status.requests.length} pending requests
@@ -387,7 +384,7 @@ export function SharedPanel({ settings = false }: { settings?: boolean }) {
 					{keyWrite ? (
 						<p className={styles.warn}>
 							Write keys can change shared content. Content sent with a write key may be sent to WeKnora and its
-							embedding vendor for indexing. This does not grant access to your private pages or Pi keys.
+							embedding vendor for indexing. This does not grant access to Pi keys.
 						</p>
 					) : (
 						<p className={styles.muted}>Write access is off: this key can only read shared content.</p>

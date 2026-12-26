@@ -7,15 +7,7 @@ export const Anchor = knowledge.thing("connector", {
 	input: obj({}),
 	ticks: { view: { label: messages.message("title"), atLeast: admin, for: "people", gives: [] } },
 });
-export const domains = [
-	"Projects",
-	"Infrastructure",
-	"Decisions",
-	"Playbooks",
-	"Research",
-	"Personal",
-	"WyrdWerk",
-] as const;
+export const domains = ["Projects", "Infrastructure", "Decisions", "Playbooks", "Research", "WyrdWerk"] as const;
 const note = {
 	domain: oneOf(...domains),
 	project: str({ min: 1, max: 72 }),
@@ -27,16 +19,26 @@ export const Note = obj(note);
 export type Note = Static<typeof Note>;
 const id = str({ min: 1, max: 128 });
 const revision = { ...note, at: int(), session: str(), version: int() };
+const legacyDomain = oneOf("Projects", "Infrastructure", "Decisions", "Playbooks", "Research", "Personal", "WyrdWerk");
 export const Page = obj({
 	...revision,
 	id,
-	history: arr(obj(revision)),
+	domain: legacyDomain,
+	history: arr(obj({ ...revision, domain: legacyDomain })),
 	remote: opt(id),
 	synced: opt(int()),
 	pending: opt(int()),
 });
 export type Page = Static<typeof Page>;
-export const Proposal = obj({ ...note, id, session: id, at: int(), base: int(), original: opt(id) });
+export const Proposal = obj({
+	...note,
+	domain: legacyDomain,
+	id,
+	session: id,
+	at: int(),
+	base: int(),
+	original: opt(id),
+});
 export type Proposal = Static<typeof Proposal>;
 export const Book = obj({
 	enabled: bool(),
@@ -55,24 +57,31 @@ export const Link = obj({
 export const Query = obj({ query: str({ min: 1, max: 220 }), project: opt(str({ max: 72 })) });
 export type Query = Static<typeof Query>;
 export const Hits = obj({ pages: arr(obj({ ...revision, id })) });
-export const Change = obj({ note: Note, base: int({ min: 0 }), draft: opt(id), original: opt(id) });
-export const Ref = obj({ id, version: int() });
-export const Notebook = knowledge.remote("notebook", {
+// Old schema remains readable only for one-time reconciliation. No legacy write endpoint.
+export const Settings = obj({ enabled: bool(), assisted: bool(), base: str(), port: int(), remaining: int() });
+export const Match = oneOf("current", "history", "conflict", "missing", "blocked");
+export const Review = obj({
+	generation: int(),
+	items: arr(obj({ ...note, domain: legacyDomain, id, draft: bool(), versions: int(), linked: bool(), match: Match })),
+});
+export type Review = Static<typeof Review>;
+export const LegacyRef = { generation: int(), id, draft: bool() };
+export const KnowledgeSettings = knowledge.remote("shared-settings", {
 	version: 1,
 	params: {},
 	hostAddress: () => Server(),
 	admission: obj({}),
-	state: { book: Book },
+	state: { book: Settings },
 	methods: {
 		enable: method(obj({ enabled: bool(), assisted: opt(bool()) })),
-		save: method(Change),
-		dismiss: method(obj({ id })),
-		remove: method(Ref),
+		reviewLegacy: method(obj({}), Review),
+		importLegacy: method(
+			obj({ ...LegacyRef, source: str({ max: 100 }), verified: bool() }),
+			obj({ id, version: int(), indexed: bool() }),
+		),
+		retireLegacy: method(obj({ ...LegacyRef, title: str(), discard: bool() })),
 		connect: method(Link),
 		disconnect: method(obj({})),
-		publish: method(Ref),
-		unlock: method(Ref),
-		search: method(Query, Hits),
 	},
 });
 // New endpoint: old draft-only workers must never publish by accident.

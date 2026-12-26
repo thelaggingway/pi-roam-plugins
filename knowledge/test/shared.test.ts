@@ -4,10 +4,10 @@ import { it } from "node:test";
 import { BACKGROUND_CONTEXT as context, type PiRoamPrincipal } from "@earendil-works/pi-roam/v1";
 import { owner, person, refused, testServer, thingsStore } from "@earendil-works/pi-roam/v1/testing";
 import { ApiKeyManager } from "../../roam-api/contract.ts";
-import { Notebook } from "../contract.ts";
+import { KnowledgeSettings } from "../contract.ts";
 import { SharedManager } from "../shared.ts";
 
-it("isolates both real bearer namespaces, shared/private pages, scopes, indexing, revisions and owner approval", async (t) => {
+it("isolates both real bearer namespaces, shared cards, scopes, indexing, revisions and owner approval", async (t) => {
 	const srv = await testServer({ plugins: ["."] }, context);
 	t.after(() => srv.close(context));
 	const alice = await owner(srv, context);
@@ -63,8 +63,7 @@ it("isolates both real bearer namespaces, shared/private pages, scopes, indexing
 		const admin = await ctx.get(SharedManager, {});
 		const state = await admin.status.watch(ctx);
 		try {
-			const notebook = await ctx.get(Notebook, {});
-			await notebook.save({ note: { ...note, title: "Private title" }, base: 0 }, ctx);
+			const settings = await ctx.get(KnowledgeSettings, {});
 			const normal = await ctx.get(ApiKeyManager, {});
 			const piKey = (await normal.create({ name: "normal", scopes: ["threads:read"] }, ctx)).plaintextToken;
 			const read = (await admin.mint({ name: "read", write: false, days: 10 }, ctx)).token;
@@ -85,7 +84,7 @@ it("isolates both real bearer namespaces, shared/private pages, scopes, indexing
 			assert.equal((await call(write, "documents", "POST", { ...note, domain: "Personal" })).status, 400);
 			assert.equal((await call(write, "documents", "POST", { ...note, body: write })).status, 400);
 			assert.equal((await (await call(read, "documents")).json()).data.total, 0);
-			await notebook.connect({ port: address.port, base: "kb", key: "fixture" }, ctx);
+			await settings.connect({ port: address.port, base: "kb", key: "fixture" }, ctx);
 			const response = await call(write, "documents", "POST", note);
 			const result = await response.json();
 			assert.equal(response.status, 201, JSON.stringify(result));

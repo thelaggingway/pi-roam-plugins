@@ -61,7 +61,7 @@ pi-roam apply
 
 Feed, Swarm, Council and Canvas require Ascend. Turning on a plugin does not automatically enable every policy or sign in to a service.
 
-**[Knowledge](../knowledge/README.md)** is optional and local-first. Enable separately. Session access, suggested drafts and WeKnora connections are independent opt-ins.
+**[Knowledge](../knowledge/README.md)** is optional and shared-only. Enable separately. Session access, milestone hints and WeKnora connections are independent opt-ins.
 
 **Swarm Spaces** (`Alt+T`): enabling Swarm does not authorize provider turns or VM provisioning. Start with an analysis objective. For development, the owner must configure Fleet, select a native builder, authorize a trusted snapshot and repository path, then opt in on the objective. Check Fleet for `sw-` machines after interruptions. Preserve linked worktrees before cleanup; suspension does not delete storage. See the [Swarm runbook](../swarm/README.md#optional-development-owner-only).
 

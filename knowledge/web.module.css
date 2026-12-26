@@ -46,13 +46,6 @@
 	cursor: pointer;
 	min-height: 30px;
 }
-.shell summary small {
-	display: inline;
-}
-.shell summary b {
-	display: block;
-	font-size: 16px;
-}
 .shell button,
 .shell input,
 .shell select,
@@ -90,10 +83,6 @@
 	display: block;
 	width: 100%;
 	margin-top: 5px;
-}
-.row input {
-	flex: 1;
-	min-width: 140px;
 }
 .shell pre {
 	white-space: pre-wrap;

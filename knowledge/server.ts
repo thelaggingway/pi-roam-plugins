@@ -20,14 +20,22 @@ import {
 	type SessionId,
 	ShareList,
 	str,
-	uuidv7,
 } from "@earendil-works/pi-roam/v1";
 import { admitOwner, OneThing, OwnerAccess, thingServer, WorkspaceKindOf } from "@earendil-works/pi-roam/v1/server";
 import { Secrets, withSecret } from "@earendil-works/pi-roam/v1/server/secrets";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
-import { Agent, Anchor, Book, EmbeddingStatus, Embeddings, Notebook } from "./contract.ts";
+import {
+	Agent,
+	Anchor,
+	Book,
+	EmbeddingStatus,
+	Embeddings,
+	KnowledgeSettings,
+	type Note,
+	type Review,
+} from "./contract.ts";
 import { testEmbedding } from "./embedding.ts";
-import { empty, recall, save } from "./library.ts";
+import { empty } from "./library.ts";
 import { setupLite } from "./lite.ts";
 import { knowledge } from "./plugin.ts";
 import { Shared, serveShared } from "./shared.server.ts";
@@ -81,7 +89,7 @@ const Table = knowledge.table("library", {
 	columns: { owner: PersonId, data: json(RecordData, { version: 1 }) },
 	key: ["owner"],
 });
-const Store = knowledge.local("library-store", {
+export const Store = knowledge.local("library-store", {
 	version: 1,
 	params: {},
 	members: {
@@ -90,6 +98,15 @@ const Store = knowledge.local("library-store", {
 		put: method(obj({ owner: PersonId, data: RecordData })),
 	},
 });
+function settings(b: Book) {
+	return {
+		enabled: b.enabled,
+		assisted: b.assisted,
+		port: b.port,
+		base: b.base,
+		remaining: b.pages.length + b.drafts.length,
+	};
+}
 function fail(message: string): never {
 	throw invalid("args", message);
 }
@@ -262,7 +279,7 @@ export default defineFacet((host) => {
 					if (((await tx.get(table, { owner }))?.data.generation ?? 0) !== data.generation)
 						fail("Knowledge changed. Refresh and try again.");
 					if (Buffer.byteLength(JSON.stringify(data.book)) > 750000)
-						fail("Export and shorten older entries before adding more.");
+						fail("Knowledge settings exceed the storage limit.");
 					tx.put(table, { owner, data: { ...data, generation: data.generation + 1 } });
 					return null;
 				}, ctx),
@@ -300,7 +317,7 @@ export default defineFacet((host) => {
 		{ admit: (_, p) => constant(p.kind === "worker" ? allow({}) : deny("Only session workers.")) },
 	);
 	host.serve(
-		Notebook,
+		KnowledgeSettings,
 		(_, principal, __, self) => {
 			if (principal.kind !== "person") throw forbidden("Owner only.");
 			const owner = principal.person;
@@ -316,39 +333,92 @@ export default defineFacet((host) => {
 				try {
 					edit(book);
 				} catch (e) {
-					fail(e instanceof Error ? e.message : "Review the page.");
+					fail(e instanceof Error ? e.message : "Review the settings.");
 				}
 				await store.put({ owner, data: { ...data, book } }, ctx);
 				return null;
 			};
-			async function client(ctx: Context, { token, book }: { token: string; book: Book }) {
-				if (!token) fail("Connect WeKnora first.");
-				const vault = await ctx.get(Secrets, {});
-				return withSecret(
-					vault,
-					{ thing: thing(), token },
-					(bytes) => connector(book.port, book.base, new TextDecoder().decode(bytes)),
-					ctx,
-				);
+			async function review(ctx: Context) {
+				if (
+					principal.kind !== "person" ||
+					!principal.signIn ||
+					ctx.principal?.kind !== "person" ||
+					ctx.principal.signIn !== principal.signIn
+				)
+					throw forbidden("Sign in as the owner to retire old entries.");
+				const data = await store.read({ owner }, ctx);
+				const items: Review["items"] = [];
+				const notes: Note[] = [];
+				for (const n of [...data.book.pages, ...data.book.drafts]) {
+					const draft = !("history" in n);
+					const { id, domain, title, body, source, project } = n;
+					const item: Review["items"][number] = {
+						id,
+						domain,
+						title,
+						body,
+						source,
+						project,
+						draft,
+						versions: draft ? 0 : n.history.length,
+						linked: !draft && !!(n.remote || n.pending),
+						match: "blocked",
+					};
+					items.push(item);
+					if (domain !== "Personal" && !draft && !n.pending && !n.remote) {
+						notes.push({ domain, title, body, project, source });
+						item.match = "missing";
+					}
+				}
+				const shared = await ctx.get(Shared, {});
+				const matches = await shared.compare({ owner, notes }, ctx);
+				let index = 0;
+				for (const item of items) if (item.match !== "blocked") item.match = matches[index++] ?? "blocked";
+				return { data, items, shared };
+			}
+			async function reviewed(ctx: Context, input: { id: string; generation: number; draft: boolean }) {
+				const { data, items, shared } = await review(ctx);
+				const item = items.find((x) => x.id === input.id && x.draft === input.draft);
+				if (data.generation !== input.generation || !item) return fail("Review the current entries again.");
+				return { data, item, shared };
 			}
 			return {
-				book: self.derive([rows], ([r]) => r.rows[0] ?? empty()),
+				book: self.derive([rows], ([r]) => settings(r.rows[0] ?? empty())),
+				reviewLegacy: async (_, ctx) => {
+					const { data, items } = await review(ctx);
+					return { generation: data.generation, items };
+				},
+				importLegacy: async (input, ctx) => {
+					const { item, shared } = await reviewed(ctx, input);
+					const { domain, body, title, project } = item;
+					if (!input.verified || item.match !== "missing" || domain === "Personal" || item.draft)
+						return fail("Only unmatched approved entries with a verified report may be imported.");
+					return shared.capture(
+						{
+							owner,
+							manual: true,
+							input: { domain, project, title, body, source: input.source, expectedVersion: 0 },
+						},
+						ctx,
+					);
+				},
+				retireLegacy: async (input, ctx) => {
+					const { item, data } = await reviewed(ctx, input);
+					if (
+						input.title !== item.title ||
+						(!input.discard && (!["current", "history"].includes(item.match) || item.versions > 0))
+					)
+						return fail("Confirm removal of this exact entry and its previous versions.");
+					const book = structuredClone(data.book);
+					if (item.draft) book.drafts = book.drafts.filter((x) => x.id !== item.id);
+					else book.pages = book.pages.filter((x) => x.id !== item.id);
+					await store.put({ owner, data: { ...data, book } }, ctx);
+					return null;
+				},
 				enable: ({ enabled, assisted }, ctx) =>
 					change(ctx, (b) => {
 						b.enabled = enabled;
 						b.assisted = enabled && assisted === true;
-					}),
-				save: ({ note, base, draft, original }, ctx) =>
-					change(ctx, (b) => save(b, note, base, uuidv7(), Date.now(), draft, original)),
-				dismiss: ({ id }, ctx) =>
-					change(ctx, (b) => {
-						b.drafts = b.drafts.filter((d) => d.id !== id);
-					}),
-				remove: ({ id, version }, ctx) =>
-					change(ctx, (b) => {
-						const p = b.pages.find((x) => x.id === id);
-						if (!p || p.version !== version || p.pending) fail("Page changed or publishing.");
-						b.pages = b.pages.filter((x) => x !== p);
 					}),
 				connect: async ({ port, base, key }, ctx) => {
 					connector(port, base, key);
@@ -368,60 +438,13 @@ export default defineFacet((host) => {
 					const data = await store.read({ owner }, ctx);
 					if (!data.token) return null;
 					const book = structuredClone(data.book);
-					if (book.pages.some((p) => p.pending)) fail("Resolve pending deliveries first.");
 					book.port = 0;
 					book.base = "";
-					for (const p of book.pages) {
-						delete p.remote;
-						delete p.synced;
-					}
 					await store.put({ owner, data: { ...data, token: "", book } }, ctx);
 					const vault = await ctx.get(Secrets, {});
 					await vault.remove({ thing: thing(), token: data.token }, ctx);
 					return null;
 				},
-				search: async (q, ctx) => {
-					const snapshot = await store.read({ owner }, ctx);
-					const { book } = snapshot;
-					const api = await client(ctx, snapshot);
-					try {
-						return recall(book, q, await api.search(q.query));
-					} catch {
-						fail("WeKnora search unavailable. Local search still works.");
-					}
-				},
-				publish: async ({ id, version }, ctx) => {
-					await change(ctx, (b) => {
-						const p = b.pages.find((x) => x.id === id);
-						if (!b.base || !p || p.pending || p.version !== version || p.synced === version)
-							fail("Not eligible to publish.");
-						p.pending = Date.now();
-					});
-					const snapshot = await store.read({ owner }, ctx);
-					const { book } = snapshot;
-					const p = book.pages.find((x) => x.id === id && x.pending) ?? fail("Page unavailable.");
-					let remote: string;
-					try {
-						remote = await (await client(ctx, snapshot)).publish(p);
-					} catch {
-						fail("Delivery unconfirmed. Inspect WeKnora before unlocking. No automatic retry.");
-					}
-					return change(ctx, (b) => {
-						const target =
-							b.pages.find((x) => x.id === id && x.version === version && x.pending === p.pending) ??
-							fail("Review delivery.");
-						target.remote = remote;
-						target.synced = version;
-						delete target.pending;
-					});
-				},
-				unlock: ({ id, version }, ctx) =>
-					change(ctx, (b) => {
-						const p = b.pages.find((x) => x.id === id && x.version === version);
-						if (!p?.pending || Date.now() - p.pending < 60000)
-							fail("Wait a minute and check WeKnora before unlocking.");
-						delete p.pending;
-					}),
 			};
 		},
 		{ admit: admitOwner },

@@ -1,4 +1,4 @@
-import type { Page } from "./contract.ts";
+import type { Note } from "./contract.ts";
 import { markdown } from "./library.ts";
 
 const valid = (id: unknown): id is string => typeof id === "string" && /^[A-Za-z0-9_-]{1,100}$/.test(id);
@@ -35,7 +35,7 @@ export function connector(port: number, base: string, key: string) {
 		return r.data;
 	}
 	return {
-		async publish(p: Page) {
+		async publish(p: Note & { remote?: string; title: string }) {
 			if (p.remote && !valid(p.remote)) throw Error("Invalid binding.");
 			const r = await request(
 				p.remote ? `knowledge/manual/${p.remote}` : `knowledge-bases/${base}/knowledge/manual`,
