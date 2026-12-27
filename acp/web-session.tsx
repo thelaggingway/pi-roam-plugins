@@ -23,6 +23,7 @@ import { normalizePreviewUrl } from "../ascend/preview-url.ts";
 import { ComposerHistoryBridge, pushHistory } from "../composer/history.tsx";
 import { acpKey, Presets } from "../composer/presets.ts";
 import { BrowseContext, CompleteContext, type Completion } from "../context-hub/contract.web.ts";
+import { BrowsableFolderInput } from "../shared/folder-picker.tsx";
 import { Activity } from "./activity.tsx";
 import { checkFiles, preparePrompt, quoteDraft } from "./attachments.ts";
 import { AcpBtwDrawer } from "./btw.tsx";
@@ -125,15 +126,15 @@ export function AcpSessionMake({ workspace, blocked, onState }: MakeProps<AcpSes
 
 			<label className={styles.fieldLabel} htmlFor={folderInputId}>
 				Working Folder
-				<input
+				<BrowsableFolderInput
 					className={styles.input}
-					data-acp-session-folder=""
+					dataAttr={{ "data-acp-session-folder": "" }}
 					disabled={blocked}
 					id={folderInputId}
-					onChange={(e) => setFolder(e.target.value)}
+					onChange={setFolder}
 					placeholder="/path/to/project"
-					type="text"
 					value={folder}
+					workspace={workspace}
 				/>
 			</label>
 		</Stack>

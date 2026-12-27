@@ -76,11 +76,18 @@ export async function readAcp(root: Root, id: string) {
 	const providerName = await things.nameOf({ thing: providerId }, root);
 	// ACP does not persist a title origin. Match all exact/whitespace-normalized web/API defaults.
 	const firstUser = transcript.find((item) => item.role === "user")?.text.trim() ?? "";
+	const normalizedPrompt = firstUser.replace(/\s+/g, " ");
+	const normalizedName = name.replace(/\s+/g, " ").trim();
 	const initial = firstUser.slice(0, 64).trimEnd();
-	const normalized64 = firstUser.replace(/\s+/g, " ").slice(0, 64).trimEnd();
-	const normalized100 = firstUser.replace(/\s+/g, " ").slice(0, 100).trimEnd();
+	const normalized64 = normalizedPrompt.slice(0, 64).trimEnd();
+	const normalized100 = normalizedPrompt.slice(0, 100).trimEnd();
+	const prefixSeed =
+		normalizedPrompt !== "" &&
+		normalizedName.length >= 56 &&
+		normalizedPrompt.length > normalizedName.length &&
+		(firstUser.startsWith(name) || normalizedPrompt.startsWith(normalizedName));
 	const seed =
-		(firstUser !== "" && (name === initial || name === normalized64 || name === normalized100)) ||
+		(firstUser !== "" && (name === initial || name === normalized64 || name === normalized100 || prefixSeed)) ||
 		name === "ACP Session" ||
 		name === "ACP Thread" ||
 		name.startsWith("ACP · ") ||

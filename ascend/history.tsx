@@ -13,7 +13,7 @@ type Session = Target & { key: string; name: string; projectName: string; at: nu
 type Proposal = { name: string; title: string; labels: readonly string[]; token: string; note: string };
 type Review = Session & { proposal?: Proposal; error?: string; applied?: boolean };
 type Props = {
-	shell: Shell;
+	shell: Pick<Shell, "pi" | "sessions" | "sessionById" | "acpSessions" | "triage" | "spot">;
 	config: SmartConfig;
 	back: () => void;
 	check: (session: SessionId, ctx: Context) => Promise<boolean>;
@@ -39,8 +39,8 @@ export function History({ shell, config, back, check, preview, apply }: Props) {
 	const [warning, setWarning] = useState("");
 	const load = useAction();
 	const [includeAcpNames, setIncludeAcpNames] = useState(false);
-	const [titles, setTitles] = useState(false);
-	const [labels, setLabels] = useState(false);
+	const [titles, setTitles] = useState(config.titles);
+	const [labels, setLabels] = useState(config.labels && config.rules.some((rule) => rule.enabled));
 	const [query, setQuery] = useState("");
 	const [page, setPage] = useState(0);
 	const [selected, setSelected] = useState(new Set<string>());

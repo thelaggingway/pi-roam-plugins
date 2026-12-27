@@ -141,6 +141,16 @@ export function viewThreads(shell: Shell): Threads {
 	};
 }
 
+type UnifiedEntry =
+	| { readonly kind: "pi"; readonly node: Node<Session>; readonly at: number }
+	| { readonly kind: "acp"; readonly item: AcpSessionItem; readonly at: number };
+
+type UnifiedSection = {
+	readonly key: string;
+	readonly title: string;
+	readonly entries: readonly UnifiedEntry[];
+};
+
 export function SessionList({ shell, grouped }: Props & { grouped: ReadonlySet<string> }) {
 	const {
 		sessions,
@@ -163,13 +173,69 @@ export function SessionList({ shell, grouped }: Props & { grouped: ReadonlySet<s
 				: allPi,
 		[hide, allPi, grouped],
 	);
-	const visibleAcp = hide
-		? allAcp.filter((row) => !grouped.has(row.id) || !["idle", "running"].includes(row.status))
-		: allAcp;
+	const visibleAcp = useMemo(
+		() => (hide ? allAcp.filter((row) => !grouped.has(row.id) || !["idle", "running"].includes(row.status)) : allAcp),
+		[hide, allAcp, grouped],
+	);
 	const sections = useMemo(
 		() => sectionsOf({ ...matches, by, groups: triage.groups }, matchedSessions),
 		[matches, by, triage.groups, matchedSessions],
 	);
+	const unifiedSections = useMemo((): UnifiedSection[] => {
+		const map = new Map<string, { title: string; entries: UnifiedEntry[] }>();
+		for (const section of sections) {
+			map.set(section.key, {
+				title: section.title,
+				entries: section.nodes.map((node) => ({ kind: "pi", node, at: node.session.at })),
+			});
+		}
+		const groupOf = new Map(triage.groups.map((g) => [g.id, g]));
+		for (const item of visibleAcp) {
+			const id = item.id as unknown as SessionId;
+			const kept = triage.of.get(id);
+			let key: string;
+			let title: string;
+			if (kept?.pinned === true) {
+				key = "pinned";
+				title = "Pinned";
+			} else if (item.status === "running") {
+				key = "working";
+				title = "Working";
+			} else if (by === "none") {
+				key = "rest";
+				title = "Recent";
+			} else if (by === "project") {
+				key = `project:${item.workspace}`;
+				title = item.workspace === shell.pi ? "No project" : item.projectName || "Project";
+			} else {
+				const grp = groupOf.get(kept?.group ?? "");
+				key = `group:${grp?.id ?? ""}`;
+				title = grp?.name ?? "No group";
+			}
+			let bucket = map.get(key);
+			if (!bucket) {
+				bucket = { title, entries: [] };
+				map.set(key, bucket);
+			}
+			bucket.entries.push({ kind: "acp", item, at: item.updatedAt });
+		}
+		const hasPinnedOrWorking = map.has("pinned") || map.has("working");
+		const restBucket = map.get("rest");
+		if (restBucket) restBucket.title = hasPinnedOrWorking ? "Recent" : "";
+
+		const orderedKeys = [
+			...(map.has("pinned") ? ["pinned"] : []),
+			...(map.has("working") ? ["working"] : []),
+			...[...map.keys()].filter((k) => k !== "pinned" && k !== "working"),
+		];
+		return orderedKeys
+			.map((key) => {
+				const bucket = map.get(key)!;
+				bucket.entries.sort((a, b) => b.at - a.at);
+				return { key, title: bucket.title, entries: bucket.entries };
+			})
+			.filter((section) => section.entries.length > 0);
+	}, [sections, visibleAcp, triage.groups, triage.of, by, shell.pi]);
 	const settledRows = useMemo(
 		() => sessions.rows.filter((session) => isAway(session, triage.of.get(session.id), now)),
 		[sessions.rows, triage.of, now],
@@ -180,7 +246,7 @@ export function SessionList({ shell, grouped }: Props & { grouped: ReadonlySet<s
 	);
 	const loadMore = sessions.more;
 	const showBottomBuckets = on === 0 && filter.query.trim() === "";
-	const totalVisible = sections.length + visibleAcp.length;
+	const totalVisible = unifiedSections.length;
 	const totalAll = sessions.rows.length + acpSessions.length;
 
 	return (
@@ -192,17 +258,16 @@ export function SessionList({ shell, grouped }: Props & { grouped: ReadonlySet<s
 				<PullProvider sessions={sessions.rows}>
 					<WithMenu shell={shell}>
 						<div className={styles.rows}>
-							{sections.map(({ key, title, nodes }) => (
+							{unifiedSections.map(({ key, title, entries }) => (
 								<SessionSection
+									entries={entries}
 									key={key}
-									nodes={nodes}
 									now={now}
 									sectionKey={key}
 									shell={shell}
 									title={title}
 								/>
 							))}
-							{visibleAcp.length > 0 ? <AcpSection items={visibleAcp} shell={shell} /> : null}
 							{filter.statuses.includes("archived") ? (
 								<div className={styles.sidebarBucket}>
 									<div className={styles.group}>Archived</div>
@@ -408,13 +473,13 @@ export function WithMenu({ shell, children }: Props & { readonly children: React
 function SessionSection({
 	title,
 	sectionKey,
-	nodes,
+	entries,
 	shell,
 	now,
 }: Props & {
 	readonly title: string;
 	readonly sectionKey: string;
-	readonly nodes: readonly Node<Session>[];
+	readonly entries: readonly UnifiedEntry[];
 	readonly now: number;
 }) {
 	const [open, setOpen] = usePageSlot(SectionOpen, sectionKey);
@@ -433,11 +498,17 @@ function SessionSection({
 					<ChevronRightIcon />
 					{project?.badge ? <span>{project.badge}</span> : null}
 					<span className={styles.grow}>{project?.label ?? title}</span>
-					<span className={styles.groupCount}>{nodes.length}</span>
+					<span className={styles.groupCount}>{entries.length}</span>
 				</button>
 			)}
 			{open || title === ""
-				? nodes.map((node) => <Tree key={node.session.id} node={node} now={now} shell={shell} />)
+				? entries.map((entry) =>
+						entry.kind === "pi" ? (
+							<Tree key={entry.node.session.id} node={entry.node} now={now} shell={shell} />
+						) : (
+							<AcpRow item={entry.item} key={entry.item.id} shell={shell} />
+						),
+					)
 				: null}
 		</>
 	);

@@ -2,13 +2,14 @@ import { PI_WORKSPACE, type SessionId, type ThingId, type WorkspaceId } from "@e
 import { ErrorLine, HostedView, useAction, useHeld } from "@earendil-works/pi-roam/v1/web";
 import { usePreference } from "@earendil-works/pi-roam/v1/web/preferences";
 import { useSessionModels } from "@earendil-works/pi-roam/v1/web/providers";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { AcpSessionView } from "../acp/contract.ts";
 import type { AscendViewProps } from "../ascend/contract.web.ts";
 import { EffortBoundary, useEfforts } from "../composer/effort-feed.tsx";
 import { levelsFor } from "../composer/efforts.ts";
 import { acpKey, isAcp, Presets } from "../composer/presets.ts";
 import { useAcpProviders } from "../shared/acp-providers.tsx";
+import { BrowsableFolderInput } from "../shared/folder-picker.tsx";
 import { usePi } from "../shared/sessions/sessions.ts";
 import { MainTalk } from "../shared/sessions/talk.tsx";
 import { type Scope, valid } from "./access.ts";
@@ -220,6 +221,7 @@ function Setup({ pi, save, busy }: { pi: WorkspaceId; save: (p: Policy) => void;
 	const { presets, setPresets, rows, efforts, acpProviders, candidates, watch } = useCandidates(pi);
 	const [name, setName] = useState("");
 	const [folder, setFolder] = useState("");
+	const folderInputId = useId();
 	const [goal, setGoal] = useState("");
 	const [limit, setLimit] = useState(LIMIT);
 	const [lead, setLead] = useState<string>();
@@ -445,13 +447,15 @@ function Setup({ pi, save, busy }: { pi: WorkspaceId; save: (p: Policy) => void;
 					</small>
 				)}
 				{needsFolder && (
-					<label>
+					<label htmlFor={folderInputId}>
 						ACP host folder
-						<input
+						<BrowsableFolderInput
+							id={folderInputId}
+							onChange={setFolder}
+							placeholder="/absolute/path"
 							required
 							value={folder}
-							placeholder="/absolute/path"
-							onChange={(e) => setFolder(e.currentTarget.value)}
+							workspace={pi}
 						/>
 					</label>
 				)}

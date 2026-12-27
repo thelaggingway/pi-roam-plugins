@@ -36,7 +36,7 @@ import {
 import { StartComposer } from "@earendil-works/pi-roam/v1/web/coding";
 import { firstOffered, ModelPicker, useSessionModels } from "@earendil-works/pi-roam/v1/web/providers";
 import { markOf, reasonOf, SessionMark, TimeAgo } from "@earendil-works/pi-roam/v1/web/sessions";
-import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useId, useMemo, useRef, useState } from "react";
 import { maxPrompt } from "../acp/attachments.ts";
 import { AcpSessionKind } from "../acp/contract.ts";
 import {
@@ -48,6 +48,7 @@ import {
 } from "../fleet-instabox/contract.ts";
 import { InstaboxController } from "../fleet-instabox/own.ts";
 import { type AcpLaunchPick, type AcpPickerBridge, AcpPickerBridgeContext } from "../shared/acp-bridge.ts";
+import { BrowsableFolderInput } from "../shared/folder-picker.tsx";
 import { prepareSession } from "../shared/sessions/ahead.ts";
 import type { Session } from "../shared/sessions/sessions.ts";
 import { type AcpSessionItem, acpHarnessLabel, acpStatusToState, isAcpAway } from "./acp-sessions.tsx";
@@ -487,17 +488,23 @@ export function Home({ shell }: { readonly shell: Shell }) {
 													<TimeAgo at={row.at as EpochMs} />
 												</span>
 											</button>
-											{row.kind === "pi" && row.state !== "working" && row.state !== "waiting" ? (
+											{row.state !== "working" && row.state !== "waiting" ? (
 												<button
 													aria-label={`Settle ${row.title}`}
 													className={styles.homeRowAction}
-													onClick={() => quickSettle(row.session.id)}
+													onClick={() =>
+														quickSettle(
+															row.kind === "pi" ? row.session.id : (row.item.id as unknown as SessionId),
+														)
+													}
 													title="Settle: done, tuck out of the way"
 													type="button"
 												>
 													<CheckIcon />
 												</button>
-											) : null}
+											) : (
+												<span aria-hidden="true" className={styles.homeRowActionPlaceholder} />
+											)}
 										</div>
 									);
 								})}
@@ -1187,6 +1194,7 @@ export function AcpStartComposer({
 			return "/data/home";
 		}
 	});
+	const acpFolderId = useId();
 	const [prompt, setPrompt] = useState("");
 
 	const [created, setCreated] = useState<{
@@ -1317,14 +1325,15 @@ export function AcpStartComposer({
 						</select>
 					</label>
 				) : null}
-				<label className={styles.acpFolderField}>
+				<label className={styles.acpFolderField} htmlFor={acpFolderId}>
 					<span>Folder</span>
-					<input
-						onChange={(event) => setFolder(event.currentTarget.value)}
+					<BrowsableFolderInput
+						id={acpFolderId}
+						onChange={setFolder}
 						placeholder="/path/to/repo"
 						required
-						type="text"
 						value={folder}
+						workspace={effectiveWorkspace}
 					/>
 				</label>
 				{pick.harness !== "custom" && prompt.trim() !== "" && (

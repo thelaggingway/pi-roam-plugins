@@ -4,13 +4,16 @@ import { ErrorLine, useAction, useHeld } from "@earendil-works/pi-roam/v1/web";
 import { useSessionModels } from "@earendil-works/pi-roam/v1/web/providers";
 import { useMemo, useState } from "react";
 import { usePi, useSessions } from "../shared/sessions/sessions.ts";
+import { useAcpSessions } from "./acp-sessions.tsx";
 import styles from "./ascend.module.css";
 import { MyTriage } from "./contract.ts";
 import { History } from "./history.tsx";
+import { HOME } from "./route.ts";
 import type { Shell } from "./shell.tsx";
 import { category, defaults, groups, type SmartConfig } from "./smart-config.ts";
 import { validSmart } from "./smart-policy.ts";
 import { TITLE_MODEL } from "./smart-title.ts";
+import { useTriage } from "./use-triage.ts";
 
 function pickRecommendedUtilityModel(
 	options: readonly { readonly provider: string; readonly model: string }[],
@@ -87,10 +90,14 @@ export function SmartSettings({ shell, known, back }: Props) {
 export function SmartPreferences() {
 	const pi = usePi();
 	const sessions = useSessions(pi);
+	const acp = useAcpSessions(pi);
+	const triage = useTriage();
 	const hold = useHeld(MyTriage, params, read);
 	const mine = hold.kind === "ready" ? hold.held : undefined;
 	const action = useAction(mine);
 	const [savedNotice, setSavedNotice] = useState(false);
+	const [history, setHistory] = useState(false);
+	const sessionById = useMemo(() => new Map(sessions.rows.map((s) => [s.id, s])), [sessions.rows]);
 
 	if (pi === PI_WORKSPACE || !mine) {
 		return hold.kind === "failed" ? <ErrorLine text={hold.error} /> : <p>Loading Smart Titles &amp; Labels…</p>;
@@ -103,19 +110,41 @@ export function SmartPreferences() {
 	const workerPresent = Boolean(parsed.engine && sessions.rows.some((r) => r.id === parsed.engine));
 	const healthLabel = !enabled
 		? "Off"
-		: !parsed.acp || workerPresent
-			? parsed.engine
-				? "Active · private utility worker configured"
-				: "Active · per-session worker"
-			: "Needs attention · utility worker not loaded";
-	const healthColor = !enabled ? "#94a3b8" : !parsed.acp || workerPresent ? "#16a34a" : "#d97706";
+		: !parsed.acp
+			? "Active · Pi threads only (enable ACP below for ACP titles & labels)"
+			: workerPresent
+				? "Active · Pi + ACP (private utility worker configured)"
+				: "Needs attention · ACP utility worker not loaded";
+	const healthColor = !enabled ? "#94a3b8" : parsed.acp && workerPresent ? "#16a34a" : "#d97706";
 
-	const save = async (config: SmartConfig) => {
+	const historyShell = { pi, sessions, sessionById, acpSessions: acp.items, triage, spot: HOME };
+
+	if (history) {
+		return (
+			<div data-ascend-smart-preferences="" style={{ maxWidth: 680 }}>
+				{acp.watch}
+				<History
+					key={mine.data.smart}
+					shell={historyShell}
+					config={parsed}
+					check={(session, ctx) => mine.plain.previewReady({ session }, ctx)}
+					preview={(args, ctx) => mine.plain.previewSmart(args, ctx)}
+					apply={(token, ctx) => mine.plain.applyPreview({ token }, ctx)}
+					back={() => setHistory(false)}
+				/>
+			</div>
+		);
+	}
+
+	const save = async (config: SmartConfig, review = false) => {
 		setSavedNotice(false);
 		const result = await action.run((ctx) =>
 			mine.plain.saveSmart({ json: JSON.stringify(config), provision: !!config.acp }, ctx),
 		);
-		if (result.kind === "done") setSavedNotice(true);
+		if (result.kind === "done") {
+			if (review) setHistory(true);
+			else setSavedNotice(true);
+		}
 	};
 
 	const minimalShell = { pi, sessions } as Pick<Shell, "pi" | "sessions">;
@@ -140,6 +169,7 @@ export function SmartPreferences() {
 				<strong>{healthLabel}</strong>
 			</div>
 			<Editor
+				history={() => setHistory(true)}
 				key={mine.data.smart}
 				shell={minimalShell}
 				json={mine.data.smart}
@@ -203,6 +233,7 @@ function Editor({
 		setConfig((current) => ({
 			...current,
 			[field]: checked,
+			...(checked && current.acp === undefined ? { acp: true } : {}),
 			...(checked && !current.model && recommended ? { model: recommended } : {}),
 		}));
 	};
