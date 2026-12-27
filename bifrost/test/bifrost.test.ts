@@ -11,7 +11,8 @@ import { type AttemptId, CredentialSignIn, flowOf } from "@earendil-works/pi-roa
 import { type ProviderId, SessionModels } from "@earendil-works/pi-roam/v1/providers";
 import { ModelDefinitions } from "@earendil-works/pi-roam/v1/server/providers";
 import { owner as machineOwner, person, testServer, thingsStore } from "@earendil-works/pi-roam/v1/testing";
-import { BIFROST_PROVIDER, BifrostKind } from "../contract.ts";
+import { BIFROST_PROVIDER, BifrostKind, BifrostManager } from "../contract.ts";
+import { type BifrostSnapshot, isLocalUrl, match } from "../data.ts";
 import {
 	fetchBifrostModels,
 	hostLabelOf,
@@ -21,6 +22,7 @@ import {
 	perMillion,
 	scrubBifrostError,
 } from "../models.ts";
+import { buildUnifiedSnapshot, mergeLocalRows } from "../snapshot.server.ts";
 
 const PLUGIN_DIR = fileURLToPath(new URL("..", import.meta.url));
 const FLOW = flowOf(BifrostKind);
@@ -159,6 +161,61 @@ async function completeKeySignIn(
 		}
 	}, context);
 }
+
+test("unified snapshot supports remote-only and local+gateway hybrid rows cleanly", async () => {
+	assert.equal(isLocalUrl("http://127.0.0.1:8083/v1"), true);
+	assert.equal(isLocalUrl("http://localhost:9092/v1"), true);
+	assert.equal(isLocalUrl("https://gateway.example.com/v1"), false);
+
+	const parsed = parseBifrostModels(
+		{
+			data: [
+				{
+					id: "Lyber/kimi-k31-pro-abliterated",
+					context_length: 262_144,
+					max_output_tokens: 32_768,
+					mode: "chat",
+					pricing: { prompt: "0.000001", completion: "0.000003" },
+					reasoning: { supported_efforts: ["low", "high"] },
+				},
+			],
+		},
+		"https://gateway.example.com/v1",
+		BIFROST_PROVIDER,
+	);
+	const snap = await buildUnifiedSnapshot(
+		[
+			{
+				thing: "gw-1",
+				baseUrl: "https://gateway.example.com/v1",
+				status: "signedIn",
+				models: parsed.models,
+				skippedCount: 0,
+				refreshedAt: Date.now(),
+				lastCheckedAt: Date.now(),
+				lastError: "",
+			},
+		],
+		{ probeLocal: false },
+	);
+	assert.equal(snap.mode, "remote");
+	assert.equal(snap.local, null);
+	assert.equal(snap.warnings.length, 0);
+	assert.equal(snap.rows.length, 1);
+	assert.equal(snap.rows[0]?.provider, "Lyber");
+	assert.equal(match(snap.rows[0]!, "Reasoning"), true);
+	assert.equal(match(snap.rows[0]!, "In Pi"), true);
+
+	const localOnly = mergeLocalRows(
+		{ "Lyber/kimi-k31-pro-abliterated": { mode: "chat", max_input_tokens: 262_144, max_output_tokens: 32_768 } },
+		new Map([["Lyber/kimi-k31-pro-abliterated", false]]),
+		new Map([["Lyber/kimi-k31-pro-abliterated", false]]),
+		null,
+		null,
+	);
+	assert.equal(localOnly.length, 1);
+	assert.equal(localOnly[0]?.source, "local");
+});
 
 test("BifrostGateway end-to-end: Make -> live discovery -> refresh -> setBaseUrl -> signInAgain -> authorize -> access control", async () => {
 	let catalogVersion = 1;
@@ -336,6 +393,29 @@ test("BifrostGateway end-to-end: Make -> live discovery -> refresh -> setBaseUrl
 			} finally {
 				held.release();
 			}
+		}, context);
+
+		// Verify unified BifrostManager snapshot + refreshAll (owner allowed, viewer denied)
+		await ownerClient.root(async (ctx) => {
+			const mgr = await ctx.get(BifrostManager, {});
+			try {
+				const snap = JSON.parse(await mgr.snapshot({}, ctx)) as BifrostSnapshot;
+				assert.equal(snap.gateways.length, 1);
+				assert.equal(snap.gateways[0]?.baseUrl, baseUrl);
+				assert.equal(snap.gateways[0]?.isLocal, true);
+				assert.equal(
+					snap.rows.some((r) => r.id === "anthropic/claude-opus-4-6"),
+					true,
+				);
+				const refreshed = await mgr.refreshAll({}, ctx);
+				assert.equal(refreshed, 1);
+			} finally {
+				mgr.release();
+			}
+		}, context);
+
+		await viewerClient.root(async (ctx) => {
+			await assert.rejects(() => ctx.get(BifrostManager, {}), /Only the Pi owner/);
 		}, context);
 
 		// Restart server and verify persisted models + credentials rehydrate automatically without manual refresh

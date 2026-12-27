@@ -2,7 +2,7 @@
 	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
 	"name": "bifrost",
 	"version": "0.1.0",
-	"title": "Bifrost Gateway",
+	"title": "Bifrost Manager",
 	"requires": ["pi.providers"],
-	"description": "Dynamic Bifrost model provider: set Base URL and API key to fetch model IDs, context windows, pricing, reasoning efforts, and modalities live."
+	"description": "Unified Bifrost model provider and catalog dashboard for both local Bifrost instances and public gateway URLs."
 }

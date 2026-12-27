@@ -1,11 +1,14 @@
 // Bifrost Gateway server facet: CredentialFlow + Secrets vault + live `/models` discovery + ModelDefinitions.
 
 import {
+	allow,
 	arr,
 	BACKGROUND_CONTEXT,
 	bool,
 	type Context,
+	constant,
 	defineFacet,
+	deny,
 	EpochMs,
 	epochOf,
 	int,
@@ -38,7 +41,7 @@ import {
 	ProviderTypeId,
 	type RequestAuth,
 } from "@earendil-works/pi-roam/v1/providers";
-import { thingServer } from "@earendil-works/pi-roam/v1/server";
+import { callerKey, OwnerAccess, thingServer } from "@earendil-works/pi-roam/v1/server";
 import { CredentialFlows, saveSignInCredential } from "@earendil-works/pi-roam/v1/server/auth";
 import { ModelDefinitions, ModelRows, modelRows, setPromptCache } from "@earendil-works/pi-roam/v1/server/providers";
 import { Secrets, valueUnavailable, withSecret } from "@earendil-works/pi-roam/v1/server/secrets";
@@ -48,6 +51,7 @@ import {
 	BifrostConfigView,
 	type BifrostEffortEntry,
 	BifrostKind,
+	BifrostManager,
 } from "./contract.ts";
 import { messages } from "./messages.ts";
 import {
@@ -59,6 +63,12 @@ import {
 	toPiAiModel,
 } from "./models.ts";
 import { bifrostPlugin } from "./plugin.ts";
+import {
+	buildUnifiedSnapshot,
+	type GatewaySnapshotInput,
+	readLocalCapabilities,
+	reconcileLocalSync,
+} from "./snapshot.server.ts";
 
 const BIFROST_FLOW = flowOf(BifrostKind);
 const SECRET_API_KEY = "api_key";
@@ -117,10 +127,12 @@ const PromptCacheValue = bifrostPlugin.thingValue(BifrostKind, "prompt-cache", {
 });
 
 const GatewayStore = bifrostPlugin.local("gateway-store", {
-	version: 1,
+	version: 2,
 	params: {},
 	members: {
 		ensureLoaded: method(obj({ thing: ThingId }), nul()),
+		ensureAllLoaded: method(obj({}), nul()),
+		refreshAll: method(obj({}), int()),
 		create: method(obj({ thing: ThingId, baseUrl: str(), person: str(), attempt: AttemptId }), BifrostConfigView),
 		setBaseUrl: method(obj({ thing: ThingId, baseUrl: str() }), BifrostConfigView),
 		replaceKey: method(obj({ thing: ThingId, person: str(), attempt: AttemptId }), nul()),
@@ -395,6 +407,16 @@ export default defineFacet((host, self) => {
 				return null;
 			},
 
+			ensureAllLoaded: async () => null,
+
+			refreshAll: async (_args, ctx) => {
+				const targets = [...rowsByThing.values()].filter(
+					(row): row is GatewayRow => row !== undefined && row.status === "signedIn" && Boolean(row.baseUrl),
+				);
+				await Promise.all(targets.map((row) => doRefresh(row.thing, ctx, false).catch(() => {})));
+				return targets.length;
+			},
+
 			create: async ({ thing, baseUrl, person, attempt }, ctx) => {
 				const normalized = assertValidBaseUrl(baseUrl);
 				const { token } = await saveSignInCredential(
@@ -574,6 +596,44 @@ export default defineFacet((host, self) => {
 			await (await ctx.get(GatewayStore, {})).remove({ thing }, ctx);
 		},
 	});
+
+	host.serve(
+		BifrostManager,
+		() => ({
+			available: constant(true),
+			snapshot: async (_args, ctx) => {
+				const store = await ctx.get(GatewayStore, {});
+				try {
+					await store.ensureAllLoaded({}, ctx);
+				} finally {
+					store.release();
+				}
+				const inputs: GatewaySnapshotInput[] = [...rowsByThing.values()].filter(
+					(row): row is GatewayRow => row !== undefined,
+				);
+				return JSON.stringify(await buildUnifiedSnapshot(inputs));
+			},
+			refreshAll: async (_args, ctx) => {
+				const store = await ctx.get(GatewayStore, {});
+				try {
+					return await store.refreshAll({}, ctx);
+				} finally {
+					store.release();
+				}
+			},
+			reconcile: async () => await reconcileLocalSync(),
+			localEfforts: async () => await readLocalCapabilities(),
+		}),
+		{
+			admit: (_params, principal, object) => {
+				if (principal.kind !== "person") return constant(deny("Only the Pi owner can inspect Bifrost Manager."));
+				const access = object.get(OwnerAccess, { callerKey: callerKey(principal) });
+				return object.derive([access.owner], ([owner]) =>
+					owner === true ? allow({}) : deny("Only the Pi owner can inspect Bifrost Manager."),
+				);
+			},
+		},
+	);
 
 	self.contribute(ModelDefinitions, [
 		{

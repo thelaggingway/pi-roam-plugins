@@ -1,21 +1,20 @@
-# Bifrost Gateway
+# Bifrost Manager
 
-Dynamic `ModelProvider` plugin (`bifrost.gateway`) for Pi Roam `1.10.0`.
+Unified Pi Roam model provider and catalog dashboard for **both local Bifrost instances and remote/public Bifrost gateway URLs**.
 
-## Setup
+## What it provides
 
-1. Open **Global Settings → + New here → Bifrost Gateway** (or click **`+`** in Composer's Model Picker).
-2. Enter your **Base URL** (e.g. `https://api.example.com/v1` — `/v1` is appended automatically if omitted).
-3. Enter your **Bifrost API key / Virtual Key** (`sk-bf-...`). The key is adopted directly into Pi Roam's server-only `Secrets` vault and never stored in SQLite, browser state, or logs.
-4. Click **Make**. The plugin immediately fetches `${baseUrl}/models` (sending both `Authorization: Bearer <key>` and `x-bf-vk: <key>`) and populates all chat models with live metadata:
-   - Context window (`context_length` / `max_input_tokens`)
-   - Max output tokens (`max_output_tokens`)
-   - Token pricing (`pricing.prompt`, `completion`, `input_cache_read`, `input_cache_write` converted to $/M tokens)
-   - Reasoning capability & exact supported effort levels (`reasoning.supported_efforts`, `toggle`, `mandatory`, `supported_parameters`) fed directly into Composer's effort picker
-   - Input modalities (`text` / `image`)
-   - Endpoint routing (`openai-completions` or `openai-responses`)
-5. Anytime models change on your gateway, open the provider in **Global Settings** and click **Refresh models** (or update the Base URL / rotate the API key).
+1. **Dynamic Bifrost Gateway Model Provider** (`Settings → Models → Add provider → Bifrost Gateway`)
+   - Works identically with local loopback (`http://127.0.0.1:8083/v1`, `http://127.0.0.1:9092/v1`) or public HTTPS (`https://api.example.com/v1`) gateway URLs.
+   - Stores API keys / Virtual Keys (`sk-bf-...`) encrypted in Pi Roam's Secrets vault (never in SQLite or logs).
+   - Fetches `/models` live on creation, on manual refresh, and automatically every 6 hours in the background — extracting model IDs, context windows, max output tokens, pricing, reasoning efforts, and vision modalities.
+   - Sends both `Authorization: Bearer <key>` and `x-bf-vk: <key>`.
 
-## Context Hub Note
+2. **Unified 4-Tab Bifrost Manager Dashboard** (`Views → Bifrost Manager` in Ascend, or `Switch app → Bifrost Manager`)
+   - **Overview:** Mode badge (`Local`, `Remote Gateway`, or `Local + Remote Gateway`), health indicators, clickable summary stat cards, connected gateways, and upstream provider breakdown.
+   - **Models:** Searchable, filterable, sortable table with expandable detail rows and Catalog vs Pi Roam comparisons.
+   - **Diagnostics:** Missing price, zero rates, reasoning/vision/1M+ context, skipped entries, and (when running on a host with local Bifrost services) catalog drift and sync quality checks.
+   - **Maintenance:** Connected gateway URLs, refresh timestamps, `Refresh all gateways now`, and (when local `bifrost-sync.service` is detected on the host) local service telemetry and `Reconcile Pi and CLI now`.
 
-Bifrost Gateway registers as a Pi Roam `ModelProvider` (`pi.providers.model-provider`) rather than a Context Hub provider: its models appear automatically in Composer's Model Picker, Favorites, `@alias` presets, Swarm, Council, Automations, and Vision Bridge.
+3. **Composer Reasoning Effort Feed**
+   - Automatically supplies per-model reasoning effort levels to Composer from both configured Bifrost Gateways and (when present on a host) local `models.json` `bifrost-*` entries.

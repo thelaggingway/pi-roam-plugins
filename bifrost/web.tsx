@@ -1,5 +1,7 @@
-// Bifrost Gateway web facet: 2-field Make form (Base URL + API key), live Settings with dynamic Refresh,
-// and automatic per-model reasoning-effort feed into Composer's EffortSources registry.
+// Unified Bifrost Manager web facet:
+// - Dynamic Bifrost Gateway provider Make + Settings (accepts any local or public URL + API key)
+// - Unified 4-tab Bifrost Manager dashboard (Overview, Models, Diagnostics, Maintenance) in Switch app & Ascend Views
+// - Combined reasoning-effort feed into Composer from both Gateway providers and optional local models.json
 
 import { Button, Notice, Stack, Text } from "@earendil-works/elanor-react";
 import {
@@ -14,16 +16,20 @@ import {
 import { type AttemptId, flowOf } from "@earendil-works/pi-roam/v1/auth";
 import {
 	ActionRow,
+	appView,
 	CloudSyncIcon,
 	ErrorLine,
 	InputRow,
 	type MakeProps,
+	MonitoringIcon,
+	plugin,
 	RefreshIcon,
 	RowList,
 	RowNote,
 	type ThingSettingsProps,
 	thingPage,
 	useAction,
+	useHeld,
 	useMakeState,
 	useThing,
 	useThings,
@@ -32,14 +38,29 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import { SignInForm } from "@earendil-works/pi-roam/v1/web/auth";
 import { ModelsRefreshedRow, ModelsRow, PromptCacheSettings } from "@earendil-works/pi-roam/v1/web/providers";
-import { useCallback, useEffect, useState } from "react";
+import { type ComponentType, useCallback, useEffect, useEffectEvent, useState } from "react";
 import { type EffortRows, EffortSources } from "../composer/effort-contract.web.ts";
 import { usePi } from "../shared/sessions/sessions.ts";
-import { BifrostKind } from "./contract.ts";
+import { BifrostDashboard, BifrostKind, BifrostManager } from "./contract.ts";
+import type { BifrostSnapshot } from "./data.ts";
+import { Inspector } from "./inspector.tsx";
+import s from "./manager.module.css";
 import { messages } from "./messages.ts";
 import { hostLabelOf, normalizeBaseUrl } from "./models.ts";
 
 const BIFROST_FLOW = flowOf(BifrostKind);
+const MANAGER_PARAMS = {} as const;
+const MANAGER_FIELDS = ["available"] as const;
+
+type AscendViews = readonly {
+	id: string;
+	label: string;
+	description: string;
+	icon: ComponentType;
+	order: number;
+	component: ComponentType;
+}[];
+const AscendViewsRegistry = plugin("ascend").registry<AscendViews, AscendViews>("views", { version: 1 });
 
 function BifrostMake({ onState, blocked, prefill }: MakeProps<InputOf<typeof BifrostKind>>) {
 	const [baseUrl, setBaseUrl] = useState(prefill?.baseUrl ?? "");
@@ -50,7 +71,7 @@ function BifrostMake({ onState, blocked, prefill }: MakeProps<InputOf<typeof Bif
 		if (!host) {
 			return {
 				kind: "missing",
-				line: "Enter a valid http(s) Bifrost gateway URL (e.g. https://api.example.com/v1).",
+				line: "Enter a valid local or public http(s) Bifrost URL (e.g. http://127.0.0.1:8083/v1 or https://api.example.com/v1).",
 			};
 		}
 		if (attempt === undefined) {
@@ -71,13 +92,13 @@ function BifrostMake({ onState, blocked, prefill }: MakeProps<InputOf<typeof Bif
 						data={{ "data-bifrost-make-url": "" }}
 						label="Base URL"
 						onChange={setBaseUrl}
-						placeholder="https://api.example.com/v1"
+						placeholder="http://127.0.0.1:8083/v1 or https://api.example.com/v1"
 						value={baseUrl}
 					/>
 				</RowList>
 				<RowNote>
-					Models, context windows, pricing, reasoning efforts, and modalities are fetched live from{" "}
-					<code>/models</code> on creation and whenever you click Refresh models.
+					Works with both local loopback and public HTTPS Bifrost gateways. Models, context windows, pricing,
+					reasoning efforts, and modalities are fetched live from <code>/models</code>.
 				</RowNote>
 				<SignInForm
 					flow={BIFROST_FLOW}
@@ -160,7 +181,7 @@ function BifrostSettings({ thing, held, readOnly }: ThingSettingsProps<typeof Bi
 							data={{ "data-bifrost-edit-url": "" }}
 							label="Base URL"
 							onChange={setDraftUrl}
-							placeholder="https://api.example.com/v1"
+							placeholder="http://127.0.0.1:8083/v1 or https://api.example.com/v1"
 							value={draftUrl}
 						/>
 					) : configure ? (
@@ -212,6 +233,130 @@ function BifrostSettings({ thing, held, readOnly }: ThingSettingsProps<typeof Bi
 
 			<PromptCacheSettings provider={thing} promptCache={promptCache} set={manage?.setPromptCache} />
 		</Stack>
+	);
+}
+
+function useVisibleRefresh(active: boolean, refresh: () => void) {
+	const load = useEffectEvent(refresh);
+	useEffect(() => {
+		if (!active) return;
+		const tick = () => {
+			if (!document.hidden) load();
+		};
+		tick();
+		const timer = window.setInterval(tick, 120_000);
+		document.addEventListener("visibilitychange", tick);
+		window.addEventListener("focus", tick);
+		return () => {
+			window.clearInterval(timer);
+			document.removeEventListener("visibilitychange", tick);
+			window.removeEventListener("focus", tick);
+		};
+	}, [active]);
+}
+
+function BifrostManagerPage() {
+	const hold = useHeld(BifrostManager, MANAGER_PARAMS, MANAGER_FIELDS);
+	const action = useAction();
+	const plain = hold.kind === "ready" ? hold.held.plain : undefined;
+	const [data, setData] = useState<BifrostSnapshot>();
+	const [busy, setBusy] = useState(false);
+	const [error, setError] = useState(false);
+	const [notice, setNotice] = useState("");
+
+	async function refresh() {
+		if (!plain || busy) return;
+		setBusy(true);
+		setError(false);
+		try {
+			const r = await action.run((ctx) => plain.snapshot({}, ctx));
+			if (r.kind === "done") setData(JSON.parse(r.value) as BifrostSnapshot);
+			else setError(true);
+		} catch {
+			setError(true);
+		} finally {
+			setBusy(false);
+		}
+	}
+
+	async function refreshGateways() {
+		if (!plain || busy) return;
+		setBusy(true);
+		setNotice("Refreshing gateway catalogs…");
+		try {
+			const r = await action.run((ctx) => plain.refreshAll({}, ctx));
+			setNotice(
+				r.kind === "done"
+					? `Refreshed ${r.value} gateway${r.value === 1 ? "" : "s"}.`
+					: "Gateway refresh did not complete.",
+			);
+		} catch {
+			setNotice("Gateway refresh failed.");
+		} finally {
+			setBusy(false);
+			await refresh();
+		}
+	}
+
+	async function reconcile() {
+		if (!plain || busy) return;
+		setBusy(true);
+		setNotice("Reconciling local Pi and CLI models…");
+		try {
+			const r = await action.run((ctx) => plain.reconcile({}, ctx));
+			setNotice(
+				r.kind === "done" && r.value
+					? "Local reconciliation complete."
+					: "Local reconciliation not completed. Check Maintenance.",
+			);
+		} catch {
+			setNotice("Could not confirm local reconciliation.");
+		} finally {
+			setBusy(false);
+			await refresh();
+		}
+	}
+
+	useVisibleRefresh(Boolean(plain), refresh);
+
+	if (!plain || !data) {
+		return (
+			<div className={s.wrap}>
+				<div className={s.inner}>
+					<h2>Bifrost Manager</h2>
+					<p>
+						{!plain
+							? "Connecting · Pi owner access required"
+							: error
+								? "Unable to read Bifrost status."
+								: "Inspecting Bifrost gateways and catalog…"}
+					</p>
+					{plain && error && (
+						<button type="button" onClick={refresh}>
+							Retry
+						</button>
+					)}
+				</div>
+			</div>
+		);
+	}
+
+	return (
+		<>
+			{notice && (
+				<output style={{ display: "block", padding: "8px 16px", fontSize: 13 }} data-bifrost-notice="">
+					{notice}
+				</output>
+			)}
+			<Inspector
+				data={data}
+				busy={busy}
+				error={error}
+				refresh={refresh}
+				refreshGateways={refreshGateways}
+				reconcile={reconcile}
+			/>
+		</>
 	);
 }
 
@@ -282,12 +427,80 @@ function BifrostEffortFeedForWorkspace({
 	);
 }
 
+function LocalBifrostEffortFeed({ report }: { readonly report: (rows: EffortRows) => void }) {
+	const hold = useHeld(BifrostManager, MANAGER_PARAMS, MANAGER_FIELDS);
+	const action = useAction();
+	const plain = hold.kind === "ready" ? hold.held.plain : undefined;
+	const fetchLevels = useEffectEvent(async () => {
+		if (!plain) return;
+		const result = await action.run((ctx) => plain.localEfforts({}, ctx));
+		return result.kind === "done" ? (JSON.parse(result.value) as EffortRows) : undefined;
+	});
+	const ready = Boolean(plain);
+
+	useEffect(() => {
+		if (!ready) {
+			if (hold.kind !== "loading") report([]);
+			return;
+		}
+		let live = true;
+		let pending = false;
+		let received = false;
+		async function tick() {
+			if (pending || document.hidden) return;
+			pending = true;
+			try {
+				const rows = await fetchLevels();
+				if (live && rows) {
+					received = true;
+					report(rows);
+				}
+			} catch {
+				// Retain last known effort levels.
+			} finally {
+				pending = false;
+				if (live && !received) report([]);
+			}
+		}
+		void tick();
+		const timer = window.setInterval(tick, 120_000);
+		document.addEventListener("visibilitychange", tick);
+		return () => {
+			live = false;
+			window.clearInterval(timer);
+			document.removeEventListener("visibilitychange", tick);
+		};
+	}, [ready, report, hold.kind]);
+	return null;
+}
+
 function BifrostEffortFeed({ report }: { readonly report: (rows: EffortRows) => void }) {
 	const pi = usePi();
+	const [gatewayRows, setGatewayRows] = useState<EffortRows>([]);
+	const [localRows, setLocalRows] = useState<EffortRows>([]);
+
 	useEffect(() => {
-		if (pi === PI_WORKSPACE) report([]);
-	}, [pi, report]);
-	return pi === PI_WORKSPACE ? null : <BifrostEffortFeedForWorkspace workspace={pi} report={report} />;
+		const seen = new Set<string>();
+		const combined: EffortRows[number][] = [];
+		for (const row of [...gatewayRows, ...localRows]) {
+			const key = `${row.providerName}::${row.model}`;
+			if (seen.has(key)) continue;
+			seen.add(key);
+			combined.push(row);
+		}
+		report(combined);
+	}, [gatewayRows, localRows, report]);
+
+	useEffect(() => {
+		if (pi === PI_WORKSPACE) setGatewayRows([]);
+	}, [pi]);
+
+	return (
+		<>
+			{pi !== PI_WORKSPACE && <BifrostEffortFeedForWorkspace workspace={pi} report={setGatewayRows} />}
+			<LocalBifrostEffortFeed report={setLocalRows} />
+		</>
+	);
 }
 
 export default defineFacet((_host, self) => {
@@ -300,6 +513,22 @@ export default defineFacet((_host, self) => {
 		status: { read: STATUS_READ, component: BifrostStatus },
 		settings: { read: SETTINGS_READ, component: BifrostSettings },
 	});
+	appView(self, {
+		id: BifrostDashboard,
+		title: messages.message("dashboardTitle"),
+		icon: MonitoringIcon,
+		component: BifrostManagerPage,
+	});
+	self.contribute(AscendViewsRegistry, [
+		{
+			id: "bifrost",
+			label: "Bifrost Manager",
+			description: "Unified local & remote Bifrost catalog, limits, pricing, and diagnostics",
+			icon: MonitoringIcon,
+			order: 38,
+			component: BifrostManagerPage,
+		},
+	]);
 	self.contribute(EffortSources, [{ id: "bifrost.efforts", component: BifrostEffortFeed }]);
 	self.contribute(Translations, messages.translations);
 });

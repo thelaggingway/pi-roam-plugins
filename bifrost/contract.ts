@@ -1,6 +1,6 @@
 // Bifrost dynamic ModelProvider contract: Base URL + encrypted Virtual Key -> live model & metadata discovery.
 
-import { arr, EpochMs, editor, int, method, nul, obj, str, union } from "@earendil-works/pi-roam/v1";
+import { arr, bool, EpochMs, editor, int, method, nul, obj, Server, str, union } from "@earendil-works/pi-roam/v1";
 import { AttemptId } from "@earendil-works/pi-roam/v1/auth";
 import { ModelId, ModelProvider, type ProviderTypeId } from "@earendil-works/pi-roam/v1/providers";
 import { messages } from "./messages.ts";
@@ -8,6 +8,22 @@ import { bifrostPlugin } from "./plugin.ts";
 
 export const BIFROST_PROVIDER = "bifrost" as ProviderTypeId;
 export const BIFROST_PROVIDER_NAME = "Bifrost";
+
+export const BifrostDashboard = bifrostPlugin.app("dashboard");
+
+export const BifrostManager = bifrostPlugin.remote("manager", {
+	version: 1,
+	params: {},
+	hostAddress: () => Server(),
+	admission: obj({}),
+	state: { available: bool() },
+	methods: {
+		snapshot: method(obj({}), str({ max: 4_000_000 })),
+		refreshAll: method(obj({}), int()),
+		reconcile: method(obj({}), bool()),
+		localEfforts: method(obj({}), str({ max: 4_000_000 })),
+	},
+});
 
 export const BifrostConfigView = obj({
 	baseUrl: str(),
