@@ -98,6 +98,8 @@ describe("tabbed model picker logic", () => {
 			],
 		);
 		assert.equal(shortProviderLabel("bifrost-opencode-go"), "opencode-go");
+		assert.equal(shortProviderLabel("bifrost-tokenharbor---1"), "tokenharbor 1");
+		assert.equal(shortProviderLabel("bifrost-tokenharbor---2"), "tokenharbor 2");
 		assert.equal(
 			initialTabId(tabs, {
 				provider: "prov-bifrost" as ProviderId,

@@ -49,11 +49,11 @@ export type AcpPickerItem = {
 
 export type PickerItem = NativePickerItem | AcpPickerItem;
 
-/** Produces a short, readable tab label (e.g. `bifrost-opencode-go` → `opencode-go`). */
+/** Produces a short, readable tab label (e.g. `bifrost-opencode-go` → `opencode-go`, `bifrost-tokenharbor---1` → `tokenharbor 1`). */
 export function shortProviderLabel(name: string): string {
 	const trimmed = name.trim();
-	if (/^bifrost[-_]/i.test(trimmed)) return trimmed.replace(/^bifrost[-_]/i, "");
-	return trimmed || "Provider";
+	const stripped = /^bifrost[-_]/i.test(trimmed) ? trimmed.replace(/^bifrost[-_]/i, "") : trimmed;
+	return stripped.replace(/-{2,}/g, " ").trim() || "Provider";
 }
 
 /** Extracts an optional upstream sub-group prefix when a gateway model uses `Vendor/model-id`. */
@@ -116,10 +116,11 @@ export function buildProviderTabs(
 		(preset) => choiceOf(preset, models) !== undefined || acpFavorite(preset, acpProviders),
 	).length;
 	const tabs: PickerTab[] = [{ id: "favorites", kind: "favorites", label: "Favorites", count: offeredFavCount }];
+	const nativeTabs: Extract<PickerTab, { kind: "native" }>[] = [];
 	for (const row of models) {
 		if (row.models.length === 0) continue;
 		const fullName = row.name || row.providerName || "Provider";
-		tabs.push({
+		nativeTabs.push({
 			id: `native:${row.provider}`,
 			kind: "native",
 			provider: row.provider,
@@ -128,6 +129,12 @@ export function buildProviderTabs(
 			count: row.models.length,
 		});
 	}
+	nativeTabs.sort(
+		(a, b) =>
+			a.label.localeCompare(b.label, undefined, { numeric: true, sensitivity: "base" }) ||
+			a.fullName.localeCompare(b.fullName),
+	);
+	tabs.push(...nativeTabs);
 	for (const acp of acpProviders) {
 		tabs.push({
 			id: `acp:${acp.providerId}`,

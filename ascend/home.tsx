@@ -1154,6 +1154,41 @@ function SeedInstaboxMessage({
 	return null;
 }
 
+const ACP_LOCAL_PREF_KEY = "acp.local-mcps.v1";
+
+function readHomeAcpLocalPref(): { enabled: boolean; machineFile: boolean; executor: boolean } {
+	try {
+		const raw = localStorage.getItem(ACP_LOCAL_PREF_KEY);
+		if (!raw) return { enabled: false, machineFile: true, executor: true };
+		const parsed = JSON.parse(raw) as { enabled?: unknown; machineFile?: unknown; names?: unknown };
+		const names = Array.isArray(parsed.names) ? parsed.names.filter((n): n is string => typeof n === "string") : [];
+		return {
+			enabled: parsed.enabled === true,
+			machineFile: parsed.machineFile === true,
+			executor: names.includes("executor"),
+		};
+	} catch {
+		return { enabled: false, machineFile: true, executor: true };
+	}
+}
+
+function saveHomeAcpLocalPref(pref: { enabled: boolean; machineFile: boolean; executor: boolean }) {
+	try {
+		const prevRaw = localStorage.getItem(ACP_LOCAL_PREF_KEY);
+		const prev = prevRaw ? (JSON.parse(prevRaw) as { names?: unknown }) : {};
+		const prevNames = Array.isArray(prev.names)
+			? prev.names.filter((n): n is string => typeof n === "string" && n !== "executor")
+			: [];
+		const names = pref.executor ? ["executor", ...prevNames] : prevNames;
+		localStorage.setItem(
+			ACP_LOCAL_PREF_KEY,
+			JSON.stringify({ enabled: pref.enabled, machineFile: pref.machineFile, names }),
+		);
+	} catch {
+		// Ignore storage errors.
+	}
+}
+
 /**
  * Architecture-C ACP launch composer shown on Home when the user picks an Antigravity or Mistral Vibe tab
  * in the Model Picker: creates a genuine `acp.session` thing in Global or a chosen Project and opens it inside Ascend.
@@ -1196,12 +1231,17 @@ export function AcpStartComposer({
 	});
 	const acpFolderId = useId();
 	const [prompt, setPrompt] = useState("");
+	const initialLocal = useMemo(() => readHomeAcpLocalPref(), []);
+	const [localTools, setLocalTools] = useState(initialLocal.enabled);
+	const [localMachineFile, setLocalMachineFile] = useState(initialLocal.machineFile);
+	const [localExecutor, setLocalExecutor] = useState(initialLocal.executor);
 
 	const [created, setCreated] = useState<{
 		thing: ThingId;
 		workspace: WorkspaceId;
 		text: string;
 		delegate: boolean;
+		localConfig?: { readonly machineFile: boolean; readonly names: readonly string[] };
 	}>();
 	const [delegate, setDelegate] = useState(false);
 	const connection = useRegistry(PageConnection);
@@ -1216,6 +1256,7 @@ export function AcpStartComposer({
 		} catch {
 			// Ignore storage errors.
 		}
+		saveHomeAcpLocalPref({ enabled: localTools, machineFile: localMachineFile, executor: localExecutor });
 		const title =
 			prompt.trim() === ""
 				? `${pick.providerName} · ${pick.modelName || acpHarnessLabel(pick.harness)}`
@@ -1236,13 +1277,17 @@ export function AcpStartComposer({
 			),
 		);
 		if (result.kind === "done") {
-			if (!prompt.trim()) onStarted(result.value.thing, effectiveWorkspace);
+			const localConfig = localTools
+				? { machineFile: localMachineFile, names: localExecutor ? ["executor"] : [] }
+				: undefined;
+			if (!prompt.trim() && !localConfig) onStarted(result.value.thing, effectiveWorkspace);
 			else
 				setCreated({
 					thing: result.value.thing,
 					workspace: effectiveWorkspace,
 					text: prompt,
 					delegate: delegate && pick.harness !== "custom",
+					localConfig,
 				});
 		}
 	};
@@ -1336,6 +1381,64 @@ export function AcpStartComposer({
 						workspace={effectiveWorkspace}
 					/>
 				</label>
+				<label title="Allow host CLIs, machine mcp.json, and Executor MCP from the very first message (keeps on for this thread)">
+					<input
+						type="checkbox"
+						data-ascend-acp-local=""
+						checked={localTools}
+						disabled={action.pending}
+						onChange={(e) => {
+							const checked = e.currentTarget.checked;
+							setLocalTools(checked);
+							saveHomeAcpLocalPref({
+								enabled: checked,
+								machineFile: localMachineFile,
+								executor: localExecutor,
+							});
+						}}
+					/>{" "}
+					Local tools (host CLIs &amp; MCPs)
+				</label>
+				{localTools && (
+					<>
+						<label>
+							<input
+								type="checkbox"
+								data-ascend-acp-local-mcp=""
+								checked={localMachineFile}
+								disabled={action.pending}
+								onChange={(e) => {
+									const checked = e.currentTarget.checked;
+									setLocalMachineFile(checked);
+									saveHomeAcpLocalPref({
+										enabled: localTools,
+										machineFile: checked,
+										executor: localExecutor,
+									});
+								}}
+							/>{" "}
+							mcp.json
+						</label>
+						<label>
+							<input
+								type="checkbox"
+								data-ascend-acp-local-executor=""
+								checked={localExecutor}
+								disabled={action.pending}
+								onChange={(e) => {
+									const checked = e.currentTarget.checked;
+									setLocalExecutor(checked);
+									saveHomeAcpLocalPref({
+										enabled: localTools,
+										machineFile: localMachineFile,
+										executor: checked,
+									});
+								}}
+							/>{" "}
+							Executor MCP
+						</label>
+					</>
+				)}
 				{pick.harness !== "custom" && prompt.trim() !== "" && (
 					<label>
 						<input
@@ -1356,6 +1459,12 @@ export function AcpStartComposer({
 					{prompt.trim() ? "Start and send" : "Start empty session"}
 				</Button>
 			</div>
+			{localTools && (
+				<small className={styles.quietLine}>
+					Local tools grants your host account&apos;s CLIs &amp; selected MCPs on this private thread from turn 1
+					until turned off.
+				</small>
+			)}
 			<ErrorLine
 				text={
 					offline
@@ -1370,12 +1479,13 @@ export function AcpStartComposer({
 }
 
 // Mounted only by a successful explicit submit, never by opening a thread or restoring a draft.
-const FIRST_READ = ["session"] as const;
+const FIRST_READ = ["session", "localMode"] as const;
 function FirstAcpTurn({
 	thing,
 	workspace,
 	text,
 	delegate,
+	localConfig,
 	offline,
 	open,
 }: {
@@ -1383,20 +1493,27 @@ function FirstAcpTurn({
 	workspace: WorkspaceId;
 	text: string;
 	delegate: boolean;
+	localConfig?: { readonly machineFile: boolean; readonly names: readonly string[] };
 	offline: boolean;
 	open: () => void;
 }) {
 	const hold = useHeld(AcpSessionKind.contract, { workspace, thing }, FIRST_READ);
 	const held = hold.kind === "ready" ? hold.held : undefined;
 	const session = held?.data.session;
+	const localMode = held?.data.localMode;
 	const operate = held?.can.operate;
 	const action = useAction(held);
-	const phase = useRef<"new" | "sent" | "finished">("new");
+	const phase = useRef<"new" | "arming" | "armed" | "sent" | "finished">("new");
+	const [armed, setArmed] = useState(false);
 	const [error, setError] = useState("");
 	useEffect(() => {
 		if (phase.current === "finished") return;
 		// Navigate as soon as the server records the turn, not after a possibly interactive response.
-		if (phase.current === "sent" && session?.transcript.some((item) => item.role === "user" && item.text === text)) {
+		if (
+			phase.current === "sent" &&
+			text.trim() !== "" &&
+			session?.transcript.some((item) => item.role === "user" && item.text === text)
+		) {
 			phase.current = "finished";
 			open();
 			return;
@@ -1406,15 +1523,83 @@ function FirstAcpTurn({
 			setError("Connection interrupted. Check the thread before resending.");
 			return;
 		}
-		if (!session || phase.current !== "new") return;
-		if (!operate || session.status !== "idle" || session.transcript.length) {
+		if (!session || !operate) return;
+
+		// Step 1: Arm thread-level Local tools when requested on the Home composer.
+		if (localConfig && phase.current === "new") {
+			if (session.status !== "idle" || session.transcript.length) {
+				phase.current = "finished";
+				setError("Local tools not enabled: the thread is unavailable or already in use.");
+				return;
+			}
+			phase.current = "arming";
+			void action
+				.run(async (ctx) => {
+					let names = [...localConfig.names];
+					let rev = await operate
+						.localReview({ names, machineFile: localConfig.machineFile }, ctx)
+						.catch(() => null);
+					if (!rev && names.length > 0) {
+						names = [];
+						rev = await operate.localReview({ names: [], machineFile: localConfig.machineFile }, ctx);
+					}
+					if (!rev) {
+						throw new Error("Could not review local tools for this ACP thread.");
+					}
+					const available = rev.available;
+					const allowedNames = names.filter((n) => available.includes(n));
+					if (allowedNames.length !== names.length) {
+						rev = await operate.localReview({ names: allowedNames, machineFile: localConfig.machineFile }, ctx);
+					}
+					await operate.keepLocal(
+						{ receipt: rev.receipt, names: allowedNames, machineFile: localConfig.machineFile },
+						ctx,
+					);
+				})
+				.then((result) => {
+					if (phase.current !== "arming") return;
+					if (result.kind !== "done") {
+						phase.current = "finished";
+						setError(
+							result.kind === "failed"
+								? result.error
+								: "Could not enable Local tools. Open the thread and enable Local tools manually.",
+						);
+						return;
+					}
+					if (!text.trim()) {
+						phase.current = "finished";
+						open();
+						return;
+					}
+					phase.current = "armed";
+					setArmed(true);
+				});
+			return;
+		}
+
+		// Step 2: Send first message once Local tools grant ID is live (or immediately if isolated mode).
+		const readyToSend =
+			(!localConfig && phase.current === "new") || (armed && phase.current === "armed" && Boolean(localMode?.id));
+		if (!readyToSend) return;
+		if (session.status !== "idle" || session.transcript.length) {
 			phase.current = "finished";
 			setError("First message not sent: the thread is unavailable or already in use.");
 			return;
 		}
+		const threadLocalId = localConfig ? localMode?.id : undefined;
 		phase.current = "sent";
 		void action
-			.run((ctx) => operate.prompt({ text, ...(delegate ? { delegate: true } : {}) }, ctx))
+			.run((ctx) =>
+				operate.prompt(
+					{
+						text,
+						...(delegate ? { delegate: true } : {}),
+						...(threadLocalId ? { threadLocal: threadLocalId } : {}),
+					},
+					ctx,
+				),
+			)
 			.then((result) => {
 				if (phase.current !== "sent") return;
 				if (
@@ -1422,15 +1607,23 @@ function FirstAcpTurn({
 					!result.value.transcript.some((item) => item.role === "user" && item.text === text)
 				) {
 					phase.current = "finished";
-					setError("Delivery not confirmed. Check the thread before resending.");
+					setError(
+						result.kind === "failed"
+							? result.error
+							: "Delivery not confirmed. Check the thread before resending.",
+					);
 				}
 			});
-	}, [session, offline, hold.kind, operate, text, delegate, action, open]);
+	}, [session, localMode, armed, offline, hold.kind, operate, text, delegate, localConfig, action, open]);
 	return (
 		<div className={styles.acpComposer}>
-			<output>{error || "Sending first message…"}</output>
+			<output>
+				{error || (localConfig ? "Enabling local tools & sending first message…" : "Sending first message…")}
+			</output>
 			<ErrorLine text={action.error} />
-			<textarea aria-label="First message" className={styles.acpTextarea} readOnly value={text} />
+			{text.trim() ? (
+				<textarea aria-label="First message" className={styles.acpTextarea} readOnly value={text} />
+			) : null}
 			{error && (
 				<Button type="button" onClick={open}>
 					Open created thread

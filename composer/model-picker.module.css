@@ -115,7 +115,8 @@
 	align-items: center;
 	gap: 4px;
 	overflow-x: auto;
-	scrollbar-width: none;
+	scrollbar-width: thin;
+	padding-block-end: 2px;
 }
 
 .tabScroll::-webkit-scrollbar {
