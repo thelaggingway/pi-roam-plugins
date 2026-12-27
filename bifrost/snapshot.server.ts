@@ -542,7 +542,25 @@ export async function readLocalCapabilities(): Promise<string> {
 	return JSON.stringify(raw ? localCapabilityRows(raw) : []);
 }
 
+export async function triggerLocalCatalogRefresh(): Promise<boolean> {
+	const vk = await safe(() => runCommand(localVkBin, []));
+	if (!vk) return false;
+	try {
+		const res = await fetch("http://127.0.0.1:9092/v1/refresh", {
+			method: "POST",
+			redirect: "error",
+			signal: AbortSignal.timeout(125_000),
+			headers: { "x-bf-vk": vk, Authorization: `Bearer ${vk}` },
+		});
+		return res.ok;
+	} catch {
+		return false;
+	}
+}
+
 export async function reconcileLocalSync(): Promise<boolean> {
+	// Best-effort zero-LLM upstream catalog enrichment on 9092 when supported by the local host.
+	await triggerLocalCatalogRefresh().catch(() => false);
 	try {
 		await run("/usr/bin/systemctl", ["--user", "start", "bifrost-sync.service"], { timeout: 60000, maxBuffer: 4096 });
 		return true;

@@ -142,6 +142,7 @@ function ModelRow({ row: r, hasLocal }: { row: Row; hasLocal: boolean }) {
 export function Inspector({
 	data: d,
 	refresh,
+	syncFromGateway,
 	refreshGateways,
 	reconcile,
 	busy,
@@ -149,6 +150,7 @@ export function Inspector({
 }: {
 	readonly data: BifrostSnapshot;
 	readonly refresh: () => void;
+	readonly syncFromGateway: () => void;
 	readonly refreshGateways: () => void;
 	readonly reconcile: () => void;
 	readonly busy: boolean;
@@ -248,9 +250,15 @@ export function Inspector({
 						</div>
 					</div>
 					<div className={s.flex}>
-						{hasGateways && (
-							<button type="button" disabled={busy} onClick={refreshGateways}>
-								Refresh gateways
+						{(hasGateways || hasLocal) && (
+							<button
+								type="button"
+								data-bifrost-sync-upstream=""
+								disabled={busy}
+								onClick={syncFromGateway}
+								title="Pull latest models & metadata from upstream Bifrost gateway (zero LLMs)"
+							>
+								{busy ? "Syncing…" : "Sync from gateway"}
 							</button>
 						)}
 						<button type="button" disabled={busy} onClick={refresh}>

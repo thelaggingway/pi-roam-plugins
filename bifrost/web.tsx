@@ -298,15 +298,48 @@ function BifrostManagerPage() {
 		}
 	}
 
+	async function syncFromGateway() {
+		if (!plain || busy) return;
+		const hasGateways = (data?.gateways.length ?? 0) > 0;
+		const hasLocal = data?.local !== null && data?.local !== undefined;
+		setBusy(true);
+		setNotice("Syncing catalog from upstream gateway…");
+		const notes: string[] = [];
+		try {
+			if (hasLocal) {
+				const r = await action.run((ctx) => plain.reconcile({}, ctx));
+				notes.push(
+					r.kind === "done" && r.value
+						? "Local catalog enriched & Pi/CLI synced"
+						: "Local sync did not complete (check Maintenance)",
+				);
+			}
+			if (hasGateways) {
+				const r = await action.run((ctx) => plain.refreshAll({}, ctx));
+				notes.push(
+					r.kind === "done"
+						? `Refreshed ${r.value} gateway${r.value === 1 ? "" : "s"}`
+						: "Gateway refresh did not complete",
+				);
+			}
+			setNotice(notes.length > 0 ? `${notes.join(" · ")}.` : "No Bifrost gateway configured to sync.");
+		} catch {
+			setNotice("Upstream sync failed.");
+		} finally {
+			setBusy(false);
+			await refresh();
+		}
+	}
+
 	async function reconcile() {
 		if (!plain || busy) return;
 		setBusy(true);
-		setNotice("Reconciling local Pi and CLI models…");
+		setNotice("Enriching upstream catalog & reconciling local Pi and CLI models…");
 		try {
 			const r = await action.run((ctx) => plain.reconcile({}, ctx));
 			setNotice(
 				r.kind === "done" && r.value
-					? "Local reconciliation complete."
+					? "Upstream enrichment & local reconciliation complete."
 					: "Local reconciliation not completed. Check Maintenance.",
 			);
 		} catch {
@@ -353,6 +386,7 @@ function BifrostManagerPage() {
 				busy={busy}
 				error={error}
 				refresh={refresh}
+				syncFromGateway={syncFromGateway}
 				refreshGateways={refreshGateways}
 				reconcile={reconcile}
 			/>
