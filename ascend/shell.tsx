@@ -805,6 +805,7 @@ const RegisteredView = memo(function RegisteredView({
 	Pick<AscendViewProps, "threads"> & { readonly view: AscendView }) {
 	const View = view.component;
 	const openSession = useCallback((id: SessionId) => go(sessionSpot(id)), [go]);
+	const openAcp = useCallback((thing: ThingId, workspace: WorkspaceId) => go(acpSpot(thing, workspace)), [go]);
 	const onPiece = useCallback<AscendViewProps["onPiece"]>(
 		(piece, how) => (how === "push" ? push : replace)({ view: view.id, piece: [...piece] }),
 		[push, replace, view.id],
@@ -813,6 +814,7 @@ const RegisteredView = memo(function RegisteredView({
 		<View
 			{...(threads ? { threads } : {})}
 			onPiece={onPiece}
+			openAcp={openAcp}
 			openSession={openSession}
 			prepareSession={prepare}
 			piece={spot.piece}

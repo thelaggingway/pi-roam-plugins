@@ -1,7 +1,7 @@
 // What other plugins use of Ascend: the registry of its views. A plugin adds its view once, here, and it stands in the
 // sidebar, the icon rails, the Views directory, the phone's bar and the keyboard shortcuts.
 
-import type { SessionId } from "@earendil-works/pi-roam/v1";
+import type { SessionId, ThingId, WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { type Command, type OnPiece, plugin } from "@earendil-works/pi-roam/v1/web";
 import type { ComponentType, ReactNode } from "react";
 import type { Session, Sessions } from "../shared/sessions/sessions.ts";
@@ -37,6 +37,7 @@ export type AscendViewProps = {
 	/** Warm a known destination on primary press. The host resolves the latest main conversation. */
 	readonly prepareSession?: (session: SessionId) => void;
 	readonly openSession: (session: SessionId) => void;
+	readonly openAcp?: (thing: ThingId, workspace: WorkspaceId) => void;
 };
 
 export type AscendView = {

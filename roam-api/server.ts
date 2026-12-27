@@ -17,8 +17,9 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { callerKey, Http, OwnerAccess, ServerRuntime, thingServer } from "@earendil-works/pi-roam/v1/server";
 import { ApiKeyManager, ApiSettingsKind } from "./contract.ts";
-import { createV1HttpHandler } from "./http.server.ts";
+import { createV1Router, type RoamV1Router } from "./http.server.ts";
 import { ApiKeyStore, requireRealOwnerSignIn, serveKeyStore } from "./keys.server.ts";
+import { RoamLocalBridge } from "./local-bridge.server.ts";
 import { roamApiPlugin } from "./plugin.ts";
 
 const V1_BASE_PATH = roamApiPlugin.route("v1");
@@ -96,16 +97,39 @@ export default defineFacet((host) => {
 		{ admit: keyManagerAccess },
 	);
 
+	let activeRouter: RoamV1Router | undefined;
+
+	// Internal server-only local bridge so verified owner `Local tools` ACP turns can call
+	// `/x/roam-api/v1/*` over a per-turn `0600` Unix socket without ever handling an API key.
+	host.serve(RoamLocalBridge, (_params, self) => {
+		const runtimeReg = self.registry(ServerRuntime);
+		const keyStore = self.get(ApiKeyStore, {});
+		const getRouter = (): RoamV1Router => {
+			if (!activeRouter) {
+				activeRouter = createV1Router({
+					getRuntime: () => runtimeReg.value,
+					getKeyStore: () => keyStore,
+					basePath: V1_BASE_PATH,
+				});
+			}
+			return activeRouter;
+		};
+		return {
+			dispatch: async (args, ctx) => await getRouter().dispatchLocal(args, ctx),
+		};
+	});
+
 	contribute(host, roamApiPlugin.id("http-v1"), (self) => {
 		const runtimeReg = self.registry(ServerRuntime);
 		const keyStore = self.get(ApiKeyStore, {});
-		const handler = createV1HttpHandler({
+		const router = createV1Router({
 			getRuntime: () => runtimeReg.value,
 			getKeyStore: () => keyStore,
 			basePath: V1_BASE_PATH,
 		});
+		activeRouter = router;
 
-		const routeOpts = { public: true as const, handler };
+		const routeOpts = { public: true as const, handler: router.handleHttp };
 		self.contribute(Http, {
 			routes: {
 				[`GET ${V1_WILDCARD}`]: routeOpts,

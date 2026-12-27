@@ -14,6 +14,7 @@ import {
 	type PersonId,
 	type PiRoamPrincipal,
 	type Reference,
+	RolePlaces,
 	SelectionList,
 	type SessionId,
 	sessionOf,
@@ -59,7 +60,8 @@ import { GuardrailsHub, SessionGuardrails } from "../guardrails/contract.ts";
 import { SessionStats, StatsHistory } from "../stats/contract.ts";
 import { meanTtft, NO_TOTALS, plus, tokensPerSecond } from "../stats/figures.ts";
 import { type ApiKeyStore, KeyRateLimiter } from "./keys.server.ts";
-import { type ApiScope, ENDPOINT_CATALOG } from "./scopes.ts";
+import type { LocalBridgeRequest, LocalBridgeResponse } from "./local-bridge.server.ts";
+import { type ApiScope, ENDPOINT_CATALOG, SCOPE_SET } from "./scopes.ts";
 
 const JSON_HEADERS = { "cache-control": "no-store" } as const;
 const MAX_JSON_BODY_BYTES = 512 * 1024;
@@ -129,22 +131,42 @@ async function resolveAgentThingId(session: SessionId, ctx: Ctx<PiRoamPrincipal>
 	}
 }
 
+async function listProjectWorkspaces(
+	pi: WorkspaceId,
+	ctx: Ctx<PiRoamPrincipal>,
+): Promise<Array<{ id: WorkspaceId; name: string }>> {
+	const places = await ctx.get(RolePlaces, {
+		under: pi,
+		kind: Project.name,
+		containers: true,
+		makes: "",
+		activity: false,
+	});
+	try {
+		const w = await places.list.watch(ctx);
+		try {
+			return w.value.rows
+				.filter((row) => row.workspace !== pi && row.kind === Project.name)
+				.map((row) => ({
+					id: row.workspace,
+					name: row.path.at(-1)?.name ?? "Project",
+				}));
+		} finally {
+			await w.stop();
+		}
+	} finally {
+		places.release();
+	}
+}
+
 async function findAcpSessionWorkspace(
 	thing: ThingId,
 	pi: WorkspaceId,
 	ctx: Ctx<PiRoamPrincipal>,
 ): Promise<WorkspaceId | undefined> {
 	const workspaces: WorkspaceId[] = [pi];
-	const projList = await ctx.get(ThingsList, { workspace: pi, kind: Project.name, from: "" });
-	try {
-		const w = await projList.list.watch(ctx);
-		try {
-			for (const row of w.value.rows) workspaces.push(row.thing as unknown as WorkspaceId);
-		} finally {
-			await w.stop();
-		}
-	} finally {
-		projList.release();
+	for (const proj of await listProjectWorkspaces(pi, ctx)) {
+		workspaces.push(proj.id);
 	}
 	for (const ws of workspaces) {
 		const list = await ctx.get(ThingsList, { workspace: ws, kind: AcpSessionKind.name, from: "" });
@@ -167,11 +189,16 @@ type RouteMatchResult = {
 	readonly run: (ctx: Ctx<PiRoamPrincipal>, req: HttpRequest, verifiedScopes: ReadonlySet<string>) => Promise<unknown>;
 };
 
-export function createV1HttpHandler(deps: {
+export type RoamV1Router = {
+	readonly handleHttp: (req: HttpRequest, ctx: Context) => Promise<HttpResponse>;
+	readonly dispatchLocal: (args: LocalBridgeRequest, ctx: Context) => Promise<LocalBridgeResponse>;
+};
+
+export function createV1Router(deps: {
 	readonly getRuntime: () => ServerRuntime | undefined;
 	readonly getKeyStore: () => Reference<typeof ApiKeyStore>;
 	readonly basePath: string;
-}): (req: HttpRequest, ctx: Context) => Promise<HttpResponse> {
+}): RoamV1Router {
 	const limiter = new KeyRateLimiter();
 	// Resolve labels with exactly the same provider visibility as GET /models.
 	async function visibleModels(ctx: Ctx<PiRoamPrincipal>, workspace: WorkspaceId, queryText = "") {
@@ -226,18 +253,8 @@ export function createV1HttpHandler(deps: {
 					const out: { id: string; name: string; kind: string }[] = projectsOnly
 						? []
 						: [{ id: pi, name: "Global", kind: "pi" }];
-					const list = await ctx.get(ThingsList, { workspace: pi, kind: Project.name, from: "" });
-					try {
-						const w = await list.list.watch(ctx);
-						try {
-							for (const row of w.value.rows) {
-								out.push({ id: row.thing, name: row.name, kind: "project" });
-							}
-						} finally {
-							await w.stop();
-						}
-					} finally {
-						list.release();
+					for (const proj of await listProjectWorkspaces(pi, ctx)) {
+						out.push({ id: proj.id, name: proj.name, kind: "project" });
 					}
 					return out;
 				},
@@ -2027,7 +2044,7 @@ export function createV1HttpHandler(deps: {
 		return null;
 	};
 
-	return async (req: HttpRequest, ctx: Context): Promise<HttpResponse> => {
+	const handleHttp = async (req: HttpRequest, ctx: Context): Promise<HttpResponse> => {
 		const startedAt = Date.now();
 		const requestId = uuidv7();
 		const subPath = `/${req.params["*"] ?? ""}`;
@@ -2147,4 +2164,129 @@ export function createV1HttpHandler(deps: {
 				.catch(() => {});
 		}
 	};
+
+	const dispatchLocal = async (args: LocalBridgeRequest, ctx: Context): Promise<LocalBridgeResponse> => {
+		const startedAt = Date.now();
+		const requestId = uuidv7();
+		const method = args.method.toUpperCase();
+		const subPath = args.subPath.startsWith("/") ? args.subPath : `/${args.subPath}`;
+		const store = deps.getKeyStore();
+		let status = 500;
+
+		const replyJson = (httpStatus: number, payload: unknown): LocalBridgeResponse => {
+			status = httpStatus;
+			return {
+				status: httpStatus,
+				contentType: "application/json; charset=utf-8",
+				body: JSON.stringify(payload),
+				requestId,
+			};
+		};
+
+		try {
+			const matched = matchRoute(method, subPath);
+			if (!matched) {
+				return replyJson(404, {
+					ok: false,
+					error: { code: "not_found", message: `Unknown v1 endpoint: ${method} ${subPath}` },
+					requestId,
+				});
+			}
+
+			const scopeSet = new Set(args.scopes.filter((sc) => SCOPE_SET.has(sc)));
+			if (!scopeSet.has(matched.scope)) {
+				return replyJson(403, {
+					ok: false,
+					error: { code: "insufficient_scope", message: `Missing required scope "${matched.scope}".` },
+					requestId,
+				});
+			}
+
+			const rt = deps.getRuntime();
+			if (!rt) {
+				return replyJson(503, {
+					ok: false,
+					error: { code: "server_unavailable", message: "Server runtime unavailable." },
+					requestId,
+				});
+			}
+
+			const searchParams = new URLSearchParams();
+			for (const entry of args.query) searchParams.append(entry.k, entry.v);
+			const rawBody = args.body;
+			const syntheticReq = {
+				method,
+				path: `${deps.basePath}${subPath}`,
+				params: { "*": subPath.replace(/^\/+/, "") },
+				query: searchParams,
+				headers: new Headers({ "content-type": "application/json" }),
+				json: async (maxBytes = MAX_JSON_BODY_BYTES) => {
+					if (!rawBody || !rawBody.trim()) return {};
+					if (Buffer.byteLength(rawBody, "utf8") > maxBytes) {
+						throw new ApiHttpError(413, "payload_too_large", "Request body too large.");
+					}
+					try {
+						return JSON.parse(rawBody);
+					} catch {
+						throw new ApiHttpError(400, "invalid_body", "Malformed JSON request body.");
+					}
+				},
+			} as unknown as HttpRequest;
+
+			// Synthesized owner principal WITHOUT `signIn`: can execute all scoped v1 endpoints
+			// while keeping `ApiKeyManager` (which requires a real browser `signIn`) 100% blocked.
+			const ownerPrincipal: PiRoamPrincipal = {
+				kind: "person",
+				person: args.person,
+				name: args.personName || "Owner",
+			};
+
+			const data = await rt.host.root((ownerCtx) => matched.run(ownerCtx, syntheticReq, scopeSet), ctx, {
+				principal: ownerPrincipal,
+			});
+			return replyJson(method === "POST" ? 201 : 200, { ok: true, data, requestId });
+		} catch (err) {
+			if (err instanceof ApiHttpError) {
+				return replyJson(err.status, {
+					ok: false,
+					error: { code: err.code, message: err.message },
+					requestId,
+				});
+			}
+			const msg = err instanceof Error ? err.message : "Request failed.";
+			const codeStatus = /forbidden|permission|owner/i.test(msg) ? 403 : /not found|unknown/i.test(msg) ? 404 : 400;
+			return replyJson(codeStatus, {
+				ok: false,
+				error: {
+					code: codeStatus === 403 ? "forbidden" : codeStatus === 404 ? "not_found" : "request_failed",
+					message: msg,
+				},
+				requestId,
+			});
+		} finally {
+			void store
+				.recordAudit(
+					{
+						requestId,
+						keyId: "local-acp",
+						method,
+						path: subPath,
+						status,
+						durationMs: Math.max(0, Date.now() - startedAt),
+					},
+					BACKGROUND_CONTEXT,
+				)
+				.catch(() => {});
+		}
+	};
+
+	return { handleHttp, dispatchLocal };
+}
+
+export function createV1HttpHandler(deps: {
+	readonly getRuntime: () => ServerRuntime | undefined;
+	readonly getKeyStore: () => Reference<typeof ApiKeyStore>;
+	readonly basePath: string;
+}): (req: HttpRequest, ctx: Context) => Promise<HttpResponse> {
+	return createV1Router(deps).handleHttp;
 }

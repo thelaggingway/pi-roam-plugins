@@ -9,10 +9,12 @@ export declare function normalizeBaseUrl(rawUrl: string | undefined, opts?: { al
 
 export declare class RoamApiClient {
 	baseUrl: string;
+	socketPath: string;
 	timeoutMs: number;
 	constructor(opts?: {
 		baseUrl?: string;
 		apiKey?: string;
+		socketPath?: string;
 		timeoutMs?: number;
 		allowInsecureHttp?: boolean;
 		fetchImpl?: typeof globalThis.fetch;

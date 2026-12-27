@@ -50,7 +50,7 @@ export type ProviderRuntimeConfig = {
 	readonly mcpServers?: import("./proposal-mcp.server.ts").ProposalMcpServerConfig[];
 	readonly apiKey?: string | undefined;
 	readonly githubToken?: string;
-	readonly local?: { bin?: string; check: () => void; grantId?: string; binding?: string };
+	readonly local?: { bin?: string; roamSocket?: string; check: () => void; grantId?: string; binding?: string };
 };
 
 export type DetectedAgentCallback = (
@@ -1209,6 +1209,7 @@ export class AcpSupervisor {
 		if (provider.local) {
 			provider.local.check();
 			if (provider.local.bin) spec.env.PATH = `${provider.local.bin}:${spec.env.PATH}`;
+			if (provider.local.roamSocket) spec.env.PIROAM_LOCAL_SOCKET = provider.local.roamSocket;
 		}
 		// Never pass the one-shot credential to login/model discovery.
 		if (provider.githubToken) spec.env.GH_TOKEN = provider.githubToken;

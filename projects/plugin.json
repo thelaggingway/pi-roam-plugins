@@ -1,0 +1,8 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "projects",
+	"version": "0.1.0",
+	"title": "Projects",
+	"requires": ["pi.coding"],
+	"description": "Comprehensive Claude-style Projects hub over Pi Roam Project workspaces: General instructions & Brain/Thread models, Memory, Hybrid Brains-on-Host + Hands-in-InstaBox Environment with multi-repo GitHub cloning, and Usage analytics."
+}

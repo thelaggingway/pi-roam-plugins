@@ -1,6 +1,11 @@
-// Zero-dependency HTTP client for the Pi Roam v1 API (`/x/roam-api/v1`).
-// Safe by default: rejects plaintext non-loopback HTTP unless explicitly allowed,
-// disables redirects (so bearer tokens never leak on redirect), and never prints the API key.
+// Zero-dependency HTTP & local Unix-socket client for the Pi Roam v1 API (`/x/roam-api/v1`).
+// Safe by default:
+// - When `socketPath` (`PIROAM_LOCAL_SOCKET`) is supplied, speaks directly over the host's
+//   `0600` per-turn Unix socket with zero API keys and zero external URLs.
+// - Over HTTP(S), rejects plaintext non-loopback HTTP unless explicitly allowed, disables
+//   redirects (so bearer tokens never leak on redirect), and never prints the API key.
+
+import http from "node:http";
 
 export class RoamApiError extends Error {
 	constructor(message, { status = 0, code = "request_failed", retryAfterMs } = {}) {
@@ -48,13 +53,34 @@ export function normalizeBaseUrl(rawUrl, { allowInsecureHttp = false } = {}) {
 }
 
 export class RoamApiClient {
+	/**
+	 * @param {{
+	 *   baseUrl?: string;
+	 *   apiKey?: string;
+	 *   socketPath?: string;
+	 *   timeoutMs?: number;
+	 *   allowInsecureHttp?: boolean;
+	 *   fetchImpl?: typeof globalThis.fetch;
+	 * }} [options]
+	 */
 	constructor({
 		baseUrl = process.env.PIROAM_API_URL,
 		apiKey = process.env.PIROAM_API_KEY,
+		socketPath = "",
 		timeoutMs = 30_000,
 		allowInsecureHttp = process.env.PIROAM_API_ALLOW_INSECURE_HTTP === "1",
 		fetchImpl = globalThis.fetch,
 	} = {}) {
+		this.timeoutMs = timeoutMs;
+		this._fetch = fetchImpl;
+		const localSock = typeof socketPath === "string" ? socketPath.trim() : "";
+		if (localSock) {
+			this.socketPath = localSock;
+			this.baseUrl = "unix:///x/roam-api/v1";
+			this._apiKey = "";
+			return;
+		}
+		this.socketPath = "";
 		this.baseUrl = normalizeBaseUrl(baseUrl, { allowInsecureHttp });
 		if (!apiKey || typeof apiKey !== "string" || !apiKey.trim()) {
 			throw new RoamApiError("Missing PIROAM_API_KEY (mint one in Settings -> API (v1)).", {
@@ -62,12 +88,104 @@ export class RoamApiClient {
 			});
 		}
 		this._apiKey = apiKey.trim();
-		this.timeoutMs = timeoutMs;
-		this._fetch = fetchImpl;
+	}
+
+	async _requestSocket(method, cleanPath, { query, body, timeoutMs, expectText }) {
+		const params = new URLSearchParams();
+		if (query && typeof query === "object") {
+			for (const [k, v] of Object.entries(query)) {
+				if (v === undefined || v === null || v === "") continue;
+				params.set(k, String(v));
+			}
+		}
+		const qs = params.toString();
+		const reqPath = `/x/roam-api/v1${cleanPath}${qs ? `?${qs}` : ""}`;
+		const headers = {
+			accept: expectText ? "*/*" : "application/json",
+		};
+		let payload;
+		if (body !== undefined) {
+			payload = JSON.stringify(body);
+			headers["content-type"] = "application/json";
+			headers["content-length"] = String(Buffer.byteLength(payload));
+		}
+		const ms = timeoutMs ?? this.timeoutMs;
+		const { status, contentType, text } = await new Promise((resolve, reject) => {
+			const req = http.request(
+				{
+					socketPath: this.socketPath,
+					method,
+					path: reqPath,
+					headers,
+				},
+				(res) => {
+					const chunks = [];
+					res.on("data", (c) => chunks.push(c));
+					res.on("end", () => {
+						resolve({
+							status: res.statusCode ?? 0,
+							contentType: String(res.headers["content-type"] ?? ""),
+							text: Buffer.concat(chunks).toString("utf8"),
+						});
+					});
+				},
+			);
+			const timer = setTimeout(() => {
+				req.destroy(
+					new RoamApiError(`Request timed out after ${ms}ms (${method} ${cleanPath})`, {
+						code: "timeout",
+					}),
+				);
+			}, ms);
+			req.on("error", (err) => {
+				clearTimeout(timer);
+				if (err instanceof RoamApiError) {
+					reject(err);
+					return;
+				}
+				const msg = err instanceof Error ? err.message : String(err);
+				reject(
+					new RoamApiError(`Local socket error (${method} ${cleanPath}): ${msg}`, {
+						code: "network_error",
+					}),
+				);
+			});
+			req.on("close", () => clearTimeout(timer));
+			if (payload !== undefined) req.write(payload);
+			req.end();
+		});
+
+		if (status < 200 || status >= 300) {
+			let code = `http_${status}`;
+			let message = `HTTP ${status} (${method} ${cleanPath})`;
+			let retryAfterMs;
+			if (contentType.includes("application/json")) {
+				try {
+					const parsed = JSON.parse(text);
+					if (parsed?.error) {
+						code = parsed.error.code ?? code;
+						message = parsed.error.message ?? message;
+						retryAfterMs = parsed.error.retryAfterMs;
+					}
+				} catch {
+					// fall back to generic error
+				}
+			}
+			throw new RoamApiError(message, { status, code, retryAfterMs });
+		}
+
+		if (expectText || !contentType.includes("application/json")) {
+			return text;
+		}
+		return JSON.parse(text);
 	}
 
 	async request(method, path, { query, body, timeoutMs, expectText = false } = {}) {
 		const cleanPath = path.startsWith("/") ? path : `/${path}`;
+		if (this.socketPath) {
+			return await this._requestSocket(method, cleanPath, { query, body, timeoutMs, expectText });
+		}
+
 		const url = new URL(`${this.baseUrl}${cleanPath}`);
 		if (query && typeof query === "object") {
 			for (const [k, v] of Object.entries(query)) {

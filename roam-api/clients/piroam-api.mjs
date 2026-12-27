@@ -77,8 +77,9 @@ function parseJsonFlag(val, name) {
 const HELP = `roam (piroam-api) — Pi Roam v1 Orchestration CLI
 
 Environment:
-  PIROAM_API_URL   Pi Roam base URL (e.g. https://roam.example.org)
-  PIROAM_API_KEY   Scoped key minted in Settings -> API (v1); never written by the CLI
+  PIROAM_LOCAL_SOCKET  Zero-key local host Unix socket (set automatically inside Local tools ACP sessions)
+  PIROAM_API_URL       Pi Roam base URL (e.g. https://roam.example.org or http://127.0.0.1:8799)
+  PIROAM_API_KEY       Scoped key minted in Settings -> API (v1); never written by the CLI
   Roam Secrets: run with the saved secret named PIROAM_API_KEY and a configured host.
 
 Commands:
@@ -513,10 +514,19 @@ async function main() {
 		throw new RoamApiError("Use the saved origin alone with Roam Secrets; remove URL and key overrides.", {
 			code: "ambiguous_profile",
 		});
-	const client = new RoamApiClient({
-		baseUrl: flags.url ?? process.env.PIROAM_API_URL ?? (await savedOrigin()),
-		apiKey: vaultKey ?? process.env.PIROAM_API_KEY,
-	});
+	const localSocket = process.env.PIROAM_LOCAL_SOCKET?.trim();
+	const useLocalSocket =
+		Boolean(localSocket) &&
+		flags.url === undefined &&
+		!process.env.PIROAM_API_URL &&
+		!process.env.PIROAM_API_KEY &&
+		!vaultKey;
+	const client = useLocalSocket
+		? new RoamApiClient({ socketPath: localSocket })
+		: new RoamApiClient({
+				baseUrl: flags.url ?? process.env.PIROAM_API_URL ?? (await savedOrigin()),
+				apiKey: vaultKey ?? process.env.PIROAM_API_KEY,
+			});
 	const result = await dispatch(client, pos, flags);
 	if (result === null || result === undefined) return;
 	if (typeof result === "string") {

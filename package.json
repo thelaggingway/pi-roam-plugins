@@ -30,7 +30,8 @@
 			"github",
 			"context-hub",
 			"knowledge",
-			"bifrost"
+			"bifrost",
+			"projects"
 		]
 	},
 	"engines": {
@@ -74,6 +75,7 @@
 		"./automations/contract": "./automations/contract.ts",
 		"./roam-api/contract": "./roam-api/contract.ts",
 		"./bifrost/contract": "./bifrost/contract.ts",
+		"./projects/contract": "./projects/contract.ts",
 		"./context-hub/contract.web": "./context-hub/contract.web.ts"
 	}
 }

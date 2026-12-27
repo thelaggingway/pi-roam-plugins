@@ -43,6 +43,8 @@ import { MachineConnections, reachMachine } from "@earendil-works/pi-roam/v1/ser
 import { placeReachNow, reachablePath } from "@earendil-works/pi-roam/v1/server/files";
 import { Secrets, valueUnavailable, withSecret } from "@earendil-works/pi-roam/v1/server/secrets";
 import { isAcp } from "../composer/presets.ts";
+import { RoamLocalBridge } from "../roam-api/local-bridge.server.ts";
+import { ALL_API_SCOPES } from "../roam-api/scopes.ts";
 import { StatsRecorder } from "../stats/contract.ts";
 import {
 	canonicalizeProfileDir,
@@ -57,6 +59,7 @@ import { ExistingHandoffs, launch } from "./delegate.server.ts";
 import { AcpInbox } from "./inbox.server.ts";
 import { AcpApprovalRequest } from "./inbox.ts";
 import { openLocalRoam } from "./local-roam.server.ts";
+import { openLocalRoamApi } from "./local-roam-api.server.ts";
 import { type LocalGrant, localExecutable, monitorGrant, requirePrivateLocal } from "./local-tools.server.ts";
 import { messages } from "./messages.ts";
 import { Delegation } from "./orchestration.server.ts";
@@ -124,14 +127,22 @@ export default defineFacet((host, self) => {
 	const receipts = new Map<string, { expires: number; binding: string; receipt: string; signIn: string }>();
 	const grants = new Map<string, LocalGrant>();
 	const warmLocalSessions = new Map<string, { grantId: string; binding: string }>();
+	const warmLocalRoamSockets = new Map<string, { grantId: string; socketPath: string; close: () => void }>();
 	const observers = new Map<string, Set<() => void>>();
 	function notify(id: string) {
 		for (const cb of observers.get(id) ?? []) cb();
+	}
+	function closeWarmRoamSocket(id: string) {
+		const sock = warmLocalRoamSockets.get(id);
+		if (!sock) return;
+		warmLocalRoamSockets.delete(id);
+		sock.close();
 	}
 	function forget(id: string, grant = grants.get(id)) {
 		if (!grant || grants.get(id) !== grant) return;
 		grants.delete(id);
 		warmLocalSessions.delete(id);
+		closeWarmRoamSocket(id);
 		grant.abort.abort();
 		localTurns.get(id)?.revoke();
 		void supervisor.closeSession(id).catch(() => {});
@@ -233,6 +244,7 @@ export default defineFacet((host, self) => {
 				}
 				activeRuntimeHost = undefined;
 				for (const id of grants.keys()) forget(id);
+				for (const id of [...warmLocalRoamSockets.keys()]) closeWarmRoamSocket(id);
 				for (const group of teams.values()) group.close();
 				teams.clear();
 				inbox.close();
@@ -1184,6 +1196,7 @@ export default defineFacet((host, self) => {
 					let scopedGitHub = false;
 					let stopWatch: (() => Promise<void>) | undefined;
 					let roam: Awaited<ReturnType<typeof openLocalRoam>> | undefined;
+					let turnRoamApi: Awaited<ReturnType<typeof openLocalRoamApi>> | undefined;
 					let keepWarmLocal = false;
 					try {
 						const { state, runtimeCfg, liveGate, provider } = await loadSessionAndProvider(ctx, {
@@ -1220,8 +1233,10 @@ export default defineFacet((host, self) => {
 							const revoke = () => {
 								revoked = true;
 								warmLocalSessions.delete(thing);
+								closeWarmRoamSocket(thing);
 								group?.close();
 								roam?.close();
+								turnRoamApi?.close();
 								void supervisor.closeSession(thing).catch(() => {});
 							};
 							stopWatch = await requirePrivateLocal(ctx, caller, workspace, thing, provider, revoke);
@@ -1251,20 +1266,99 @@ export default defineFacet((host, self) => {
 								supervisor.hasActiveProcess(thing);
 							if (!reuseWarm) {
 								warmLocalSessions.delete(thing);
+								closeWarmRoamSocket(thing);
 								await supervisor.closeSession(thing);
 							}
 							const { binary, mcp, access } = localSnapshot(provider, state, local);
+							let roamSocketPath: string | undefined;
+							if (!delegate) {
+								const existingWarmSock = grant ? warmLocalRoamSockets.get(thing) : undefined;
+								if (reuseWarm && existingWarmSock && existingWarmSock.grantId === grant?.id) {
+									roamSocketPath = existingWarmSock.socketPath;
+								} else {
+									closeWarmRoamSocket(thing);
+									const ownerPerson = caller.person;
+									const ownerName =
+										ctx.principal?.kind === "person" && ctx.principal.name ? ctx.principal.name : "Owner";
+									const liveSocket = await openLocalRoamApi({
+										check,
+										dispatch: async (req) => {
+											const rtHost = activeRuntimeHost?.();
+											if (!rtHost) {
+												return {
+													status: 503,
+													contentType: "application/json; charset=utf-8",
+													body: JSON.stringify({
+														ok: false,
+														error: { code: "server_unavailable", message: "Server runtime unavailable." },
+													}),
+													requestId: randomUUID(),
+												};
+											}
+											return await rtHost.root(async (bgCtx) => {
+												let localBridge:
+													| import("@earendil-works/pi-roam/v1").Reference<typeof RoamLocalBridge>
+													| undefined;
+												try {
+													localBridge = await bgCtx.get(RoamLocalBridge, {}, { readyTimeout: 250 });
+												} catch {
+													return {
+														status: 503,
+														contentType: "application/json; charset=utf-8",
+														body: JSON.stringify({
+															ok: false,
+															error: {
+																code: "roam_api_disabled",
+																message: "Enable the roam-api plugin to use local roam commands.",
+															},
+														}),
+														requestId: randomUUID(),
+													};
+												}
+												try {
+													return await localBridge.dispatch(
+														{
+															person: ownerPerson,
+															personName: ownerName,
+															method: req.method,
+															subPath: req.subPath,
+															query: req.query,
+															...(req.body !== undefined ? { body: req.body } : {}),
+															scopes: [...ALL_API_SCOPES],
+														},
+														bgCtx,
+													);
+												} finally {
+													localBridge.release();
+												}
+											}, BACKGROUND_CONTEXT);
+										},
+									});
+									roamSocketPath = liveSocket.socketPath;
+									if (canKeepWarmLocal && grant) {
+										warmLocalRoamSockets.set(thing, {
+											grantId: grant.id,
+											socketPath: liveSocket.socketPath,
+											close: liveSocket.close,
+										});
+									} else {
+										turnRoamApi = liveSocket;
+									}
+								}
+							}
 							runtimeCfgForTurn = {
 								...runtimeCfg,
 								binaryPath: binary.bin,
 								local: {
 									check,
+									...(roamSocketPath ? { roamSocket: roamSocketPath } : {}),
 									...(canKeepWarmLocal && grant ? { grantId: grant.id, binding: grant.binding } : {}),
 								},
 								mcpServers: local.names.length ? resolveSharedMcp(access, mcp.digest) : [],
 							};
 						} else if (warmLocalSessions.has(thing)) {
 							warmLocalSessions.delete(thing);
+							closeWarmRoamSocket(thing);
 							await supervisor.closeSession(thing);
 						}
 
@@ -1403,9 +1497,13 @@ export default defineFacet((host, self) => {
 						try {
 							if (group || scopedGitHub || (stopWatch && !keepWarmLocal)) {
 								warmLocalSessions.delete(thing);
+								closeWarmRoamSocket(thing);
 								roam?.close();
+								turnRoamApi?.close();
 								group?.close();
 								await supervisor.closeSession(thing);
+							} else {
+								turnRoamApi?.close();
 							}
 						} finally {
 							localTurns.delete(thing);
@@ -1421,6 +1519,7 @@ export default defineFacet((host, self) => {
 						throw invalid("args", `acp: session ${thing} not found`);
 					}
 					warmLocalSessions.delete(thing);
+					closeWarmRoamSocket(thing);
 					teams.get(thing)?.close();
 					localTurns.get(thing)?.revoke();
 					const next = await supervisor.cancel(thing, sessionRec.session);
