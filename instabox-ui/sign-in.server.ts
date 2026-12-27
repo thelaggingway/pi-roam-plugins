@@ -74,10 +74,11 @@ export class SignIns {
 
 	#whoami(): Promise<void> {
 		return new Promise((resolve) => {
+			const { INSTABOX_API_KEY: _drop, ...cleanEnv } = this.#env;
 			execFile(
 				this.#env.INSTABOX_CLI || "instabox",
 				["whoami"],
-				{ timeout: 20_000, env: { ...this.#env, INSTABOX_NO_TELEMETRY: "1" } },
+				{ timeout: 20_000, env: { ...cleanEnv, INSTABOX_NO_TELEMETRY: "1" } },
 				// Its answer is the file, read after; a failure leaves the file as it was.
 				() => resolve(),
 			);

@@ -8,16 +8,22 @@
 .messages {
 	display: flex;
 	flex-direction: column;
-	gap: 10px;
+	gap: 12px;
 	overflow-y: auto;
-	block-size: min(460px, 55vh);
-	padding: 4px 2px;
+	block-size: min(640px, calc(100vh - 280px));
+	min-block-size: 280px;
+	padding: 6px 4px;
 	font: var(--semantic-typography-ui-secondary);
 }
 
+.empty {
+	margin: auto;
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-tertiary);
+}
+
 .message {
-	max-inline-size: 78ch;
-	white-space: pre-wrap;
+	max-inline-size: 82ch;
 	overflow-wrap: anywhere;
 	-webkit-user-select: text;
 	user-select: text;
@@ -28,14 +34,170 @@
 	padding: 8px 12px;
 	border-radius: 10px;
 	background: var(--semantic-color-background-fill-secondary);
+	white-space: pre-wrap;
 }
 
-.message[data-from="tool"] {
+.message[data-from="agent"] {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	max-inline-size: 100%;
+}
+
+.markdown {
+	line-height: 1.55;
+}
+
+.markdown :is(p, ul, ol, pre, blockquote) {
+	margin-block: 0.45em;
+}
+
+.markdown :first-child {
+	margin-block-start: 0;
+}
+
+.markdown :last-child {
+	margin-block-end: 0;
+}
+
+.markdown pre {
+	overflow-x: auto;
+	padding: 10px 12px;
+	border-radius: 8px;
+	background: var(--semantic-color-background-fill-secondary);
+	font-size: 12px;
+}
+
+.msgFoot {
+	display: flex;
+	gap: 8px;
+	opacity: 0.7;
+}
+
+.msgFoot:hover {
+	opacity: 1;
+}
+
+.copyBtn {
+	padding: 2px 6px;
+	border: 1px solid var(--semantic-color-border-secondary);
+	border-radius: 6px;
+	background: transparent;
 	color: var(--semantic-color-text-secondary);
 	font: var(--semantic-typography-ui-tertiary);
+	cursor: pointer;
+}
+
+.copyBtn:hover {
+	color: var(--semantic-color-text-primary);
+}
+
+.toolRow,
+.toolGroup {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	align-items: start;
+}
+
+.toolPill {
+	display: inline-flex;
+	align-items: center;
+	padding: 3px 9px;
+	border: 1px solid var(--semantic-color-border-secondary);
+	border-radius: 999px;
+	background: var(--semantic-color-background-fill-secondary);
+	color: var(--semantic-color-text-secondary);
+	font-family: var(--semantic-font-family-code, monospace);
+	font-size: 11.5px;
+}
+
+.toolToggle {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	max-inline-size: 100%;
+	padding: 4px 10px;
+	border: 1px solid var(--semantic-color-border-secondary);
+	border-radius: 8px;
+	background: var(--semantic-color-background-fill-secondary);
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-tertiary);
+	cursor: pointer;
+}
+
+.toolCount {
+	font-weight: 600;
+	color: var(--semantic-color-text-primary);
+	white-space: nowrap;
+}
+
+.toolSummary {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-family: var(--semantic-font-family-code, monospace);
+	font-size: 11.5px;
+}
+
+.toolList {
+	margin: 0;
+	padding-inline-start: 18px;
+	color: var(--semantic-color-text-secondary);
+	font-family: var(--semantic-font-family-code, monospace);
+	font-size: 11.5px;
 }
 
 .message[data-live]::after {
 	content: "▍";
 	color: var(--semantic-color-text-secondary);
+}
+
+.suggestions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+}
+
+.suggestionChip {
+	padding: 4px 10px;
+	border: 1px solid var(--semantic-color-border-secondary);
+	border-radius: 999px;
+	background: var(--semantic-color-background-fill-secondary);
+	color: var(--semantic-color-text-primary);
+	font: var(--semantic-typography-ui-tertiary);
+	text-align: start;
+	cursor: pointer;
+}
+
+.suggestionChip:hover {
+	border-color: var(--semantic-color-text-primary);
+}
+
+.composer {
+	display: flex;
+	align-items: end;
+	gap: 10px;
+	padding-block-start: 6px;
+	border-block-start: 1px solid var(--semantic-color-border-secondary);
+}
+
+.textarea {
+	flex: 1 1 auto;
+	box-sizing: border-box;
+	min-block-size: 44px;
+	max-block-size: 180px;
+	padding: 8px 10px;
+	border: 1px solid var(--semantic-color-border-secondary);
+	border-radius: 8px;
+	background: var(--semantic-color-background-surface);
+	color: var(--semantic-color-text-primary);
+	font: var(--semantic-typography-ui-secondary);
+	line-height: 1.45;
+	resize: vertical;
+}
+
+.textarea:focus {
+	outline: 2px solid var(--semantic-color-focus-ring);
+	outline-offset: -1px;
 }

@@ -9,11 +9,13 @@ import {
 	type PersonId,
 	type PiRoamPrincipal,
 	type SessionId,
+	sleep,
 	uuidv7,
 	Workspace,
 } from "@earendil-works/pi-roam/v1";
 import { ThisDevice } from "@earendil-works/pi-roam/v1/environments";
 import { OneThing, OwnerAccess, ServerRuntime } from "@earendil-works/pi-roam/v1/server";
+import { AgentConversation, ROOT_MAIN } from "@earendil-works/pi-roam/v1/sessions";
 import { redactSecrets } from "../acp/acp/redact.ts";
 import { AcpSmartHook, readAcp, renameAcp } from "../acp/smart.server.ts";
 import { SmartEngine } from "./agent-triage.ts";
@@ -61,7 +63,7 @@ function equal(a: string[], b: string[]) {
 async function infer(
 	root: Root,
 	engine: SessionId,
-	input: { excerpt: string; labelContext?: string; choice?: TitleModel; rules?: string },
+	input: { excerpt: string; labelContext?: string; choice?: TitleModel; labelChoice?: TitleModel; rules?: string },
 ) {
 	const remote = await root.get(SmartEngine, { session: engine });
 	return remote.infer(input, root);
@@ -97,9 +99,13 @@ async function suggest(
 	const titles = options.titles && !!thread.seed && thread.seed === thread.name;
 	if (options.titles && !titles) notes.push("Existing custom title kept.");
 	const choice = titles
-		? await asOwner(runtime, root, person, (client) => resolveTitleModel(client, person))
+		? await asOwner(runtime, root, person, (client) => resolveTitleModel(client, person, cfg))
 		: undefined;
-	if (titles && !choice) notes.push("Check @qwen4-bless in Composer.");
+	const labelChoice =
+		options.labels && cfg.model
+			? await asOwner(runtime, root, person, (client) => resolveTitleModel(client, person, cfg))
+			: undefined;
+	if (titles && !choice) notes.push("Select a utility model in Smart Settings (or @qwen4-bless in Composer).");
 	if (!options.labels && !choice) return output;
 	if (acp && !cfg.engine) throw invalid("args", "Select a private local Pi worker first.");
 	const engine = (previewWorker || cfg.engine || session) as SessionId;
@@ -113,6 +119,7 @@ async function suggest(
 			.slice(0, 2000)
 			.toWellFormed(),
 		...(choice ? { choice } : {}),
+		...(labelChoice ? { labelChoice } : {}),
 		...(options.labels ? { labelContext: thread.labelContext, rules: JSON.stringify({ ...cfg, labels: true }) } : {}),
 	});
 	if (!result.ready) {
@@ -133,7 +140,12 @@ async function suggest(
 		else if (result.title !== thread.name) output.title = result.title;
 	}
 	if (options.labels) {
-		if (!result.labels) notes.push("Jev unavailable. Check the TypeSafe provider and enabled rules.");
+		if (!result.labels)
+			notes.push(
+				labelChoice
+					? "Smart labeler did not return labels. Check the configured utility model or TypeSafe provider."
+					: "Jev unavailable. Check the TypeSafe provider or select a utility model in Smart Settings.",
+			);
 		else {
 			const enabled = new Set(cfg.rules.filter((r) => r.enabled).map((r) => r.name));
 			const suggested = [...new Set(result.labels.filter((label) => enabled.has(label)))].slice(0, cfg.limit);
@@ -151,6 +163,7 @@ type Proposal = {
 	title: string;
 	includeAcpNames?: boolean;
 	suggested?: string[];
+	nextLast?: number;
 	expires: number;
 };
 async function apply(runtime: ServerRuntime, root: Root, proposal: Proposal, manualPreview: boolean) {
@@ -172,7 +185,15 @@ async function apply(runtime: ServerRuntime, root: Root, proposal: Proposal, man
 	}
 	if (suggested)
 		await (await root.get(TriageStore, {})).applySmart(
-			{ person, session, json: state.json, entry: state.last, suggested, manualPreview },
+			{
+				person,
+				session,
+				json: state.json,
+				entry: state.last,
+				...(acp && proposal.nextLast !== undefined ? { nextLast: proposal.nextLast } : {}),
+				suggested,
+				manualPreview,
+			},
 			root,
 		);
 }
@@ -263,6 +284,37 @@ export async function automaticPi(
 	if (suggested) await store.applySmart({ person, session, json, entry: args.entry, suggested }, root);
 	return null;
 }
+async function wakeEngine(runtime: ServerRuntime, root: Root, person: PersonId, engine: SessionId) {
+	try {
+		const check = await infer(root, engine, { excerpt: "" });
+		if (check.ready) return true;
+	} catch {
+		return false;
+	}
+	try {
+		await asOwner(runtime, root, person, async (owner) => {
+			const conv = await owner.get(AgentConversation, { session: engine, conversation: ROOT_MAIN });
+			if (!conv.submit) return;
+			await conv.submit(
+				{
+					parts: ["Reply only with Ready. Do not use tools."],
+					whenBusy: "followUp",
+					requestId: uuidv7(),
+				},
+				owner,
+			);
+		});
+		for (let i = 0; i < 16; i++) {
+			await sleep(500, root);
+			const check = await infer(root, engine, { excerpt: "" }).catch(() => ({ ready: false }));
+			if (check.ready) return true;
+		}
+	} catch {
+		// Best-effort wake; never fail the user's ACP turn.
+	}
+	return false;
+}
+
 export function serveAcpAutomation(host: FacetHost<PiRoamPrincipal>) {
 	host.serve(AcpSmartHook, (_params, self) => {
 		const runtime = self.registry(ServerRuntime);
@@ -276,13 +328,28 @@ export function serveAcpAutomation(host: FacetHost<PiRoamPrincipal>) {
 						const cfg = validSmart(state.json);
 						if (!cfg?.acp || !cfg.engine || (!cfg.labels && !cfg.titles)) return;
 						const thread = await read(run, root, target);
-						if (thread.revision !== revision || (thread.turns - 1) % 5 !== 0) return;
+						if (thread.revision !== revision) return;
+						const needsTitle = cfg.titles && thread.seed !== "" && thread.seed === thread.name;
+						const needsInitialLabel = cfg.labels && state.last < 0;
+						const cadenceDue = (thread.turns - 1) % 5 === 0;
+						if (!cadenceDue && !needsTitle && !needsInitialLabel) return;
+						const awake = await wakeEngine(run, root, person, cfg.engine as SessionId);
+						if (!awake) return;
 						const { title, suggested } = await suggest(run, root, target, state, thread, cfg);
 						if (title || suggested)
 							await apply(
 								run,
 								root,
-								{ target, state, name: thread.name, revision, title, suggested, expires: 0 },
+								{
+									target,
+									state,
+									name: thread.name,
+									revision,
+									title,
+									suggested,
+									nextLast: thread.turns,
+									expires: 0,
+								},
 								false,
 							);
 					}, BACKGROUND_CONTEXT)

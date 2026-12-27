@@ -37,6 +37,13 @@ export function PreviewSidePane({ session, conversation }: SidePartProps<undefin
 	const [url, setUrl] = useState<string>();
 	const [error, setError] = useState<string>();
 	const [reloadSeq, setReloadSeq] = useState(0);
+	const [viewport, setViewport] = useState<"full" | "tablet" | "mobile">("full");
+
+	const mixedContentWarn =
+		url !== undefined &&
+		typeof window !== "undefined" &&
+		window.location.protocol === "https:" &&
+		url.startsWith("http://");
 
 	const openUrl = (raw: string) => {
 		const normalized = normalizePreviewUrl(raw);
@@ -68,6 +75,26 @@ export function PreviewSidePane({ session, conversation }: SidePartProps<undefin
 					type="text"
 					value={draft}
 				/>
+				<div className={styles.previewViewports}>
+					{(
+						[
+							["full", "Full"],
+							["tablet", "768"],
+							["mobile", "390"],
+						] as const
+					).map(([id, label]) => (
+						<button
+							aria-pressed={viewport === id}
+							className={styles.previewViewportBtn}
+							key={id}
+							onClick={() => setViewport(id)}
+							title={`${label} viewport`}
+							type="button"
+						>
+							{label}
+						</button>
+					))}
+				</div>
 				<button
 					aria-label="Reload preview"
 					className={styles.icon}
@@ -103,25 +130,34 @@ export function PreviewSidePane({ session, conversation }: SidePartProps<undefin
 			) : null}
 
 			{error ? <p className={styles.previewError}>{error}</p> : null}
+			{mixedContentWarn ? (
+				<p className={styles.previewError}>
+					HTTPS pages block plain http:// iframes. Click a forwarded port chip above (or use an https:// URL) so
+					preview loads natively without Chromium.
+				</p>
+			) : null}
 
 			{url === undefined ? (
 				<div className={styles.previewEmpty}>
 					<PublicIcon />
-					<strong>Live preview</strong>
+					<strong>Lightweight Live Preview</strong>
 					<p className={styles.previewNote}>
-						Enter any dev server URL above or pick a forwarded port from this session&apos;s machine. Sites that
-						block embedding can be opened in a new tab with the icon at top right.
+						Zero-Chromium sandboxed iframe preview. Enter any dev server URL above or pick a forwarded port from
+						this session&apos;s machine. Sites that block embedding can be opened in a new tab with the icon at
+						top right.
 					</p>
 				</div>
 			) : (
-				<iframe
-					className={styles.previewFrame}
-					key={`${url}:${reloadSeq}`}
-					referrerPolicy="no-referrer"
-					sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-downloads"
-					src={url}
-					title="Live preview"
-				/>
+				<div className={styles.previewStage} data-viewport={viewport}>
+					<iframe
+						className={styles.previewFrame}
+						key={`${url}:${reloadSeq}`}
+						referrerPolicy="no-referrer"
+						sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-downloads"
+						src={url}
+						title="Live preview"
+					/>
+				</div>
 			)}
 		</div>
 	);

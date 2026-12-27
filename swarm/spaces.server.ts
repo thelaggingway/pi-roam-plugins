@@ -1,5 +1,6 @@
 import {
 	allow,
+	BACKGROUND_CONTEXT,
 	bool,
 	type Ctx,
 	constant,
@@ -24,6 +25,7 @@ import {
 	Workspace,
 } from "@earendil-works/pi-roam/v1";
 import type { MachineId } from "@earendil-works/pi-roam/v1/environments";
+import { ServerRuntime } from "@earendil-works/pi-roam/v1/server";
 import { MachineConnections } from "@earendil-works/pi-roam/v1/server/environments";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { type AcpProviderId, AcpProviderKind, AcpSessionKind } from "../acp/contract.ts";
@@ -269,9 +271,10 @@ export function serveSpaces(host: FacetHost<PiRoamPrincipal>) {
 	});
 	host.serve(
 		Spaces,
-		(_, __, { person }, self) => {
+		(_, principal, { person }, self) => {
 			const store = self.get(Store, {});
 			const connections = self.registry(MachineConnections);
+			const runtime = self.registry(ServerRuntime);
 			const rows = self.liveQuery(store.boards.mine, { person }, { first: 1 });
 			type Context = Ctx<PiRoamPrincipal>;
 			const load = async (key: string, ctx: Context) =>
@@ -528,29 +531,36 @@ export function serveSpaces(host: FacetHost<PiRoamPrincipal>) {
 						complete = true;
 						return null;
 					} finally {
+						// Use host.root(..., BACKGROUND_CONTEXT) so a client tab close/refresh mid-round still clears "running" and parks VMs.
 						try {
-							const finished = await patch(space, ctx, (s) =>
-								s.last?.id === id
-									? {
-											...s,
-											last: {
-												...s.last,
-												status: run.cancelled ? "stopped" : complete ? "complete" : "interrupted",
-											},
+							await (runtime.value?.host.root(
+								async (bgCtx) => {
+									const finished = await patch(space, bgCtx, (s) =>
+										s.last?.id === id
+											? {
+													...s,
+													last: {
+														...s.last,
+														status: run.cancelled ? "stopped" : complete ? "complete" : "interrupted",
+													},
+												}
+											: s,
+									);
+									if (development) {
+										for (const b of finished.boxes ?? []) {
+											if (
+												b.grant !== grant ||
+												!finished.threads.some((t) => t.run === id && t.box === b.thing) ||
+												finished.threads.some((t) => t.box === b.thing && occupying(t))
+											)
+												continue;
+											await park(bgCtx, finished, b).catch(() => {});
 										}
-									: s,
-							);
-							if (development) {
-								for (const b of finished.boxes ?? []) {
-									if (
-										b.grant !== grant ||
-										!finished.threads.some((t) => t.run === id && t.box === b.thing) ||
-										finished.threads.some((t) => t.box === b.thing && occupying(t))
-									)
-										continue;
-									await park(ctx, finished, b);
-								}
-							}
+									}
+								},
+								BACKGROUND_CONTEXT,
+								{ principal },
+							) ?? Promise.resolve());
 						} finally {
 							rounds.delete(space);
 						}

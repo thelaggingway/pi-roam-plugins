@@ -42,6 +42,27 @@ describe("guardrails rule evaluation", () => {
 			"/workspace/repo",
 		);
 		assert.equal(insideWrite.matched, false);
+
+		// Path traversal with `..` must NOT bypass `pathPrefix: "/workspace/"`
+		const traversalWrite = evaluateGuardrails(
+			vmOnly.rules,
+			{ name: "write", arguments: { path: "/workspace/../../etc/passwd" } },
+			"/workspace/repo",
+		);
+		assert.equal(traversalWrite.matched, true);
+		if (traversalWrite.matched) assert.equal(traversalWrite.rule.effect, "deny");
+
+		// `apply_patch` file headers must be inspected for path escapes
+		const patchEscape = evaluateGuardrails(
+			vmOnly.rules,
+			{
+				name: "apply_patch",
+				arguments: { input: "*** Begin Patch\n*** Update File: /etc/hosts\n@@\n+127.0.0.1 evil\n*** End Patch" },
+			},
+			"/workspace/repo",
+		);
+		assert.equal(patchEscape.matched, true);
+		if (patchEscape.matched) assert.equal(patchEscape.rule.effect, "deny");
 	});
 });
 
@@ -123,6 +144,18 @@ describe("guardrails server policy locking", () => {
 		// Child worker CANNOT weaken or disable its own locked policy!
 		const childWorker = await srv.client({ kind: "worker", session: childSession }, context);
 		await childWorker.root(async (ctx) => {
+			const hub = await ctx.get(GuardrailsHub, {});
+			try {
+				await refused(hub.setPolicy({ session: childSession, enabled: false, locked: false }, ctx));
+			} finally {
+				hub.release();
+			}
+		}, context);
+
+		// A DIFFERENT sibling worker also CANNOT unlock or weaken the locked policy!
+		const siblingSession = await makePrivateSession("Sibling");
+		const siblingWorker = await srv.client({ kind: "worker", session: siblingSession }, context);
+		await siblingWorker.root(async (ctx) => {
 			const hub = await ctx.get(GuardrailsHub, {});
 			try {
 				await refused(hub.setPolicy({ session: childSession, enabled: false, locked: false }, ctx));

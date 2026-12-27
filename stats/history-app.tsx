@@ -314,7 +314,30 @@ function Sessions({
 												{knownWs.name}
 											</a>
 										) : knownThing !== undefined ? (
-											<span>{knownThing.name} (ACP)</span>
+											<a
+												className={styles.sessionLink}
+												onClick={(event) => {
+													if (
+														event.button !== 0 ||
+														event.metaKey ||
+														event.ctrlKey ||
+														event.shiftKey ||
+														event.altKey
+													)
+														return;
+													event.preventDefault();
+													links.open(
+														{ kind: "thing", workspace: knownThing.workspace, thing: knownThing.thing },
+														{ kind: "default" },
+													);
+												}}
+												href={links.href(
+													{ kind: "thing", workspace: knownThing.workspace, thing: knownThing.thing },
+													{ kind: "default" },
+												)}
+											>
+												{knownThing.name} (ACP)
+											</a>
 										) : (
 											<span className={styles.note}>{names.loading ? "…" : "Removed session"}</span>
 										)}

@@ -152,6 +152,7 @@ export const AutomationsHub = automationsPlugin.remote("hub", {
 		revision: int(),
 	},
 	methods: {
+		listTasks: method(obj({}), arr(AutomationRecord)),
 		create: method(AutomationCreateInput, AutomationRecord),
 		update: method(AutomationUpdateInput, AutomationRecord),
 		remove: method(obj({ id: str({ min: 1, max: 120 }) }), bool()),

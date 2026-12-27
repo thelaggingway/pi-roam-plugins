@@ -116,6 +116,7 @@ export const TriageStore = ascendPlugin.local("triage-store", {
 				person: PersonId,
 				session: SessionId,
 				entry: int(),
+				nextLast: opt(int()),
 				json: str(),
 				manualPreview: opt(bool()),
 				suggested: LABELS_CHANGE.labels,
@@ -213,7 +214,7 @@ export function serveTriage(host: FacetHost<PiRoamPrincipal>): void {
 						labels.push(row.label);
 					return { json, labels: labels.sort(), automatic, blocked, last };
 				}, ctx),
-			applySmart: ({ person, session, entry, json, suggested, manualPreview }, ctx) =>
+			applySmart: ({ person, session, entry, nextLast, json, suggested, manualPreview }, ctx) =>
 				self.tx(async (tx) => {
 					const prev = (await tx.get(smart, { person, session })) ?? { person, session, ...fresh };
 					if (prev.last !== entry || ((await tx.get(settings, { person }))?.json ?? "") !== json)
@@ -239,7 +240,11 @@ export function serveTriage(host: FacetHost<PiRoamPrincipal>): void {
 						if (!next.labels.includes(label)) tx.delete(labelsTable, { person, session, label });
 					for (const label of next.labels)
 						if (!current.includes(label)) tx.put(labelsTable, { person, session, label });
-					tx.put(smart, { ...prev, automatic: next.automatic });
+					tx.put(smart, {
+						...prev,
+						...(nextLast !== undefined ? { last: Math.max(prev.last, nextLast) } : {}),
+						automatic: next.automatic,
+					});
 					return null;
 				}, ctx),
 			rows: self.queries(
@@ -475,7 +480,10 @@ export function serveTriage(host: FacetHost<PiRoamPrincipal>): void {
 					const cfg = validSmart(json);
 					if (!cfg || access.owner.value !== true) throw invalid("args", "Invalid automation settings");
 					if (setup && !cfg.engine && (cfg.acp || cfg.titles || cfg.labels)) {
-						const engine = await runtime.value.host.root((root) => provision(runtime.value, person, root), ctx);
+						const engine = await runtime.value.host.root(
+							(root) => provision(runtime.value, person, root, undefined, cfg),
+							ctx,
+						);
 						return store.saveSmart({ person, json: JSON.stringify({ ...cfg, engine }) }, ctx);
 					}
 					return store.saveSmart({ person, json }, ctx);

@@ -6,6 +6,7 @@
 // - Runs every admitted operation through `ServerRuntime.host.root(..., { principal })` as the issuing Pi owner.
 
 import {
+	BACKGROUND_CONTEXT,
 	type Context,
 	type Ctx,
 	epochOf,
@@ -359,6 +360,9 @@ export function createV1HttpHandler(deps: {
 					try {
 						const w = await sel.list.watch(ctx);
 						try {
+							for (let pageIdx = 0; pageIdx < 20 && w.value.moreAfter; pageIdx++) {
+								await sel.more(ctx);
+							}
 							rows = w.value.rows;
 						} finally {
 							await w.stop();
@@ -479,6 +483,13 @@ export function createV1HttpHandler(deps: {
 								(p) => p.alias.toLowerCase() === String(body.preset).trim().replace(/^@/, "").toLowerCase(),
 							);
 							if (!match) throw new ApiHttpError(404, "preset_not_found", `Unknown preset "${body.preset}".`);
+							if (match.provider.startsWith("acp:")) {
+								throw new ApiHttpError(
+									400,
+									"acp_preset_not_native",
+									`Preset "${body.preset}" targets an ACP provider; use POST /acp/threads instead.`,
+								);
+							}
 							modelChoice = {
 								provider: match.provider as ModelChoice["provider"],
 								model: match.model as ModelChoice["model"],
@@ -524,6 +535,45 @@ export function createV1HttpHandler(deps: {
 						};
 					}
 
+					// Check optional sub-operation scopes BEFORE creating the workspace so a 403 never leaves an orphaned thread.
+					if (typeof body.guardrails === "object" && body.guardrails !== null && !scopes.has("guardrails:write")) {
+						throw new ApiHttpError(
+							403,
+							"insufficient_scope",
+							"Setting guardrails requires scope guardrails:write.",
+						);
+					}
+					if (
+						typeof body.autoContinue === "object" &&
+						body.autoContinue !== null &&
+						!scopes.has("threads:configure")
+					) {
+						throw new ApiHttpError(
+							403,
+							"insufficient_scope",
+							"Setting autoContinue requires scope threads:configure.",
+						);
+					}
+					const wantsTriage =
+						(typeof body.group === "string" && body.group.trim() !== "") ||
+						(Array.isArray(body.labels) && body.labels.length > 0) ||
+						(typeof body.parent === "string" && body.parent.trim() !== "") ||
+						(typeof body.parentId === "string" && body.parentId.trim() !== "");
+					if (wantsTriage && !scopes.has("triage:write")) {
+						throw new ApiHttpError(
+							403,
+							"insufficient_scope",
+							"Setting triage metadata requires scope triage:write.",
+						);
+					}
+					if (typeof body.prompt === "string" && body.prompt.trim() !== "" && !scopes.has("prompts:send")) {
+						throw new ApiHttpError(
+							403,
+							"insufficient_scope",
+							"Sending initial prompt requires scope prompts:send.",
+						);
+					}
+
 					const ws = await ctx.get(Workspace, { workspace });
 					let sessionId: SessionId;
 					try {
@@ -552,13 +602,20 @@ export function createV1HttpHandler(deps: {
 						if (agentId) {
 							const agent = await ctx.get(AgentKind.contract, { workspace: sessionId, thing: agentId });
 							try {
+								let reserveTokens = presetCompactAt;
+								if (presetCompactAt > 0 && modelChoice) {
+									// `compactAt` is the target active context budget; reserveTokens = contextWindow - target.
+									const offered = await visibleModels(ctx, workspace).catch(() => []);
+									const provRow = offered.find((r) => r.provider === modelChoice.provider);
+									const modelRow = provRow?.models.find((m) => m.model === modelChoice.model);
+									if (modelRow && modelRow.contextWindow > presetCompactAt) {
+										reserveTokens = Math.max(4_096, modelRow.contextWindow - presetCompactAt);
+									}
+								}
 								await agent.setCompaction?.(
 									{
 										conversation: ROOT_MAIN,
-										compaction:
-											presetCompactAt === 0
-												? { enabled: false }
-												: { enabled: true, reserveTokens: presetCompactAt },
+										compaction: presetCompactAt === 0 ? { enabled: false } : { enabled: true, reserveTokens },
 									},
 									ctx,
 								);
@@ -1509,6 +1566,7 @@ export function createV1HttpHandler(deps: {
 						) as WorkspaceId;
 						const name =
 							typeof body.name === "string" && body.name.trim() ? body.name.trim().slice(0, 120) : "ACP Thread";
+
 						const ws = await ctx.get(Workspace, { workspace });
 						let thingId: ThingId;
 						try {
@@ -1901,7 +1959,7 @@ export function createV1HttpHandler(deps: {
 							ws.release();
 						}
 						await reconnectMachine(machineId as MachineId, ctx).catch(() => {});
-						return { id: machineId, name, folder: input.workspaceDir ?? "/workspace" };
+						return { id: machineId, name, folder: input.workspaceDir ?? "/data/workspace" };
 					},
 				};
 			}
@@ -2084,7 +2142,7 @@ export function createV1HttpHandler(deps: {
 						status,
 						durationMs: Math.max(0, Date.now() - startedAt),
 					},
-					ctx,
+					BACKGROUND_CONTEXT,
 				)
 				.catch(() => {});
 		}

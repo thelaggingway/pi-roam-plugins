@@ -169,7 +169,9 @@ const sessionAccess: Admit<typeof SessionGuardrails, PiRoamPrincipal> = ({ sessi
 		return self.derive(
 			[answer],
 			([given]): Admission<{ canEdit: boolean }> =>
-				given === null ? deny("guardrails: no access to this session") : allow({ canEdit: true }),
+				given === null
+					? deny("guardrails: no access to this session")
+					: allow({ canEdit: given.ticks.includes("configure") }),
 		);
 	}
 	return constant(deny("guardrails: unauthorized"));
@@ -316,8 +318,8 @@ export default defineFacet((host) => {
 						}
 						await store.verifyExclusiveOwner({ session: admitted.session }, ctx);
 						const existing = await store.getPolicy({ session }, ctx);
-						// A child/target agent can NEVER modify or disable a locked policy on its own session!
-						if (admitted.session === session && existing.locked) {
+						// A locked policy can only be modified by the human owner or the exact parent session that locked it.
+						if (existing.locked && existing.setBy !== `parent:${admitted.session}`) {
 							throw forbidden("guardrails: this session's guardrail policy is locked by a parent or owner");
 						}
 						setBy = `parent:${admitted.session}`;

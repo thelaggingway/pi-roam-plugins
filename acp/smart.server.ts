@@ -74,23 +74,38 @@ export async function readAcp(root: Root, id: string) {
 	const name = await things.nameOf({ thing }, root);
 	if (name === null) throw denied();
 	const providerName = await things.nameOf({ thing: providerId }, root);
-	// ACP does not persist a title origin. Match only the exact web/API defaults.
-	const initial = transcript
-		.find((item) => item.role === "user")
-		?.text.trim()
-		.slice(0, 64)
-		.trimEnd();
+	// ACP does not persist a title origin. Match all exact/whitespace-normalized web/API defaults.
+	const firstUser = transcript.find((item) => item.role === "user")?.text.trim() ?? "";
+	const initial = firstUser.slice(0, 64).trimEnd();
+	const normalized64 = firstUser.replace(/\s+/g, " ").slice(0, 64).trimEnd();
+	const normalized100 = firstUser.replace(/\s+/g, " ").slice(0, 100).trimEnd();
 	const seed =
-		name === initial ||
+		(firstUser !== "" && (name === initial || name === normalized64 || name === normalized100)) ||
 		name === "ACP Session" ||
 		name === "ACP Thread" ||
-		(providerName && name === `${providerName} Session`)
+		name.startsWith("ACP · ") ||
+		(providerName && (name === `${providerName} Session` || name.startsWith(`${providerName} · `)))
 			? name
 			: "";
-	const last = transcript.at(-1);
-	const request = transcript.at(-2);
-	if (last?.role !== "assistant" || last.status !== "done" || request?.role !== "user" || request.status !== "done")
-		throw denied();
+	// Locate the latest completed assistant reply and its preceding user turn (resilient to cancelled/error turns).
+	let lastIdx = -1;
+	for (let i = transcript.length - 1; i >= 0; i--) {
+		const item = transcript[i];
+		if (item?.role === "assistant" && item.status === "done") {
+			lastIdx = i;
+			break;
+		}
+	}
+	if (lastIdx < 1) throw denied();
+	const last = transcript[lastIdx]!;
+	let request: (typeof transcript)[number] | undefined;
+	for (let i = lastIdx - 1; i >= 0; i--) {
+		if (transcript[i]?.role === "user") {
+			request = transcript[i];
+			break;
+		}
+	}
+	if (!request || request.status !== "done") throw denied();
 	const prompt = redactSecrets(request.text.trim());
 	const result = redactSecrets(last.text.trim());
 	const turns = transcript.filter((item) => item.role === "assistant" && item.status === "done").length;
@@ -98,10 +113,15 @@ export async function readAcp(root: Root, id: string) {
 	const excerpt = prompt || result ? (prefix + result.slice(0, 2000 - prefix.length)).toWellFormed() : "";
 	const sample = labelSampler();
 	for (let i = 1; i < transcript.length; i++) {
-		const q = transcript[i - 1],
-			a = transcript[i];
-		if (q?.role === "user" && q.status === "done" && a?.role === "assistant" && a.status === "done")
-			sample.add(q.text, a.text);
+		const a = transcript[i];
+		if (a?.role !== "assistant" || a.status !== "done") continue;
+		for (let j = i - 1; j >= 0; j--) {
+			const q = transcript[j];
+			if (q?.role === "user") {
+				if (q.status === "done") sample.add(q.text, a.text);
+				break;
+			}
+		}
 	}
 	return { name, seed, excerpt, labelContext: sample.render(name), revision: last.id, turns };
 }

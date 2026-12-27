@@ -5,9 +5,11 @@
 // and capability-aware diagnostics. Desktop opens a popover; mobile opens a bottom sheet.
 
 import { Button, Drawer } from "@earendil-works/elanor-react";
+import type { ThingId, WorkspaceId } from "@earendil-works/pi-roam/v1";
 import type { Action, Held } from "@earendil-works/pi-roam/v1/web";
-import { ErrorLine, Popover, useNarrowViewport, usePopup } from "@earendil-works/pi-roam/v1/web";
+import { ErrorLine, Popover, useCommand, useLinks, useNarrowViewport, usePopup } from "@earendil-works/pi-roam/v1/web";
 import { useId, useState } from "react";
+import { OpenModelPickerCommand } from "../composer/commands.web.ts";
 import type { Preset } from "../composer/presets.ts";
 import type {
 	AcpCapabilities,
@@ -251,6 +253,10 @@ export function SessionSheet({
 	const [sheetOpen, setSheetOpen] = useState(false);
 	const baseId = useId();
 	const controlsDisabled = busy || reading || offline;
+	useCommand(OpenModelPickerCommand, () => {
+		if (narrow) setSheetOpen((open) => !open);
+		else popup.onOpenChange(!popup.open);
+	});
 	const tone = statusTone(session.status);
 	const modelLabel = activeModelLabel(session);
 	const thoughtOption = session.configOptions.find(
@@ -395,6 +401,7 @@ function SessionSheetBody({
 	readonly thoughtOption?: AcpSessionState["configOptions"][number];
 	readonly applyPreset: (alias: string, inline: boolean) => void | Promise<void>;
 }) {
+	const links = useLinks();
 	const presetId = selectId(baseId, 0);
 	const modelId = selectId(baseId, 1);
 	const thoughtId = selectId(baseId, 2);
@@ -559,7 +566,21 @@ function SessionSheetBody({
 							className={styles.action}
 							data-acp-session-fork=""
 							disabled={controlsDisabled}
-							onClick={() => void controlAction.run((ctx) => operate.fork({}, ctx))}
+							onClick={() =>
+								void controlAction.run(async (ctx) => {
+									const res = await operate.fork({}, ctx);
+									if (res.thing && res.workspace) {
+										links.open(
+											{
+												kind: "thing",
+												workspace: res.workspace as WorkspaceId,
+												thing: res.thing as ThingId,
+											},
+											{ kind: "default" },
+										);
+									}
+								})
+							}
 							pending={controlAction.pending}
 						>
 							Fork

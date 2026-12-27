@@ -1,6 +1,7 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import {
 	arr,
+	BACKGROUND_CONTEXT,
 	bool,
 	type Ctx,
 	callerKeyOf,
@@ -276,6 +277,16 @@ export function serveShared(host: FacetHost<PiRoamPrincipal>, getIndex: GetIndex
 						delivery: indexed ? "indexed" : "accepted",
 					});
 				} catch {
+					// Clear pending flag so a transient WeKnora error does not permanently wedge future updates to this card.
+					await self
+						.tx(async (tx) => {
+							const current = await tx.get(docs, { owner, id });
+							if (!current || current.data.card.version !== doc.card.version || current.data.archived) return;
+							const next = { ...current.data };
+							delete next.pending;
+							tx.put(docs, { owner, id, data: next });
+						}, BACKGROUND_CONTEXT)
+						.catch(() => {});
 					return result(202, { ...doc.card, delivery: "unconfirmed" });
 				}
 			}

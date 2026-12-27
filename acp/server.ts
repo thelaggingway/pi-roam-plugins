@@ -34,6 +34,7 @@ import {
 	type ThingId,
 	ThingsList,
 	union,
+	Workspace,
 	type WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
 import { type MachineId, ThisDevice } from "@earendil-works/pi-roam/v1/environments";
@@ -50,6 +51,7 @@ import {
 	isAntigravityBinary,
 } from "./acp/harness.ts";
 import { redactSecrets } from "./acp/redact.ts";
+import { captureGitCheckpoint, restoreGitCheckpoint } from "./checkpoints.server.ts";
 import { AcpProviderKind, type AcpSessionId, AcpSessionKind, type AcpSessionState } from "./contract.ts";
 import { ExistingHandoffs, launch } from "./delegate.server.ts";
 import { AcpInbox } from "./inbox.server.ts";
@@ -121,6 +123,7 @@ export default defineFacet((host, self) => {
 	const localTurns = new Map<string, { person: string; revoke: () => void }>();
 	const receipts = new Map<string, { expires: number; binding: string; receipt: string; signIn: string }>();
 	const grants = new Map<string, LocalGrant>();
+	const warmLocalSessions = new Map<string, { grantId: string; binding: string }>();
 	const observers = new Map<string, Set<() => void>>();
 	function notify(id: string) {
 		for (const cb of observers.get(id) ?? []) cb();
@@ -128,8 +131,10 @@ export default defineFacet((host, self) => {
 	function forget(id: string, grant = grants.get(id)) {
 		if (!grant || grants.get(id) !== grant) return;
 		grants.delete(id);
+		warmLocalSessions.delete(id);
 		grant.abort.abort();
 		localTurns.get(id)?.revoke();
+		void supervisor.closeSession(id).catch(() => {});
 		notify(id);
 	}
 	const prompting = new Set<string>();
@@ -888,10 +893,15 @@ export default defineFacet((host, self) => {
 			const revision = objSelf.writable(0);
 			const refresh = () => revision.set(revision.value + 1);
 			objSelf.open(
-				async () => {
+				async (ctx) => {
 					const callbacks = observers.get(thing) ?? new Set<() => void>();
 					callbacks.add(refresh);
 					observers.set(thing, callbacks);
+					// Keep SessionsTable.workspace in sync if this ACP session Thing was moved to another project.
+					const existing = await store.getSession({ thing }, ctx).catch(() => null);
+					if (existing && existing.workspace !== workspace) {
+						await store.updateSessionWorkspace({ thing, workspace }, ctx).catch(() => {});
+					}
 					refresh();
 				},
 				() => {
@@ -1043,7 +1053,10 @@ export default defineFacet((host, self) => {
 				disableLocal: async ({ id }, ctx) => {
 					const { person } = await handoffOwner(ctx);
 					const grant = grants.get(thing);
-					if (grant?.person === person && grant.id === id) forget(thing, grant);
+					if (grant?.person === person && grant.id === id) {
+						forget(thing, grant);
+						await supervisor.closeSession(thing).catch(() => {});
+					}
 					return null;
 				},
 				keepLocal: async (selection, ctx) => {
@@ -1171,6 +1184,7 @@ export default defineFacet((host, self) => {
 					let scopedGitHub = false;
 					let stopWatch: (() => Promise<void>) | undefined;
 					let roam: Awaited<ReturnType<typeof openLocalRoam>> | undefined;
+					let keepWarmLocal = false;
 					try {
 						const { state, runtimeCfg, liveGate, provider } = await loadSessionAndProvider(ctx, {
 							verifyFolder: true,
@@ -1187,6 +1201,8 @@ export default defineFacet((host, self) => {
 						)
 							throw forbidden("Local tools are off. Review again.");
 						const local = grant ?? once;
+						const canKeepWarmLocal = Boolean(grant && !once && !delegate && githubToken === undefined);
+						let revoked = false;
 						if (local) {
 							if (githubToken !== undefined || caller.kind !== "person" || state.status !== "idle")
 								throw forbidden("Local tools require a dedicated idle turn.");
@@ -1201,9 +1217,9 @@ export default defineFacet((host, self) => {
 							)
 								throw forbidden("Review local tools again.");
 							if (!grant) receipts.delete(thing);
-							let revoked = false;
 							const revoke = () => {
 								revoked = true;
+								warmLocalSessions.delete(thing);
 								group?.close();
 								roam?.close();
 								void supervisor.closeSession(thing).catch(() => {});
@@ -1226,14 +1242,30 @@ export default defineFacet((host, self) => {
 								}
 							};
 							check();
-							await supervisor.closeSession(thing);
+							const warm = warmLocalSessions.get(thing);
+							const reuseWarm =
+								canKeepWarmLocal &&
+								grant !== undefined &&
+								warm?.grantId === grant.id &&
+								warm.binding === grant.binding &&
+								supervisor.hasActiveProcess(thing);
+							if (!reuseWarm) {
+								warmLocalSessions.delete(thing);
+								await supervisor.closeSession(thing);
+							}
 							const { binary, mcp, access } = localSnapshot(provider, state, local);
 							runtimeCfgForTurn = {
 								...runtimeCfg,
 								binaryPath: binary.bin,
-								local: { check },
+								local: {
+									check,
+									...(canKeepWarmLocal && grant ? { grantId: grant.id, binding: grant.binding } : {}),
+								},
 								mcpServers: local.names.length ? resolveSharedMcp(access, mcp.digest) : [],
 							};
+						} else if (warmLocalSessions.has(thing)) {
+							warmLocalSessions.delete(thing);
+							await supervisor.closeSession(thing);
 						}
 
 						if (githubToken !== undefined) {
@@ -1293,12 +1325,61 @@ export default defineFacet((host, self) => {
 							text,
 							liveGate,
 							async (metrics) => {
-								await bridge.recordStats(metrics, ctx);
+								const rtHost = activeRuntimeHost?.();
+								if (rtHost) {
+									await rtHost
+										.root(async (bgCtx) => {
+											const bgBridge = await bgCtx.get(AcpHostBridge, {});
+											try {
+												await bgBridge.recordStats(metrics, bgCtx);
+											} finally {
+												bgBridge.release();
+											}
+										}, BACKGROUND_CONTEXT)
+										.catch(() => {});
+								} else {
+									await bridge.recordStats(metrics, ctx);
+								}
 							},
 							images,
 						);
 						await syncSessionFacts(thing, next, ctx);
+						if (canKeepWarmLocal && grant && !revoked && grants.get(thing) === grant && next.status === "idle") {
+							warmLocalSessions.set(thing, { grantId: grant.id, binding: grant.binding });
+							keepWarmLocal = true;
+						} else {
+							warmLocalSessions.delete(thing);
+						}
 						const last = next.transcript.at(-1);
+						if (
+							next.status === "idle" &&
+							last?.role === "assistant" &&
+							last.status === "done" &&
+							last.tools.length > 0
+						) {
+							void captureGitCheckpoint(state.folder)
+								.then(async (captured) => {
+									if (!captured) return;
+									const label =
+										`${last.tools.length} tool${last.tools.length > 1 ? "s" : ""} · ${last.tools[0]?.title || last.tools[0]?.kind || "edit"}`.slice(
+											0,
+											200,
+										);
+									await store.addCheckpoint(
+										{
+											id: randomUUID(),
+											thing,
+											at: Date.now(),
+											folder: captured.folder,
+											treeHash: captured.treeHash,
+											headRef: captured.headRef,
+											label,
+										},
+										BACKGROUND_CONTEXT,
+									);
+								})
+								.catch(() => {});
+						}
 						if (
 							caller.kind === "person" &&
 							next.status === "idle" &&
@@ -1320,7 +1401,8 @@ export default defineFacet((host, self) => {
 						return next;
 					} finally {
 						try {
-							if (group || scopedGitHub || stopWatch) {
+							if (group || scopedGitHub || (stopWatch && !keepWarmLocal)) {
+								warmLocalSessions.delete(thing);
 								roam?.close();
 								group?.close();
 								await supervisor.closeSession(thing);
@@ -1338,6 +1420,7 @@ export default defineFacet((host, self) => {
 					if (!sessionRec) {
 						throw invalid("args", `acp: session ${thing} not found`);
 					}
+					warmLocalSessions.delete(thing);
 					teams.get(thing)?.close();
 					localTurns.get(thing)?.revoke();
 					const next = await supervisor.cancel(thing, sessionRec.session);
@@ -1410,7 +1493,83 @@ export default defineFacet((host, self) => {
 				},
 				fork: async (_args, ctx) => {
 					const { state, runtimeCfg, liveGate } = await loadSessionAndProvider(ctx, { verifyFolder: true });
-					return await supervisor.fork(thing, runtimeCfg, state, liveGate);
+					const forked = await supervisor.fork(thing, runtimeCfg, state, liveGate);
+					// Create a real new acp.session Thing in the same workspace seeded with the forked acpSessionId & transcript.
+					const ws = await ctx.get(Workspace, { workspace });
+					let forkedThing: ThingId | undefined;
+					try {
+						if (ws.makeThing) {
+							const things = await ctx.get(Things, {});
+							let baseName = "ACP Session";
+							try {
+								baseName = (await things.nameOf({ thing }, ctx)) ?? baseName;
+							} finally {
+								things.release();
+							}
+							const made = await ws.makeThing(
+								{
+									kind: AcpSessionKind.name,
+									name: `${baseName} (fork)`.slice(0, 120),
+									input: {
+										providerId: state.providerId,
+										folder: state.folder,
+										...(state.model ? { model: state.model } : {}),
+										...(state.thoughtLevel ? { thoughtLevel: state.thoughtLevel } : {}),
+									},
+								},
+								ctx,
+							);
+							const createdId = made.thing as AcpSessionId;
+							forkedThing = createdId;
+							const seeded: AcpSessionState = {
+								...state,
+								acpSessionId: forked.acpSessionId,
+								status: "idle",
+								retryMessage: "",
+								error: "",
+								pendingPermission: null,
+								pendingElicitation: null,
+								updatedAt: Date.now(),
+							};
+							await store.saveSession({ thing: createdId, session: seeded }, ctx);
+							await syncSessionFacts(createdId, seeded, ctx).catch(() => {});
+						}
+					} finally {
+						ws.release();
+					}
+					return {
+						acpSessionId: forked.acpSessionId,
+						...(forkedThing ? { thing: forkedThing, workspace } : {}),
+					};
+				},
+				listCheckpoints: async ({ limit }, ctx) => {
+					await loadSessionAndProvider(ctx);
+					return await store.listCheckpoints({ thing, ...(limit !== undefined ? { limit } : {}) }, ctx);
+				},
+				createCheckpoint: async ({ label }, ctx) => {
+					const { state } = await loadSessionAndProvider(ctx, { verifyFolder: true });
+					const captured = await captureGitCheckpoint(state.folder);
+					if (!captured) return null;
+					return await store.addCheckpoint(
+						{
+							id: randomUUID(),
+							thing,
+							at: Date.now(),
+							folder: captured.folder,
+							treeHash: captured.treeHash,
+							headRef: captured.headRef,
+							label: (label?.trim() || "Manual checkpoint").slice(0, 200),
+						},
+						ctx,
+					);
+				},
+				restoreCheckpoint: async ({ id }, ctx) => {
+					const { state } = await loadSessionAndProvider(ctx, { verifyFolder: true });
+					const all = await store.listCheckpoints({ thing, limit: 100 }, ctx);
+					const found = all.find((cp) => cp.id === id);
+					if (!found) throw invalid("args", "acp: checkpoint not found");
+					await restoreGitCheckpoint(state.folder, found.treeHash);
+					return found;
 				},
 			};
 		},

@@ -146,15 +146,22 @@ export function Wallpaper({ look }: { readonly look: Look }) {
 export function Home({ shell }: { readonly shell: Shell }) {
 	const preHold = usePreHold();
 	const { sessions, acpSessions, agents, look, go, pi, triage, views, setFilter, ask } = shell;
-	const [now] = useState(() => Date.now());
+	const [now, setNow] = useState(() => Date.now());
+	useEffect(() => {
+		const timer = setInterval(() => setNow(Date.now()), 30_000);
+		return () => clearInterval(timer);
+	}, []);
 	const [homeWindow, setHomeWindow] = useState<HomeWindow>("6h");
 	const [tab, setTab] = useState<HomeTab | undefined>();
 	const [showAllRows, setShowAllRows] = useState(false);
 	const [showAllSpaces, setShowAllSpaces] = useState(false);
 	const [confirmSweep, setConfirmSweep] = useState(false);
 	const activePi = useMemo(
-		() => sessions.rows.filter((session) => !isAway(session, triage.of.get(session.id), now)),
-		[sessions.rows, triage.of, now],
+		() =>
+			sessions.rows.filter(
+				(session) => session.id !== triage.smartEngineId && !isAway(session, triage.of.get(session.id), now),
+			),
+		[sessions.rows, triage.of, triage.smartEngineId, now],
 	);
 	const activeAcp = useMemo(
 		() => acpSessions.filter((item) => !isAcpAway(item, triage.of.get(item.id), now)),
@@ -639,28 +646,66 @@ export function SessionLauncher({
 		nest(session);
 		go(sessionSpot(session));
 	};
+	const readyAcpProviders = useMemo(() => acpProviders.filter((p) => p.ready), [acpProviders]);
 	if (pi === PI_WORKSPACE) return null;
 	return (
 		<>
-			{acpPick === undefined ? (
-				<div className={styles.homeEnvSwitch} data-ascend-home-env="">
-					<button disabled={busy} aria-pressed={!boxMode} onClick={() => setBoxMode(false)} type="button">
-						Standard
-					</button>
-					<button
-						disabled={busy || !!unavailable}
-						aria-pressed={boxMode}
-						data-ascend-new-instabox=""
-						onClick={() => setBoxMode(true)}
-						type="button"
-					>
-						<ComputerIcon />
-						Run in InstaBox VM{unavailable && ` · ${unavailable}`}
-					</button>
-				</div>
-			) : (
-				<small>ACP runs on the host only.</small>
-			)}
+			<div className={styles.homeEnvSwitch} data-ascend-home-env="">
+				<button
+					disabled={busy}
+					aria-pressed={!boxMode && acpPick === undefined}
+					onClick={() => {
+						setBoxMode(false);
+						setAcpPick(undefined);
+					}}
+					type="button"
+				>
+					Standard
+				</button>
+				<button
+					disabled={busy || !!unavailable}
+					aria-pressed={boxMode && acpPick === undefined}
+					data-ascend-new-instabox=""
+					onClick={() => {
+						setAcpPick(undefined);
+						setBoxMode(true);
+					}}
+					type="button"
+				>
+					<ComputerIcon />
+					Run in InstaBox VM{unavailable && ` · ${unavailable}`}
+				</button>
+				{readyAcpProviders.map((p) => {
+					const active = acpPick?.providerId === p.providerId;
+					return (
+						<button
+							key={p.providerId}
+							disabled={busy}
+							aria-pressed={active}
+							data-ascend-home-acp={p.harness}
+							onClick={() => {
+								setBoxMode(false);
+								const first = p.models[0];
+								const levels = first?.thoughtLevels ?? [];
+								setAcpPick({
+									providerId: p.providerId,
+									providerName: p.name,
+									harness: p.harness,
+									model: first?.id ?? "",
+									modelName: first?.name ?? first?.id ?? "",
+									thoughtLevel: levels[0] ?? "",
+									thoughtLevels: levels,
+								});
+							}}
+							type="button"
+						>
+							<SmartToyIcon />
+							{p.name}
+						</button>
+					);
+				})}
+			</div>
+			{acpPick !== undefined ? <small>ACP runs on the host only.</small> : null}
 			<div className={styles.composer}>
 				{boxMode ? (
 					<InstaboxStartComposer
@@ -1135,7 +1180,13 @@ export function AcpStartComposer({
 	const target = useWorkspace(effectiveWorkspace, NO_READ);
 	const make = target.kind === "ready" ? target.held.can.make : undefined;
 	const action = useAction();
-	const [folder, setFolder] = useState("/home");
+	const [folder, setFolder] = useState(() => {
+		try {
+			return localStorage.getItem("ascend.acp-folder.v1")?.trim() || "/data/home";
+		} catch {
+			return "/data/home";
+		}
+	});
 	const [prompt, setPrompt] = useState("");
 
 	const [created, setCreated] = useState<{
@@ -1152,10 +1203,15 @@ export function AcpStartComposer({
 	const launch = async () => {
 		if (offline || action.pending || prompt.length > maxPrompt) return;
 		if (make === undefined || folder.trim() === "") return;
+		try {
+			localStorage.setItem("ascend.acp-folder.v1", folder.trim());
+		} catch {
+			// Ignore storage errors.
+		}
 		const title =
 			prompt.trim() === ""
 				? `${pick.providerName} · ${pick.modelName || acpHarnessLabel(pick.harness)}`
-				: prompt.trim().slice(0, 64);
+				: prompt.trim().slice(0, 64).trimEnd();
 		const result = await action.run((ctx) =>
 			make.makeThing(
 				{

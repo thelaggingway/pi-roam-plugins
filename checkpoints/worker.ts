@@ -61,6 +61,7 @@ export async function captureGitTreeSnapshot(
 		'tmp_dir="$TMPDIR"; [ -n "$tmp_dir" ] || tmp_dir=/tmp',
 		'tmp_idx=$(mktemp "$tmp_dir/pi-ckpt-idx.XXXXXX")',
 		"trap 'rm -f \"$tmp_idx\"' EXIT",
+		'rm -f "$tmp_idx"',
 		'if git rev-parse --verify HEAD >/dev/null 2>&1; then GIT_INDEX_FILE="$tmp_idx" git read-tree HEAD; fi',
 		'GIT_INDEX_FILE="$tmp_idx" git add -A',
 		'tree=$(GIT_INDEX_FILE="$tmp_idx" git write-tree)',

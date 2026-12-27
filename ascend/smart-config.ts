@@ -2,6 +2,7 @@ export type SmartConfig = {
 	titles: boolean;
 	acp?: boolean;
 	engine?: string;
+	model?: { provider: string; model: string };
 	labels: boolean;
 	threshold: number;
 	limit: number;

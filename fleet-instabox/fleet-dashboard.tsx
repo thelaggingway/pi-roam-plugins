@@ -549,7 +549,7 @@ function FleetBoxCard({
 							density="compact"
 							disabled={busy}
 							hierarchy="secondary"
-							onClick={() => void settling.run((ctx) => manage.settle({ gracePeriodMs: 0 }, ctx))}
+							onClick={() => void settling.run((ctx) => manage.settle({}, ctx))}
 							pending={settling.pending}
 							type="button"
 						>

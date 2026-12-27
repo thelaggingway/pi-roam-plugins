@@ -34,7 +34,7 @@ const automationTools = [
 			const automations = await chord(async (ctx) => {
 				const hub = await ctx.get(AutomationsHub, {});
 				try {
-					return [...hub.tasks.value];
+					return await hub.listTasks({}, ctx);
 				} finally {
 					hub.release();
 				}

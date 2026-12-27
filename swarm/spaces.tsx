@@ -21,7 +21,7 @@ const READ = ["board"] as const;
 const params = {};
 type Candidate = Omit<Profile, "role">;
 function useCandidates(pi: WorkspaceId) {
-	const [presets] = usePreference(Presets);
+	const [presets, setPresets] = usePreference(Presets);
 	const offered = useSessionModels(pi, "new");
 	const rows = offered.kind === "ready" ? offered.rows : [];
 	const efforts = useEfforts();
@@ -40,7 +40,7 @@ function useCandidates(pi: WorkspaceId) {
 		const levels = priority.filter((l) => available.includes(l));
 		if (levels.length && provider) candidates.push({ alias: p.alias, model: p.model, provider, levels });
 	}
-	return { presets, candidates, watch: acp.watch };
+	return { presets, setPresets, rows, efforts, acpProviders: acp.providers, candidates, watch: acp.watch };
 }
 function Manage({
 	space,
@@ -199,8 +199,25 @@ function Manage({
 		</>
 	);
 }
+function suggestAlias(model: string, taken: ReadonlySet<string>): string {
+	const raw =
+		model
+			.split("/")
+			.pop()
+			?.toLowerCase()
+			.replace(/[^a-z0-9]+/g, "-")
+			.replace(/^-|-$/g, "")
+			.slice(0, 16) || "model";
+	if (!taken.has(raw)) return raw;
+	for (let n = 2; n < 50; n++) {
+		const next = `${raw.slice(0, 13)}-${n}`;
+		if (!taken.has(next)) return next;
+	}
+	return `${raw.slice(0, 12)}-${Date.now().toString(36).slice(-3)}`;
+}
+
 function Setup({ pi, save, busy }: { pi: WorkspaceId; save: (p: Policy) => void; busy: boolean }) {
-	const { presets, candidates, watch } = useCandidates(pi);
+	const { presets, setPresets, rows, efforts, acpProviders, candidates, watch } = useCandidates(pi);
 	const [name, setName] = useState("");
 	const [folder, setFolder] = useState("");
 	const [goal, setGoal] = useState("");
@@ -208,6 +225,59 @@ function Setup({ pi, save, busy }: { pi: WorkspaceId; save: (p: Policy) => void;
 	const [lead, setLead] = useState<string>();
 	const [fixed, setFixed] = useState<Record<string, string>>({});
 	const [roles, setRoles] = useState<Record<string, string>>({});
+	const [addPick, setAddPick] = useState("");
+	const [addAlias, setAddAlias] = useState("");
+	const savePreset = useAction();
+	const addableModels: {
+		key: string;
+		label: string;
+		provider: string;
+		model: string;
+		acp: boolean;
+		thinking: "medium" | "high" | "xhigh";
+		acpLevel?: string;
+	}[] = [];
+	for (const r of rows) {
+		for (const m of r.models) {
+			const avail = levelsFor(efforts, rows, r.provider, m.model);
+			const eligible = priority.filter((l) => avail.includes(l));
+			if (eligible.length === 0) continue;
+			const pickLevel = (eligible.includes("high") ? "high" : eligible[0]!) as "medium" | "high" | "xhigh";
+			addableModels.push({
+				key: `${r.provider}\0${m.model}`,
+				label: `${r.name} · ${m.model}`,
+				provider: r.provider,
+				model: m.model,
+				acp: false,
+				thinking: pickLevel,
+			});
+		}
+	}
+	for (const p of acpProviders) {
+		if (!p.ready) continue;
+		for (const m of p.models) {
+			const levels = m.thoughtLevels ?? [];
+			const eligible = priority.filter((l) => levels.includes(l));
+			if (eligible.length === 0) continue;
+			addableModels.push({
+				key: `${acpKey(p.providerId)}\0${m.id}`,
+				label: `ACP · ${p.name} · ${m.name || m.id}`,
+				provider: acpKey(p.providerId),
+				model: m.id,
+				acp: true,
+				thinking: "high",
+				acpLevel: eligible.includes("high") ? "high" : eligible[0]!,
+			});
+		}
+	}
+	const takenAliases = new Set(presets.map((p) => p.alias.toLowerCase()));
+	const pickedAdd = addableModels.find((m) => m.key === addPick);
+	const cleanAlias = addAlias.trim().replace(/^@+/, "").toLowerCase();
+	const canAddPreset =
+		pickedAdd !== undefined &&
+		/^[a-z0-9][a-z0-9._-]{0,23}$/.test(cleanAlias) &&
+		!takenAliases.has(cleanAlias) &&
+		presets.length < 24;
 	const selected =
 		lead ?? candidates.find((p) => p.model === "gemini-4-neon-medium" && p.provider.startsWith("acp:"))?.alias ?? "";
 	const profiles: Profile[] = [];
@@ -312,6 +382,59 @@ function Setup({ pi, save, busy }: { pi: WorkspaceId; save: (p: Policy) => void;
 					use the highest listed level. A role routes tasks, not tool permissions.
 				</p>
 				{options}
+				{addableModels.length > 0 && (
+					<details data-swarm-add-preset="" open={candidates.length === 0}>
+						<summary>＋ Add model to pool</summary>
+						<div className={styles.task}>
+							<select
+								aria-label="Model to add to pool"
+								value={addPick}
+								onChange={(e) => {
+									const next = e.currentTarget.value;
+									setAddPick(next);
+									const found = addableModels.find((m) => m.key === next);
+									if (found) setAddAlias(suggestAlias(found.model, takenAliases));
+								}}
+							>
+								<option value="">Choose a live native or ACP model…</option>
+								{addableModels.map((m) => (
+									<option key={m.key} value={m.key}>
+										{m.label}
+									</option>
+								))}
+							</select>
+							<input
+								aria-label="Preset alias"
+								maxLength={24}
+								placeholder="alias (e.g. worker, reviewer)"
+								value={addAlias}
+								onChange={(e) => setAddAlias(e.currentTarget.value)}
+							/>
+							<button
+								type="button"
+								disabled={!canAddPreset || savePreset.pending}
+								onClick={() => {
+									if (!pickedAdd || !canAddPreset) return;
+									const next = [
+										...presets,
+										{
+											alias: cleanAlias,
+											provider: pickedAdd.provider,
+											model: pickedAdd.model,
+											thinking: pickedAdd.thinking,
+											...(pickedAdd.acp && pickedAdd.acpLevel ? { acpLevel: pickedAdd.acpLevel } : {}),
+										},
+									];
+									void savePreset.overlap((ctx) => setPresets(next, ctx));
+									setAddPick("");
+									setAddAlias("");
+								}}
+							>
+								Save @{cleanAlias || "preset"} to pool
+							</button>
+						</div>
+					</details>
+				)}
 				{presets.length > candidates.length && (
 					<small>
 						Unavailable or ambiguous presets:{" "}
@@ -719,6 +842,34 @@ export function SwarmView(props: AscendViewProps) {
 						<h4>
 							Threads · {space.threads.filter(occupying).length}/{space.policy.limit} slots
 						</h4>
+						{(() => {
+							const workers = space.threads.filter((t) => t.role !== "lead" && !t.archived);
+							if (workers.length === 0) return null;
+							const done = workers.filter((t) => !occupying(t));
+							const worktrees = workers.filter((t) => t.worktree);
+							return (
+								<details data-swarm-review-summary="">
+									<summary>
+										Worker review ({done.length}/{workers.length} finished
+										{worktrees.length
+											? ` · ${worktrees.length} worktree${worktrees.length > 1 ? "s" : ""}`
+											: ""}
+										)
+									</summary>
+									<div className={styles.task}>
+										{workers.map((t) => (
+											<button key={t.key} type="button" onClick={() => go("space", space.key, t.key)}>
+												<strong>{t.title}</strong>
+												<small>
+													{t.role} · @{t.alias} · {t.phase}
+													{t.worktree ? ` · ${t.worktree}` : ""}
+												</small>
+											</button>
+										))}
+									</div>
+								</details>
+							);
+						})()}
 						<button
 							type="button"
 							disabled={controls.pending}

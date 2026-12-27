@@ -45,12 +45,29 @@ export default defineFacet((host) => {
 
 		let activePolicy: SessionGuardrailPolicy = DEFAULT_SESSION_POLICY;
 		let activeRules: readonly GuardrailRule[] = [];
+		let policyLoaded = false;
+		let rulesLoaded = false;
+		let resolveReady: (() => void) | undefined;
+		const readyPromise = new Promise<void>((resolve) => {
+			resolveReady = resolve;
+		});
+		const markReady = () => {
+			if (policyLoaded && rulesLoaded) resolveReady?.();
+		};
 
 		self.on(remote.policy, (ev) => {
-			if (ev.kind === "value") activePolicy = ev.value;
+			if (ev.kind === "value") {
+				activePolicy = ev.value;
+				policyLoaded = true;
+				markReady();
+			}
 		});
 		self.on(remote.effectiveRules, (ev) => {
-			if (ev.kind === "value") activeRules = ev.value;
+			if (ev.kind === "value") {
+				activeRules = ev.value;
+				rulesLoaded = true;
+				markReady();
+			}
 		});
 
 		const tools = [
@@ -127,12 +144,44 @@ export default defineFacet((host) => {
 			hooks: [
 				hook(ToolTask, {
 					beforeTool: async (call, api, context) => {
-						// Zero-friction fast path: every thread starts OFF until opted in or parent-enforced.
-						if (!activePolicy.enabled || activeRules.length === 0) return undefined;
 						// Never block reading guardrails status itself.
 						if (call.name === "guardrails__list_presets" || call.name === "guardrails__get_policy") {
 							return undefined;
 						}
+						// Wait briefly for persisted session policy to sync on cold worker start (fail-closed if unavailable).
+						if (!policyLoaded || !rulesLoaded) {
+							await Promise.race([
+								readyPromise,
+								new Promise<void>((resolve) => {
+									const t = setTimeout(resolve, 3_000);
+									t.unref();
+								}),
+							]);
+							if (!policyLoaded || !rulesLoaded) {
+								try {
+									const fresh = await chord(async (ctx) => {
+										const hub = await ctx.get(GuardrailsHub, {});
+										try {
+											const [pol, presets] = [await hub.getPolicy({ session }, ctx), [...hub.presets.value]];
+											return { pol, presets };
+										} finally {
+											hub.release();
+										}
+									}, context);
+									activePolicy = fresh.pol;
+									const preset = fresh.presets.find((p) => p.id === fresh.pol.presetId);
+									activeRules = [...(preset?.rules ?? []), ...fresh.pol.customRules];
+									policyLoaded = true;
+									rulesLoaded = true;
+								} catch {
+									return {
+										block: "Guardrails policy could not be loaded before tool execution; failing closed.",
+									};
+								}
+							}
+						}
+						// Zero-friction fast path: every thread starts OFF until opted in or parent-enforced.
+						if (!activePolicy.enabled || activeRules.length === 0) return undefined;
 
 						const open = harnessReg.value;
 						const loc = open ? await open.location(conversationKey(api.conversationId), context) : undefined;

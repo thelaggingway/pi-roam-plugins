@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
+import { defaults } from "../smart-config.ts";
 import { seedTitle } from "../smart-policy.ts";
-import { generateSmartTitle, TITLE_MODEL } from "../smart-title.ts";
+import { classifyWithLlm, generateSmartTitle, TITLE_MODEL } from "../smart-title.ts";
 
 it("uses the pinned Boundless model, rejects malformed titles and never falls back", async () => {
 	const choice = { provider: "boundless", model: TITLE_MODEL };
@@ -43,4 +44,32 @@ it("reports safe failure categories without returning provider messages", async 
 		);
 	}
 	assert.deepEqual(issues, ["unavailable", "invalid", "length", "request"]);
+});
+
+it("supports custom utility models for titles and structured JSON fallback labeling", async () => {
+	const custom = { provider: "bifrost-1", model: "Lyber/hy4-flash-abliterated", custom: true as const };
+	const models = {
+		getAvailable: async () => [{ provider: custom.provider, id: custom.model }],
+		streamSimple: (_m: unknown, req: { systemPrompt?: string }) => ({
+			result: async () => ({
+				stopReason: "stop",
+				content: [
+					{
+						type: "text",
+						text: req.systemPrompt?.includes("Allowed labels:")
+							? '```json\n{"labels":[{"name":"Debugging","confidence":0.92},{"name":"Ascend","confidence":0.8},{"name":"LowScore","confidence":0.2},{"name":"Invented","confidence":0.99}]}\n```'
+							: "Fix ACP smart labels",
+					},
+				],
+			}),
+		}),
+	} as unknown as Parameters<typeof generateSmartTitle>[0];
+	assert.equal(await generateSmartTitle(models, custom, "Fix ACP labels"), "Fix ACP smart labels");
+	const labels = await classifyWithLlm(models, custom, "Fix ACP labels in Ascend", {
+		...defaults,
+		labels: true,
+		threshold: 0.65,
+		limit: 3,
+	});
+	assert.deepEqual(labels, ["Debugging", "Ascend"]);
 });

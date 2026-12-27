@@ -3368,12 +3368,56 @@ html:not([data-ascend-shell]) .appearance {
 	line-height: 1.45;
 }
 
+.previewViewports {
+	display: inline-flex;
+	flex: none;
+	gap: 2px;
+}
+
+.previewViewportBtn {
+	padding: 2px 6px;
+	border: 1px solid var(--ascend-line);
+	border-radius: 5px;
+	background: transparent;
+	color: var(--semantic-color-text-secondary);
+	font-size: 11px;
+	cursor: pointer;
+}
+
+.previewViewportBtn[aria-pressed="true"] {
+	border-color: var(--semantic-color-text-primary);
+	background: var(--semantic-color-background-fill-secondary);
+	color: var(--semantic-color-text-primary);
+	font-weight: 600;
+}
+
+.previewStage {
+	display: flex;
+	flex: 1;
+	justify-content: center;
+	min-block-size: 0;
+	overflow: auto;
+	background: var(--semantic-color-background-fill-secondary);
+}
+
 .previewFrame {
 	flex: 1;
 	inline-size: 100%;
 	block-size: 100%;
 	border: 0;
 	background: #fff;
+}
+
+.previewStage[data-viewport="tablet"] .previewFrame {
+	flex: none;
+	inline-size: min(768px, 100%);
+	border-inline: 1px solid var(--ascend-line);
+}
+
+.previewStage[data-viewport="mobile"] .previewFrame {
+	flex: none;
+	inline-size: min(390px, 100%);
+	border-inline: 1px solid var(--ascend-line);
 }
 
 .side[hidden] {

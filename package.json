@@ -29,7 +29,8 @@
 			"roam-api",
 			"github",
 			"context-hub",
-			"knowledge"
+			"knowledge",
+			"bifrost"
 		]
 	},
 	"engines": {
@@ -72,6 +73,7 @@
 		"./guardrails/contract": "./guardrails/contract.ts",
 		"./automations/contract": "./automations/contract.ts",
 		"./roam-api/contract": "./roam-api/contract.ts",
+		"./bifrost/contract": "./bifrost/contract.ts",
 		"./context-hub/contract.web": "./context-hub/contract.web.ts"
 	}
 }

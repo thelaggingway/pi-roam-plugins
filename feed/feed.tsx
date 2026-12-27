@@ -154,7 +154,7 @@ export const Feed = threadView(function Feed({ piece, onPiece, openSession, thre
 				</div>
 			) : null}
 			{shown === undefined ? (
-				sessions.loading ? null : (
+				sessions.loading || threads.other !== null ? null : (
 					<div className={styles.feedEmpty} data-ascend-feed-empty="">
 						<div className={styles.emptyCard}>
 							<span aria-hidden="true" className={styles.emptyIcon}>

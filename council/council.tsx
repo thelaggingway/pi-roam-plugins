@@ -58,7 +58,7 @@ export function Council({ piece, onPiece }: AscendViewProps) {
 
 function firstAdvisors(rows: Rows): AdvisorSeat[] {
 	const offered = (rows ?? []).flatMap(({ provider, models }) =>
-		models.map(({ model }): ModelChoice => ({ provider, model, thinking: "medium" })),
+		models.map(({ model, reasoning }): ModelChoice => ({ provider, model, thinking: reasoning ? "medium" : "off" })),
 	);
 	const picked: AdvisorSeat[] = [];
 	for (const [name, pattern] of [
@@ -229,12 +229,23 @@ function NewCouncil({ pi, onOpen }: { readonly pi: WorkspaceId; readonly onOpen:
 				</Button>
 			</div>
 			<ErrorLine text={action.error ?? (offered.kind === "failed" ? offered.error : undefined)} />
-			{sending === undefined ? null : <FirstMessage {...sending} onSent={() => onOpen(sending.council.session)} />}
+			{sending === undefined ? null : (
+				<FirstMessage
+					{...sending}
+					onFailed={() => setSending(undefined)}
+					onSent={() => onOpen(sending.council.session)}
+				/>
+			)}
 		</form>
 	);
 }
 
-function FirstMessage({ council, text, onSent }: Sending & { readonly onSent: () => void }) {
+function FirstMessage({
+	council,
+	text,
+	onSent,
+	onFailed,
+}: Sending & { readonly onSent: () => void; readonly onFailed: () => void }) {
 	const session = council.session as SessionId;
 	const feed = useHeld(AgentConversation, { session, conversation: ROOT_MAIN }, NO_READ);
 	const send = feed.kind === "ready" ? feed.held.can.send : undefined;
@@ -249,6 +260,7 @@ function FirstMessage({ council, text, onSent }: Sending & { readonly onSent: ()
 			await setCouncils([council, ...councils].slice(0, COUNCILS_MAX), ctx);
 		});
 		if (result.kind === "done") onSent();
+		else onFailed();
 	});
 	useEffect(() => {
 		if (send !== undefined) void go(send);

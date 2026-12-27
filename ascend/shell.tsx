@@ -205,7 +205,7 @@ export function AscendShell({ route, focus, path }: AppProps<Spot>) {
 	}, [sessionById]);
 	const { agents, watch } = useAgents(sessions.rows);
 	const [filter, setFilter] = useActiveFilter();
-	const matched = useSessionMatches({ sessions, triage, agents, fleet, filter, acpSessions: acp.items });
+	const matched = useSessionMatches({ pi, sessions, triage, agents, fleet, filter, acpSessions: acp.items });
 	useSnoozeWake(rawSessions.rows, triage, matched.now, acp.items);
 	const [asked, setAsked] = useState<Asked>();
 	const [mobile] = usePreference(MobileLayout);
@@ -305,7 +305,8 @@ export function AscendShell({ route, focus, path }: AppProps<Spot>) {
 	});
 	useEffect(() => {
 		if (shown !== undefined) read(shown);
-	}, [shown]);
+		else if (shownAcpItem !== undefined) read(shownAcpItem.thing as unknown as SessionId);
+	}, [shown, shownAcpItem]);
 	useCommand(OpenHomeCommand, () => go(HOME));
 	useCommand(NewSessionCommand, () => go({ view: "new", piece: [] }));
 	useCommand(ToggleSidebarCommand, zen ? undefined : toggleSidebar);
@@ -495,14 +496,21 @@ export function AscendShell({ route, focus, path }: AppProps<Spot>) {
 									title="Switch to stock Pi Roam UI (keeps current session)"
 									onClick={() => {
 										const activeSession = shownSession(at);
-										if (activeSession === undefined) {
-											navigate(homePath([], CodingApp));
+										if (activeSession !== undefined) {
+											links.open(
+												{ kind: "workspace", workspace: activeSession },
+												{ kind: "app", app: CodingApp },
+											);
 											return;
 										}
-										links.open(
-											{ kind: "workspace", workspace: activeSession },
-											{ kind: "app", app: CodingApp },
-										);
+										if (activeAcp !== undefined) {
+											links.open(
+												{ kind: "thing", workspace: activeAcp.workspace, thing: activeAcp.id },
+												{ kind: "app", app: CodingApp },
+											);
+											return;
+										}
+										navigate(homePath([], CodingApp));
 									}}
 									type="button"
 								>

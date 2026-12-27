@@ -5,6 +5,16 @@ export function validSmart(json: string): SmartConfig | undefined {
 		if (
 			(x.acp !== undefined && typeof x.acp !== "boolean") ||
 			(x.engine !== undefined && (typeof x.engine !== "string" || x.engine.length > 80)) ||
+			(x.model !== undefined &&
+				(typeof x.model !== "object" ||
+					x.model === null ||
+					typeof x.model.provider !== "string" ||
+					typeof x.model.model !== "string" ||
+					!x.model.provider.trim() ||
+					!x.model.model.trim() ||
+					x.model.provider.length > 160 ||
+					x.model.model.length > 160 ||
+					x.model.provider.startsWith("acp:"))) ||
 			typeof x.titles !== "boolean" ||
 			typeof x.labels !== "boolean" ||
 			!Number.isFinite(x.threshold) ||

@@ -70,7 +70,7 @@ const checkpointAccess: Admit<typeof SessionCheckpoints, PiRoamPrincipal> = ({ s
 			([given]): Admission<{ isWorker: boolean; canManage: boolean }> =>
 				given === null
 					? deny("checkpoints: no access to this session")
-					: allow({ isWorker: false, canManage: true }),
+					: allow({ isWorker: false, canManage: given.ticks.includes("configure") }),
 		);
 	}
 	return constant(deny("checkpoints: unauthorized"));

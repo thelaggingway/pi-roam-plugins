@@ -111,13 +111,30 @@ function matchesTool(patterns: readonly string[], toolName: string): boolean {
 	});
 }
 
+function extractPatchPaths(patchText: string): string[] {
+	const found: string[] = [];
+	const re = /^\*\*\* (?:Add|Update|Delete) File:\s*(.+)$|^\*\*\* Move to:\s*(.+)$/gm;
+	for (const match of patchText.matchAll(re)) {
+		const p = (match[1] ?? match[2] ?? "").trim();
+		if (p !== "") found.push(p);
+	}
+	return found;
+}
+
 function extractCandidatePaths(args: unknown): string[] {
+	if (typeof args === "string") return extractPatchPaths(args);
 	if (typeof args !== "object" || args === null) return [];
 	const rec = args as Record<string, unknown>;
 	const found: string[] = [];
 	for (const key of ["path", "file_path", "filePath", "target", "cwd", "dir", "directory"]) {
 		const v = rec[key];
 		if (typeof v === "string" && v.trim() !== "") found.push(v.trim());
+	}
+	for (const key of ["patch", "input", "diff", "content"]) {
+		const v = rec[key];
+		if (typeof v === "string" && v.includes("*** ")) {
+			found.push(...extractPatchPaths(v));
+		}
 	}
 	return found;
 }
@@ -138,8 +155,16 @@ function matchesPath(rulePrefix: string, args: unknown, workspaceDir: string | u
 		if (!workspaceDir) return false;
 		return candidates.some((c) => isOutsideWorkspace(c, workspaceDir));
 	}
-	const normPrefix = trimmed.endsWith("/") ? trimmed : `${trimmed}/`;
-	return candidates.some((c) => c === trimmed || c.startsWith(normPrefix));
+	const resolvedPrefix = path.resolve(trimmed);
+	return candidates.some((c) => {
+		const resolvedCandidate = path.isAbsolute(c)
+			? path.resolve(c)
+			: workspaceDir
+				? path.resolve(workspaceDir, c)
+				: path.resolve(c);
+		const rel = path.relative(resolvedPrefix, resolvedCandidate);
+		return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
+	});
 }
 
 function matchesArgRegex(pattern: string, serializedArgs: string): boolean {

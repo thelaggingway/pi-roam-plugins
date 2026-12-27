@@ -1,8 +1,9 @@
 // Ascend on the page: the app around every view, and the registry other plugins add their views to.
 
 import { Button } from "@earendil-works/elanor-react";
-import { defineFacet, Translations, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { defineFacet, type ThingId, Translations, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import {
+	AutoAwesomeIcon,
 	appView,
 	command,
 	ForumIcon,
@@ -29,6 +30,7 @@ import { ascendPlugin } from "./plugin.ts";
 import { PreviewSidePane } from "./preview-pane.tsx";
 import { ascendRoute, SETTINGS } from "./route.ts";
 import { AscendShell } from "./shell.tsx";
+import { SmartPreferences } from "./smart-settings.tsx";
 
 /** Ascend's own views' ids: no plugin's view takes one. */
 const OWN = new Set(["home", "session", "new", "settings"]);
@@ -106,6 +108,12 @@ export default defineFacet((host, self) => {
 		icon: ViewColumn2Icon,
 		component: Appearance,
 	});
+	preferenceSection(self, {
+		name: "smart",
+		title: messages.message("smartTitles"),
+		icon: AutoAwesomeIcon,
+		component: SmartPreferences,
+	});
 	self.contribute(SessionParts, [
 		sidePart({
 			token: BtwPane,
@@ -144,6 +152,17 @@ function AscendRailButton() {
 			iconStart={<ViewColumn2Icon />}
 			onClick={() => {
 				const segments = window.location.pathname.split("/").filter(Boolean);
+				const wIdx = segments.indexOf("w");
+				const tIdx = segments.indexOf("t");
+				const wsSeg = wIdx >= 0 ? segments[wIdx + 1] : undefined;
+				const thingSeg = tIdx >= 0 ? segments[tIdx + 1] : undefined;
+				if (wsSeg !== undefined && UUID.test(wsSeg) && thingSeg !== undefined && UUID.test(thingSeg)) {
+					links.open(
+						{ kind: "thing", workspace: wsSeg as WorkspaceId, thing: thingSeg as ThingId },
+						{ kind: "app", app: AscendApp },
+					);
+					return;
+				}
 				const last = segments[0] === "w" ? segments.at(-1) : undefined;
 				if (last !== undefined && UUID.test(last)) {
 					links.open({ kind: "workspace", workspace: last as WorkspaceId }, { kind: "app", app: AscendApp });

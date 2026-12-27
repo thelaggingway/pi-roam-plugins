@@ -42,7 +42,7 @@ export function levelsFor(
 	const info = row?.models.find((m) => m.model === model);
 	if (!row || !info) return [];
 	if (!info.reasoning) return ["off"];
-	return index.get(key(row.name, model)) ?? THINKING_LEVELS;
+	return index.get(key(row.provider, model)) ?? index.get(key(row.name, model)) ?? THINKING_LEVELS;
 }
 
 /** Only implicit model switches may choose a default. Never reinterpret an explicit effort or a saved alias. */

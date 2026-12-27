@@ -312,21 +312,45 @@ export function serveKeyStore(host: FacetHost<PiRoamPrincipal>): void {
 					return { ok: false, code: "owner_revoked", id: found.id, scopes: [], ownerPerson: "", ownerName: "" };
 				}
 
-				// Best-effort usage bump (non-blocking if concurrent).
-				const updated: StoredKeyRecord = {
-					...found,
-					lastUsedAt: epochNow(),
-					useCount: found.useCount + 1,
-				};
-				await saveRecord(updated, ctx).catch(() => {});
+				// Re-check row inside a transaction so a concurrent revoke(), remove(), or updateScopes()
+				// is never overwritten by a stale snapshot captured before the OwnerAccess await.
+				const committed = await self.tx(async (tx) => {
+					const freshRow = await tx.get(table, { id: found.id });
+					if (!freshRow) return { status: "missing" as const };
+					const fresh = freshRow.data as StoredKeyRecord;
+					if (fresh.revokedAt !== null) return { status: "revoked" as const };
+					if (fresh.expiresAt !== null && fresh.expiresAt <= Date.now()) return { status: "expired" as const };
+					const updated: StoredKeyRecord = {
+						...fresh,
+						lastUsedAt: epochNow(),
+						useCount: fresh.useCount + 1,
+					};
+					tx.put(table, { id: updated.id, data: { ...updated, scopes: [...updated.scopes] } });
+					return { status: "ok" as const, record: updated };
+				}, ctx);
+
+				if (committed.status === "missing") {
+					return { ok: false, code: "invalid_token", id: "", scopes: [], ownerPerson: "", ownerName: "" };
+				}
+				if (committed.status === "revoked") {
+					return { ok: false, code: "revoked_token", id: found.id, scopes: [], ownerPerson: "", ownerName: "" };
+				}
+				if (committed.status === "expired") {
+					return { ok: false, code: "expired_token", id: found.id, scopes: [], ownerPerson: "", ownerName: "" };
+				}
+
+				const next = [...recordsWatch.value.filter((r) => r.id !== committed.record.id), committed.record].sort(
+					(a, b) => b.createdAt - a.createdAt,
+				);
+				recordsWatch.set(next);
 
 				return {
 					ok: true,
 					code: "ok",
-					id: found.id,
-					scopes: [...found.scopes],
-					ownerPerson: found.ownerPerson,
-					ownerName: found.ownerName,
+					id: committed.record.id,
+					scopes: [...committed.record.scopes],
+					ownerPerson: committed.record.ownerPerson,
+					ownerName: committed.record.ownerName,
 				};
 			},
 

@@ -128,6 +128,10 @@ export async function checkout(
 			ref.autoSuspendSeconds?.value !== 600
 		)
 			fail("VM configuration changed. Refusing checkout.");
+		if (ref.refresh) {
+			check();
+			await ref.refresh(ctx).catch(() => {});
+		}
 		if (ref.cloudState?.value !== "running") {
 			if (!ref.wake) fail("No permission to wake this VM.");
 			check();

@@ -44,12 +44,13 @@ export function Sidebar({ shell, hidden }: Props & { readonly hidden?: boolean }
 
 function GroupedList({ shell }: Props) {
 	const providers = shell.views.flatMap((v) => (v.groupedThreads ? [v.groupedThreads] : []));
+	const base = shell.triage.smartEngineId ? [shell.triage.smartEngineId] : [];
 	const render = (n: number, ids: ReadonlySet<string>): React.ReactNode => {
 		const Provider = providers[n];
 		if (Provider) return <Provider>{(rows) => render(n + 1, new Set([...ids, ...rows]))}</Provider>;
 		return <SessionList shell={shell} grouped={ids} />;
 	};
-	return render(0, new Set());
+	return render(0, new Set(base));
 }
 const MAKES = ["makes"] as const;
 

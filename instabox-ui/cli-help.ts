@@ -137,14 +137,14 @@ export function lineOf(argv: readonly string[]): string {
 export const GROUPS: readonly (readonly [string, string])[] = [
 	[
 		"Machines",
-		"ls create get rename start stop restart suspend resume wake wait rm fork restore resize auto-suspend max-run network templates gpu",
+		"ls create get rename start stop restart suspend resume wake wait rm fork restore resize auto-suspend max-run network templates gpu run",
 	],
 	[
 		"Work in a machine",
-		"exec jobs agent files cp ps history output logs metrics disk ssh mosh ssh-config ssh-cert ssh-token port-forward port computer-use orca",
+		"exec jobs agent files cp push pull ps history output logs metrics disk ssh mosh ssh-config ssh-cert ssh-token port-forward port computer-use orca",
 	],
 	["Snapshots and files", "snapshot export volume"],
-	["Secrets and access", "secrets identities vault claim webhooks"],
+	["Secrets and access", "secrets identities vault claim webhooks integrations oauth-apps"],
 	["Workspace and billing", "workspace usage ci feedback"],
 	["The CLI", "whoami login logout version update mcp completion help"],
 ];

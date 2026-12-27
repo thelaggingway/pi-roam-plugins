@@ -103,7 +103,8 @@ export const SmartEngine = ascendPlugin.remote("smart-engine", {
 			obj({
 				excerpt: str({ max: 2000 }),
 				labelContext: opt(str({ max: 2000 })),
-				choice: opt(obj({ provider: str(), model: str() })),
+				choice: opt(obj({ provider: str(), model: str(), custom: opt(bool()) })),
+				labelChoice: opt(obj({ provider: str(), model: str(), custom: opt(bool()) })),
 				rules: opt(str({ max: 64000 })),
 			}),
 			obj({

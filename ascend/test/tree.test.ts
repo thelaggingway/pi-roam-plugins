@@ -258,6 +258,27 @@ describe("the sidebar's list", () => {
 			filterAcpSessions(acp, { ...NO_FILTER, labels: ["ui"] }, 1000, triage, labelsOf).map((x) => x.id),
 			["acp-2"],
 		);
+		// Ungrouped filter matches ACP sessions with no group (UNGROUPED_ID)
+		assert.deepEqual(
+			filterAcpSessions(acp, { ...NO_FILTER, groups: [UNGROUPED_ID] }, 1000, triage, labelsOf).map((x) => x.id),
+			["acp-1"],
+		);
+		// Search query reveals settled ACP sessions too (matching native sectionsOf behavior)
+		assert.deepEqual(
+			filterAcpSessions(acp, { ...NO_FILTER, query: "cleanup" }, 1000, triage, labelsOf).map((x) => x.id),
+			["acp-3"],
+		);
+		// Machine filter keeps ACP sessions when "This device" is selected, hides them for remote-only filters
+		assert.deepEqual(
+			filterAcpSessions(acp, { ...NO_FILTER, machines: ["this-dev"] }, 1000, triage, labelsOf, "this-dev").map(
+				(x) => x.id,
+			),
+			["acp-2", "acp-1"],
+		);
+		assert.equal(
+			filterAcpSessions(acp, { ...NO_FILTER, machines: ["remote-vm"] }, 1000, triage, labelsOf, "this-dev").length,
+			0,
+		);
 	});
 
 	it("supports Last / Older than + custom duration parsing + working-session protection + labels", () => {

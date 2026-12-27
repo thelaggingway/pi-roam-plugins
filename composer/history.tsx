@@ -58,7 +58,10 @@ function caretOnLastLine(el: HTMLTextAreaElement): boolean {
 	return !el.value.slice(el.selectionEnd).includes("\n");
 }
 
-/** Zero-chrome global listener + `Ctrl+R` reverse-search overlay mounted once via `composerPart`. */
+/** Singleton owner id so mounting multiple composers (session + BTW + ACP) never attaches duplicate listeners. */
+let activeHistoryBridgeOwner: symbol | null = null;
+
+/** Zero-chrome global listener + `Ctrl+R` reverse-search overlay mounted once across Pi & ACP composers. */
 export function ComposerHistoryBridge() {
 	const [searchOpen, setSearchOpen] = useState(false);
 	const [query, setQuery] = useState("");
@@ -67,6 +70,10 @@ export function ComposerHistoryBridge() {
 	const [history, setHistory] = useState<string[]>(() => loadHistory());
 
 	useEffect(() => {
+		const token = Symbol("composer-history-bridge");
+		if (activeHistoryBridgeOwner !== null) return;
+		activeHistoryBridgeOwner = token;
+
 		let browseIdx = -1;
 		let savedDraft = "";
 		let trackedEl: HTMLTextAreaElement | null = null;
@@ -144,7 +151,10 @@ export function ComposerHistoryBridge() {
 		};
 
 		document.addEventListener("keydown", onKeyDown, true);
-		return () => document.removeEventListener("keydown", onKeyDown, true);
+		return () => {
+			document.removeEventListener("keydown", onKeyDown, true);
+			if (activeHistoryBridgeOwner === token) activeHistoryBridgeOwner = null;
+		};
 	}, []);
 
 	if (!searchOpen) return null;

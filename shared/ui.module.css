@@ -56,10 +56,17 @@
 	display: flex;
 	gap: 2px;
 	overflow-x: auto;
+	scrollbar-width: none;
+	-webkit-overflow-scrolling: touch;
 	border-block-end: 1px solid var(--semantic-color-border-secondary);
 }
 
+.tabs::-webkit-scrollbar {
+	display: none;
+}
+
 .tabs a {
+	flex: none;
 	padding: 8px 12px;
 	border-block-end: 2px solid transparent;
 	color: var(--semantic-color-text-secondary);
@@ -368,14 +375,125 @@
 	background: var(--series-1);
 }
 
+.mobileBack {
+	display: none;
+	align-items: center;
+	gap: 4px;
+	padding: 4px 8px;
+	border: 1px solid var(--semantic-color-border-secondary);
+	border-radius: 6px;
+	background: transparent;
+	color: var(--semantic-color-text-primary);
+	font: inherit;
+	cursor: pointer;
+}
+
 @media (width < 48rem) {
 	.app {
 		padding: 14px 14px 40px;
 	}
 
+	.tabs {
+		gap: 0;
+	}
+
+	.tabs a {
+		padding: 8px 7px;
+		font-size: 12px;
+	}
+
 	.split {
 		grid-template-columns: minmax(0, 1fr);
 	}
+
+	.split[data-mobile-view="list"] > :nth-child(2) {
+		display: none;
+	}
+
+	.split[data-mobile-view="detail"] > :nth-child(1) {
+		display: none;
+	}
+
+	.mobileBack {
+		display: inline-flex;
+	}
+}
+
+.sidebarScroll {
+	overflow-y: auto;
+	max-block-size: calc(100vh - 260px);
+	min-block-size: 180px;
+	padding-inline-end: 2px;
+}
+
+.filterInput {
+	box-sizing: border-box;
+	inline-size: 100%;
+	padding: 6px 10px;
+	border: 1px solid var(--semantic-color-border-secondary);
+	border-radius: 8px;
+	background: var(--semantic-color-background-surface);
+	color: var(--semantic-color-text-primary);
+	font: inherit;
+}
+
+.filterInput:focus-visible {
+	outline: 2px solid var(--semantic-color-focus-ring);
+	outline-offset: -1px;
+}
+
+.filterPills {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px;
+}
+
+.filterPill {
+	padding: 3px 9px;
+	border: 1px solid var(--semantic-color-border-secondary);
+	border-radius: 999px;
+	background: transparent;
+	color: var(--semantic-color-text-secondary);
+	font-size: 11.5px;
+	cursor: pointer;
+}
+
+.filterPill[aria-pressed="true"] {
+	border-color: var(--semantic-color-text-primary);
+	background: var(--semantic-color-background-fill-secondary);
+	color: var(--semantic-color-text-primary);
+	font-weight: 600;
+}
+
+.tableLink {
+	display: block;
+	inline-size: 100%;
+	padding: 0;
+	border: 0;
+	background: none;
+	color: var(--semantic-color-text-primary);
+	font: inherit;
+	font-weight: 500;
+	text-align: start;
+	cursor: pointer;
+}
+
+.tableLink:hover {
+	color: var(--semantic-color-text-link);
+	text-decoration: underline;
+}
+
+.bannerLink {
+	text-align: start;
+	background: none;
+	color: inherit;
+	font: inherit;
+	cursor: pointer;
+	inline-size: 100%;
+}
+
+.bannerLink:hover {
+	background: var(--semantic-color-background-fill-ghost-neutral-hover);
 }
 
 /* Elanor's controls at the size of the text they stand in. */

@@ -194,13 +194,14 @@ export function servePulls(host: FacetHost<PiRoamPrincipal>) {
 				},
 				refresh: async (key, ctx) => {
 					if (!owner || !pullOf(key.url)) throw forbidden("Pull refresh unavailable");
-					const allowed = await runtime.value.host.root(
-						async (root) =>
-							(
-								await root.get(SessionAccess, { session: key.session, callerKey: reader })
-							).answer.value?.ticks.includes("read"),
-						ctx,
-					);
+					const allowed = await runtime.value.host.root(async (root) => {
+						const access = await root.get(SessionAccess, { session: key.session, callerKey: reader });
+						try {
+							return access.answer.value?.ticks.includes("read") === true;
+						} finally {
+							access.release();
+						}
+					}, ctx);
 					if (!allowed) throw forbidden("Pull refresh unavailable");
 					return store.refresh(key, ctx);
 				},

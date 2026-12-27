@@ -298,6 +298,17 @@ export const AcpImage = obj({
 });
 export type AcpImage = Static<typeof AcpImage>;
 
+/** Side-effect-free Git checkpoint record captured for an ACP session folder. */
+export const AcpCheckpoint = obj({
+	id: str(),
+	at: int(),
+	folder: str(),
+	treeHash: str(),
+	headRef: str(),
+	label: str(),
+});
+export type AcpCheckpoint = Static<typeof AcpCheckpoint>;
+
 /** Full live state of an ACP session thing. */
 export const AcpSessionState = obj({
 	providerId: AcpProviderId,
@@ -438,11 +449,21 @@ export const AcpSessionKind = acpPlugin.thing("session", {
 		refreshModels: method(obj({}), AcpSessionState),
 		/** Explicitly connects/resumes the ACP session (`session/resume`, falling back to `session/load`). */
 		resume: method(obj({}), AcpSessionState),
-		/** Forks the ACP session when advertised by the agent (`session/fork`). */
-		fork: method(obj({}), obj({ acpSessionId: str() })),
+		/** Forks the ACP session when advertised by the agent (`session/fork`), creating a new session Thing. */
+		fork: method(obj({}), obj({ acpSessionId: str(), thing: opt(str()), workspace: opt(str()) })),
+		/** Lists side-effect-free Git checkpoints captured for this ACP session's working folder. */
+		listCheckpoints: method(obj({ limit: opt(int({ min: 1, max: 100 })) }), arr(AcpCheckpoint)),
+		/** Captures a manual side-effect-free Git checkpoint of this ACP session's working folder. */
+		createCheckpoint: method(obj({ label: opt(str({ max: 200 })) }), union([AcpCheckpoint, nul()])),
+		/** Rewinds this ACP session's Git working tree to a previously captured checkpoint tree hash. */
+		restoreCheckpoint: method(obj({ id: str({ min: 1, max: 120 }) }), AcpCheckpoint),
 	},
 	ticks: {
-		read: { label: messages.message("tickRead"), gives: ["session", "summary", "localMode"], atLeast: viewer },
+		read: {
+			label: messages.message("tickRead"),
+			gives: ["session", "summary", "localMode", "listCheckpoints"],
+			atLeast: viewer,
+		},
 		stop: { label: messages.message("tickStop"), gives: ["read", "cancel"], atLeast: viewer },
 		operate: {
 			label: messages.message("tickOperate"),
@@ -465,6 +486,8 @@ export const AcpSessionKind = acpPlugin.thing("session", {
 				"refreshModels",
 				"resume",
 				"fork",
+				"createCheckpoint",
+				"restoreCheckpoint",
 			],
 			atLeast: participant,
 		},

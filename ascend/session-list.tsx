@@ -1,5 +1,6 @@
 // The unified sidebar list and the single set of matches shared with Ascend views.
 import type { EpochMs, SessionId, ThingId, WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { ThisDevice } from "@earendil-works/pi-roam/v1/environments";
 import {
 	ChevronRightIcon,
 	ContextMenu,
@@ -11,6 +12,7 @@ import {
 	usePageSlot,
 	usePopup,
 	usePreHold,
+	useThings,
 	useWorkspace,
 } from "@earendil-works/pi-roam/v1/web";
 import { markOf, reasonOf, SessionMark, TimeAgo } from "@earendil-works/pi-roam/v1/web/sessions";
@@ -65,14 +67,18 @@ function useNow(filter: Filter, triage: Shell["triage"]): number {
 }
 
 export function useSessionMatches({
+	pi,
 	sessions,
 	acpSessions,
 	triage,
 	agents,
 	fleet,
 	filter,
-}: Pick<Shell, "sessions" | "acpSessions" | "triage" | "agents" | "fleet" | "filter">) {
+}: Pick<Shell, "pi" | "sessions" | "acpSessions" | "triage" | "agents" | "fleet" | "filter">) {
 	const now = useNow(filter, triage);
+	const thisDeviceList = useThings(pi, { kind: ThisDevice });
+	const thisDeviceMachineId =
+		thisDeviceList.kind === "ready" ? (thisDeviceList.rows[0]?.thing as string | undefined) : undefined;
 
 	const machineFilter = filter.machines.length > 0 || filter.vmOnly === true;
 	const machines = machineFilter ? agents : undefined;
@@ -98,8 +104,9 @@ export function useSessionMatches({
 				now,
 				triage.of,
 				triage.labelsOf,
+				thisDeviceMachineId,
 			),
-		[acpSessions, filter, now, triage.of, triage.labelsOf],
+		[acpSessions, filter, now, triage.of, triage.labelsOf, thisDeviceMachineId],
 	);
 
 	return { matches, matchedSessions, visibleAcp, now };

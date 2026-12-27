@@ -35,6 +35,7 @@ import type { MachineId } from "@earendil-works/pi-roam/v1/environments";
 import { profileDirsOverlap } from "./acp/harness.ts";
 import {
 	AcpAuthStatus,
+	AcpCheckpoint,
 	AcpHarness,
 	type AcpProviderId,
 	AcpProviderInfo,
@@ -275,6 +276,22 @@ export const SessionsTable = evolveTable(SessionsTableV1, (t) =>
 	),
 );
 
+/** SQL table storing side-effect-free Git tree checkpoints for ACP sessions. */
+export const CheckpointsTable = acpPlugin.table("checkpoints", {
+	version: 1,
+	columns: {
+		id: str(),
+		thing: str(),
+		at: int(),
+		folder: str(),
+		treeHash: str(),
+		headRef: str(),
+		label: str(),
+	},
+	key: ["id"],
+	indexes: { by_thing: ["thing", "at"] },
+});
+
 /** Server-internal provider record including opaque Secrets token (never exposed to web/worker). */
 export const StoredProviderRecord = obj({
 	thing: str(),
@@ -363,7 +380,21 @@ export const AcpStore = acpPlugin.local("store", {
 		),
 		getSession: method(obj({ thing: str() }), union([StoredSessionRecord, nul()])),
 		saveSession: method(obj({ thing: str(), session: AcpSessionState }), AcpSessionState),
+		updateSessionWorkspace: method(obj({ thing: str(), workspace: str() })),
 		deleteSession: method(obj({ thing: str() })),
+		addCheckpoint: method(
+			obj({
+				id: str(),
+				thing: str(),
+				at: int(),
+				folder: str(),
+				treeHash: str(),
+				headRef: str(),
+				label: str(),
+			}),
+			AcpCheckpoint,
+		),
+		listCheckpoints: method(obj({ thing: str(), limit: opt(int()) }), arr(AcpCheckpoint)),
 		resolveSessionMaker: method(obj({ sessionId: SessionId }), union([str(), nul()])),
 	},
 });
@@ -461,6 +492,7 @@ export function serveAcpStore(host: FacetHost<PiRoamPrincipal>): void {
 	host.serve(AcpStore, (_params, self) => {
 		const providersTable = self.table(ProvidersTable);
 		const sessionsTable = self.table(SessionsTable);
+		const checkpointsTable = self.table(CheckpointsTable);
 		// Serialize provider creation so concurrent overlap checks + inserts never race.
 		let createProviderLock: Promise<unknown> = Promise.resolve();
 
@@ -713,11 +745,68 @@ export function serveAcpStore(host: FacetHost<PiRoamPrincipal>): void {
 				}, ctx);
 				return toSessionState(nextRow);
 			},
-			deleteSession: async ({ thing }, ctx) => {
+			updateSessionWorkspace: async ({ thing, workspace }, ctx) => {
+				const existing = await self.tx((tx) => tx.get(sessionsTable, { thing }), ctx);
+				if (!existing || existing.workspace === workspace) return null;
 				await self.tx((tx) => {
-					tx.delete(sessionsTable, { thing });
+					tx.put(sessionsTable, { ...existing, workspace });
 				}, ctx);
 				return null;
+			},
+			deleteSession: async ({ thing }, ctx) => {
+				await self.tx(async (tx) => {
+					tx.delete(sessionsTable, { thing });
+					const existing = await tx.page(
+						checkpointsTable,
+						query(CheckpointsTable).where((r) => eq(r.thing, thing)),
+						200,
+					);
+					for (const cp of existing.items) tx.delete(checkpointsTable, { id: cp.id });
+				}, ctx);
+				return null;
+			},
+			addCheckpoint: async (entry, ctx) => {
+				await self.tx(async (tx) => {
+					tx.put(checkpointsTable, entry);
+					const page = await tx.page(
+						checkpointsTable,
+						query(CheckpointsTable)
+							.where((r) => eq(r.thing, entry.thing))
+							.orderBy((r) => r.at, "desc"),
+						100,
+					);
+					for (const old of page.items.slice(50)) tx.delete(checkpointsTable, { id: old.id });
+				}, ctx);
+				return {
+					id: entry.id,
+					at: entry.at,
+					folder: entry.folder,
+					treeHash: entry.treeHash,
+					headRef: entry.headRef,
+					label: entry.label,
+				};
+			},
+			listCheckpoints: async ({ thing, limit }, ctx) => {
+				const max = Math.min(100, Math.max(1, limit ?? 30));
+				const page = await self.tx(
+					(tx) =>
+						tx.page(
+							checkpointsTable,
+							query(CheckpointsTable)
+								.where((r) => eq(r.thing, thing))
+								.orderBy((r) => r.at, "desc"),
+							max,
+						),
+					ctx,
+				);
+				return page.items.map(({ id, at, folder, treeHash, headRef, label }) => ({
+					id,
+					at,
+					folder,
+					treeHash,
+					headRef,
+					label,
+				}));
 			},
 			resolveSessionMaker: async ({ sessionId }, ctx) => {
 				return await resolveSessionMakerOnServer(sessionId, ctx);

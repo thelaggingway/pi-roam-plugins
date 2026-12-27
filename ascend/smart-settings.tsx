@@ -1,11 +1,27 @@
 import { Button, Input } from "@earendil-works/elanor-react";
+import { PI_WORKSPACE } from "@earendil-works/pi-roam/v1";
 import { ErrorLine, useAction, useHeld } from "@earendil-works/pi-roam/v1/web";
-import { useState } from "react";
+import { useSessionModels } from "@earendil-works/pi-roam/v1/web/providers";
+import { useMemo, useState } from "react";
+import { usePi, useSessions } from "../shared/sessions/sessions.ts";
 import styles from "./ascend.module.css";
 import { MyTriage } from "./contract.ts";
 import { History } from "./history.tsx";
 import type { Shell } from "./shell.tsx";
 import { category, defaults, groups, type SmartConfig } from "./smart-config.ts";
+import { validSmart } from "./smart-policy.ts";
+import { TITLE_MODEL } from "./smart-title.ts";
+
+function pickRecommendedUtilityModel(
+	options: readonly { readonly provider: string; readonly model: string }[],
+): { provider: string; model: string } | undefined {
+	if (options.length === 0) return undefined;
+	const exact = options.find((o) => o.model === TITLE_MODEL);
+	if (exact) return { provider: exact.provider, model: exact.model };
+	const fast = options.find((o) => /qwen.*35b|flash|mini|haiku|nano|lite/i.test(o.model));
+	if (fast) return { provider: fast.provider, model: fast.model };
+	return { provider: options[0]!.provider, model: options[0]!.model };
+}
 
 const read = ["smart", "smartOwner"] as const;
 const params = {};
@@ -67,6 +83,76 @@ export function SmartSettings({ shell, known, back }: Props) {
 	);
 }
 
+/** Standalone Settings → Preferences section for Smart Titles & Labels with live worker health status. */
+export function SmartPreferences() {
+	const pi = usePi();
+	const sessions = useSessions(pi);
+	const hold = useHeld(MyTriage, params, read);
+	const mine = hold.kind === "ready" ? hold.held : undefined;
+	const action = useAction(mine);
+	const [savedNotice, setSavedNotice] = useState(false);
+
+	if (pi === PI_WORKSPACE || !mine) {
+		return hold.kind === "failed" ? <ErrorLine text={hold.error} /> : <p>Loading Smart Titles &amp; Labels…</p>;
+	}
+	if (!mine.data.smartOwner) {
+		return <p>Only the Pi owner can configure smart titles and labels.</p>;
+	}
+	const parsed = validSmart(mine.data.smart) ?? defaults;
+	const enabled = parsed.titles || parsed.labels;
+	const workerPresent = Boolean(parsed.engine && sessions.rows.some((r) => r.id === parsed.engine));
+	const healthLabel = !enabled
+		? "Off"
+		: !parsed.acp || workerPresent
+			? parsed.engine
+				? "Active · private utility worker configured"
+				: "Active · per-session worker"
+			: "Needs attention · utility worker not loaded";
+	const healthColor = !enabled ? "#94a3b8" : !parsed.acp || workerPresent ? "#16a34a" : "#d97706";
+
+	const save = async (config: SmartConfig) => {
+		setSavedNotice(false);
+		const result = await action.run((ctx) =>
+			mine.plain.saveSmart({ json: JSON.stringify(config), provision: !!config.acp }, ctx),
+		);
+		if (result.kind === "done") setSavedNotice(true);
+	};
+
+	const minimalShell = { pi, sessions } as Pick<Shell, "pi" | "sessions">;
+
+	return (
+		<div
+			data-ascend-smart-preferences=""
+			style={{ display: "flex", flexDirection: "column", gap: 12, maxWidth: 640 }}
+		>
+			<div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13 }}>
+				<span
+					aria-hidden="true"
+					style={{
+						width: 9,
+						height: 9,
+						borderRadius: "50%",
+						background: healthColor,
+						display: "inline-block",
+						flexShrink: 0,
+					}}
+				/>
+				<strong>{healthLabel}</strong>
+			</div>
+			<Editor
+				key={mine.data.smart}
+				shell={minimalShell}
+				json={mine.data.smart}
+				known={[]}
+				save={save}
+				pending={action.pending}
+			/>
+			{savedNotice ? <output style={{ fontSize: 13 }}>Smart titles &amp; labels settings saved.</output> : null}
+			<ErrorLine text={action.error} />
+		</div>
+	);
+}
+
 function Editor({
 	history,
 	shell,
@@ -75,8 +161,11 @@ function Editor({
 	back,
 	save,
 	pending,
-}: Props & {
-	history: () => void;
+}: {
+	shell: Pick<Shell, "pi" | "sessions">;
+	known: readonly string[];
+	back?: () => void;
+	history?: () => void;
 	json: string;
 	save: (config: SmartConfig, review?: boolean) => Promise<void>;
 	pending: boolean;
@@ -86,11 +175,37 @@ function Editor({
 	const [original] = useState(json);
 	const [initial] = useState<SmartConfig>(() => (original ? JSON.parse(original) : defaults));
 	const [config, setConfig] = useState(initial);
+	const offered = useSessionModels(shell.pi, "new");
+	const modelOptions = useMemo(() => {
+		if (offered.kind !== "ready") return [];
+		const out: { key: string; provider: string; providerName: string; model: string; label: string }[] = [];
+		for (const row of offered.rows) {
+			for (const m of row.models) {
+				out.push({
+					key: `${row.provider}\0${m.model}`,
+					provider: row.provider,
+					providerName: row.name,
+					model: m.model,
+					label: `${row.name} · ${m.model}`,
+				});
+			}
+		}
+		return out;
+	}, [offered]);
+	const recommended = useMemo(() => pickRecommendedUtilityModel(modelOptions), [modelOptions]);
+	const selectedModelKey = config.model ? `${config.model.provider}\0${config.model.model}` : "";
 	const [name, setName] = useState(config.rules[0]?.name ?? "");
 	const [draft, setDraft] = useState("");
 	const { rules } = config;
 	const rule = rules.find((item) => item.name === name);
 	const update = (change: Partial<SmartConfig>) => setConfig((current) => ({ ...current, ...change }));
+	const toggleAutomation = (field: "titles" | "labels", checked: boolean) => {
+		setConfig((current) => ({
+			...current,
+			[field]: checked,
+			...(checked && !current.model && recommended ? { model: recommended } : {}),
+		}));
+	};
 	const edit = (change: Partial<Pick<SmartConfig["rules"][number], "enabled" | "description">>) =>
 		update({ rules: rules.map((item) => (item === rule ? { ...item, ...change } : item)) });
 	const custom = draft.replace(/^[#\s]+/, "").trim();
@@ -115,28 +230,55 @@ function Editor({
 		>
 			<div className={styles.smartPanel}>
 				<p className={styles.quietLine}>
-					Automation covers private Pi sessions. Providers receive up to 2,000 characters each. Jev uses the title
-					and sampled opening, earlier and latest exchanges. Manual titles are preserved.
+					Automation covers private Pi and ACP sessions. Providers receive up to 2,000 characters each. Manual
+					titles are always preserved.
 				</p>
+				<label>
+					Utility model (for titles &amp; fallback labels when TypeSafe Jev is absent)
+					<select
+						aria-label="Utility model"
+						value={selectedModelKey}
+						onChange={(event) => {
+							const val = event.currentTarget.value;
+							if (!val) {
+								const { model: _drop, ...rest } = config;
+								setConfig(rest);
+								return;
+							}
+							const [provider, model] = val.split("\0");
+							if (provider && model) update({ model: { provider, model } });
+						}}
+					>
+						<option value="">Legacy @qwen4-bless preset (Boundless)</option>
+						{config.model && !modelOptions.some((o) => o.key === selectedModelKey) && (
+							<option value={selectedModelKey}>{config.model.model} (saved)</option>
+						)}
+						{modelOptions.map((o) => (
+							<option key={o.key} value={o.key}>
+								{o.label}
+							</option>
+						))}
+					</select>
+				</label>
 				<label>
 					<input
 						type="checkbox"
 						checked={config.titles}
-						onChange={(event) => update({ titles: event.currentTarget.checked })}
+						onChange={(event) => toggleAutomation("titles", event.currentTarget.checked)}
 					/>{" "}
-					Automatic titles · @qwen4-bless via Boundless (first reply)
+					Automatic titles · {config.model ? config.model.model : "@qwen4-bless"} (first reply)
 				</label>
 				<label>
 					<input
 						type="checkbox"
 						checked={config.labels}
-						onChange={(event) => update({ labels: event.currentTarget.checked })}
+						onChange={(event) => toggleAutomation("labels", event.currentTarget.checked)}
 					/>{" "}
-					Automatic labels · Jev by TypeSafe
+					Automatic labels · TypeSafe Jev{config.model ? ` (or ${config.model.model} fallback)` : ""}
 				</label>
 				<p className={styles.quietLine}>
-					Jev also receives enabled label names and descriptions on the first reply and every fifth reply
-					thereafter. Preview checks access to the TypeSafe provider.
+					Classifier receives enabled label names and descriptions on the first reply and every fifth reply
+					thereafter.
 				</p>
 				<label>
 					<input
@@ -154,7 +296,7 @@ function Editor({
 						onChange={(event) => update({ engine: event.currentTarget.value })}
 					>
 						<option value="">
-							{config.acp ? "Create a private Qwen4 worker" : "Each Pi session’s own worker"}
+							{config.acp ? "Create a private utility worker automatically" : "Each Pi session’s own worker"}
 						</option>
 						{config.engine && !shell.sessions.rows.some((row) => row.id === config.engine) && (
 							<option value={config.engine}>Saved session (not loaded)</option>
@@ -185,14 +327,16 @@ function Editor({
 							? "Automation keeps the selected worker awake. After a restart, send it one short message to resume."
 							: "Each private Pi session uses its own provider access after it answers. No extra session or startup message. This includes remote Pi sessions."}
 				</p>
-				<Button
-					type="button"
-					hierarchy="secondary"
-					disabled={pending || !!invalid || stale}
-					onClick={() => (dirty ? void save(config, true) : history())}
-				>
-					{dirty ? "Save & review existing sessions…" : "Review existing sessions…"}
-				</Button>
+				{history ? (
+					<Button
+						type="button"
+						hierarchy="secondary"
+						disabled={pending || !!invalid || stale}
+						onClick={() => (dirty ? void save(config, true) : history())}
+					>
+						{dirty ? "Save & review existing sessions…" : "Review existing sessions…"}
+					</Button>
+				) : null}
 				<label>
 					Minimum confidence · {Math.round(config.threshold * 100)}%
 					<input
@@ -301,9 +445,11 @@ function Editor({
 				{stale && <p role="alert">Settings changed elsewhere. Go back and reopen to load the latest version.</p>}
 			</div>
 			<div className={styles.sheetFoot}>
-				<Button type="button" hierarchy="secondary" disabled={pending} onClick={back}>
-					Cancel
-				</Button>
+				{back ? (
+					<Button type="button" hierarchy="secondary" disabled={pending} onClick={back}>
+						Cancel
+					</Button>
+				) : null}
 				<Button type="submit" pending={pending} disabled={!!invalid || stale}>
 					Save settings
 				</Button>

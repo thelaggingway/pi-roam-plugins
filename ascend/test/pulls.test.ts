@@ -115,7 +115,11 @@ it("splits complete leading flag, ZWJ, keycap and variation-selector graphemes o
 });
 it("records real harness user input, limits each worker to its own ten links and checks current session grants", async () => {
 	const server = await testServer({ plugins: [".", TEST_MODEL_PROVIDER] }, context);
-	const h = await testHarness(server, { plugins: [".", builtInPlugin("environments")] }, context);
+	const h = await testHarness(
+		server,
+		{ plugins: [".", builtInPlugin("environments"), builtInPlugin("mentions"), builtInPlugin("providers")] },
+		context,
+	);
 	try {
 		const alice = await owner(server, context);
 		const client = await server.client(alice, context);

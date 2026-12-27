@@ -4,8 +4,9 @@ import type { Context, SessionId } from "@earendil-works/pi-roam/v1";
 import { type Held, useAction, useHeld } from "@earendil-works/pi-roam/v1/web";
 import { useMemo } from "react";
 import { MyTriage, type SessionGroup, type Triage } from "./contract.ts";
+import { validSmart } from "./smart-policy.ts";
 
-const READ = ["rows", "groups", "labels", "btwLinks"] as const;
+const READ = ["rows", "groups", "labels", "btwLinks", "smart"] as const;
 const NO_PARAMS = {};
 const NONE: never[] = [];
 
@@ -22,6 +23,8 @@ export type TriageDesk = {
 	readonly btwOf: ReadonlyMap<string, SessionId>;
 	/** Set of all Side chat (BTW) session ids (hidden from main sidebar & Feed). */
 	readonly btwSessionIds: ReadonlySet<string>;
+	/** Private Smart titles & labels utility worker session id, when configured (folded out of default sidebar). */
+	readonly smartEngineId: string | undefined;
 	/** The sessions with a tab, in their order. */
 	readonly tabs: readonly SessionId[];
 	readonly set: (change: Parameters<Plain["set"]>[0]) => void;
@@ -40,6 +43,11 @@ export function useTriage(): TriageDesk {
 	const groups = mine?.data.groups ?? NONE;
 	const labels = mine?.data.labels ?? NONE;
 	const btwLinks = mine?.data.btwLinks ?? NONE;
+	const smartJson = mine?.data.smart ?? "";
+	const smartEngineId = useMemo(() => {
+		const engine = validSmart(smartJson)?.engine?.trim();
+		return engine ? engine : undefined;
+	}, [smartJson]);
 	const { labelsOf, allLabels } = useMemo(() => {
 		const labelsOf = new Map<string, string[]>();
 		const unique = new Set<string>();
@@ -73,6 +81,7 @@ export function useTriage(): TriageDesk {
 			allLabels,
 			btwOf,
 			btwSessionIds,
+			smartEngineId,
 			tabs: rows
 				.filter(({ tab }) => tab > 0)
 				.sort((a, b) => a.tab - b.tab)
@@ -88,5 +97,5 @@ export function useTriage(): TriageDesk {
 			dropGroup: (id) => void run((plain, ctx) => plain.dropGroup({ id }, ctx)),
 			error: hold.kind === "failed" ? hold.error : error,
 		};
-	}, [rows, groups, of, labelsOf, allLabels, btwOf, btwSessionIds, mine, overlap, error, hold]);
+	}, [rows, groups, of, labelsOf, allLabels, btwOf, btwSessionIds, smartEngineId, mine, overlap, error, hold]);
 }

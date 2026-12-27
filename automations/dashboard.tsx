@@ -68,6 +68,12 @@ type EditorDraft = {
 	readonly reuseSessionId: string;
 };
 
+function toLocalDatetimeInput(ms: number): string {
+	const d = new Date(ms);
+	const pad = (n: number) => String(n).padStart(2, "0");
+	return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 function defaultDraft(defaultWorkspace: string): EditorDraft {
 	return {
 		name: "",
@@ -80,7 +86,7 @@ function defaultDraft(defaultWorkspace: string): EditorDraft {
 		timeOfDay: "09:00",
 		weekdays: [1, 2, 3, 4, 5],
 		everyMinutes: "60",
-		onceLocalIso: new Date(Date.now() + 3_600_000).toISOString().slice(0, 16),
+		onceLocalIso: toLocalDatetimeInput(Date.now() + 3_600_000),
 		model: null,
 		targetMode: "location",
 		workspace: defaultWorkspace,
@@ -126,8 +132,8 @@ function draftFromRecord(record: AutomationRecord): EditorDraft {
 		everyMinutes: record.schedule.type === "interval" ? String(record.schedule.everyMinutes) : "60",
 		onceLocalIso:
 			record.schedule.type === "once"
-				? new Date(record.schedule.runAtMs).toISOString().slice(0, 16)
-				: new Date(Date.now() + 3_600_000).toISOString().slice(0, 16),
+				? toLocalDatetimeInput(record.schedule.runAtMs)
+				: toLocalDatetimeInput(Date.now() + 3_600_000),
 		model,
 		targetMode: record.target.mode,
 		workspace: record.target.workspace,
@@ -173,12 +179,13 @@ export function AutomationsDashboard({ pi: propPi, openSession }: Props) {
 
 	const refreshMeta = useEffectEvent(async () => {
 		if (!plain || !canManage) return;
-		const [wsRes, runsRes] = await Promise.all([
-			loadAction.run((ctx) => plain.listWorkspaces({}, ctx)),
-			loadAction.run((ctx) => plain.listRuns({ limit: 50 }, ctx)),
-		]);
-		if (wsRes.kind === "done") setWorkspaces(wsRes.value);
-		if (runsRes.kind === "done") setRuns(runsRes.value);
+		const res = await loadAction.overlap((ctx) =>
+			Promise.all([plain.listWorkspaces({}, ctx), plain.listRuns({ limit: 50 }, ctx)]),
+		);
+		if (res.kind === "done") {
+			setWorkspaces(res.value[0]);
+			setRuns(res.value[1]);
+		}
 	});
 
 	useEffect(() => {

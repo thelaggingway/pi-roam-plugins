@@ -197,6 +197,7 @@ async function runCliProcess(
 		child.on("close", (code) => {
 			finish(code ?? 1);
 		});
+		child.stdin.on("error", () => {});
 		child.stdin.end(stdin, "utf8");
 	});
 }

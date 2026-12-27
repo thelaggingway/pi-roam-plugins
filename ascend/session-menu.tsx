@@ -441,6 +441,11 @@ export function AcpSessionItems({ shell, item }: { readonly shell: Shell; readon
 			>
 				{kept?.pinned === true ? "Unpin" : "Pin"}
 			</Item>
+			{state === "quiet" ? (
+				<Item icon={VisibilityOffIcon} onPress={() => triage.set({ session: id, unread: true })}>
+					Mark unread
+				</Item>
+			) : null}
 			{away ? (
 				<Item icon={TaskAltIcon} onPress={() => triage.set({ session: id, settled: false, snoozedUntil: 0 })}>
 					{(kept?.snoozedUntil ?? 0) > Date.now() ? "Wake now" : "Unsettle"}

@@ -11,6 +11,7 @@
 import { join } from "node:path";
 import {
 	arr,
+	BACKGROUND_CONTEXT,
 	bool,
 	type Caller,
 	ChordError,
@@ -575,12 +576,7 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>): void {
 		}
 
 		/** Starts or restarts the periodic lease renewal interval for one active lease. */
-		function armLeaseRenewal(
-			machine: InstaboxMachineId,
-			cloudMachineId: string,
-			lease: ActiveLease,
-			ctx: Context,
-		): void {
+		function armLeaseRenewal(machine: InstaboxMachineId, cloudMachineId: string, lease: ActiveLease): void {
 			if (lease.renewalTimer !== undefined) clearInterval(lease.renewalTimer);
 			const intervalMs = leaseRenewalIntervalMs();
 			const timer = setInterval(() => {
@@ -589,7 +585,8 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>): void {
 					clearInterval(timer);
 					return;
 				}
-				void withClient(ctx, (client) =>
+				// Use BACKGROUND_CONTEXT so Vault API-key lookups still succeed after the originating RPC ctx finishes.
+				void withClient(BACKGROUND_CONTEXT, (client) =>
 					client.putActivityLease(cloudMachineId, lease.taskId, DEFAULT_LEASE_TTL_SECONDS),
 				).catch(() => {});
 			}, intervalMs);
@@ -1267,6 +1264,22 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>): void {
 						);
 					}
 
+					// If cached state claims "running" with no active leases, verify live cloud state first so an
+					// auto-suspended VM is detected and woken cleanly instead of wedging on stale cached state.
+					const existingLeases = activeLeases.get(machine);
+					if (
+						current.cloudState === "running" &&
+						cfg.launcherCommand.length === 0 &&
+						(existingLeases === undefined || existingLeases.size === 0)
+					) {
+						const live = await withClient(ctx, (client) =>
+							client.getMachine(current.cloudMachineId, ctx.abortSignal),
+						).catch(() => undefined);
+						if (live && live.state !== current.cloudState) {
+							current = await store.patchMachine({ thing: machine, patch: { cloudState: live.state } }, ctx);
+						}
+					}
+
 					// Single-flight wake: call `/start` for stopped or `/resume` for suspended (only if not already running!).
 					if (current.cloudState !== "running") {
 						const nextGen = current.generation + 1;
@@ -1314,7 +1327,7 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>): void {
 					if (prevLease?.renewalTimer !== undefined) clearInterval(prevLease.renewalTimer);
 					const nextLease: ActiveLease = { taskId, sessionId, toolName, acquiredAt: Date.now() };
 					leases.set(taskId, nextLease);
-					armLeaseRenewal(machine, current.cloudMachineId, nextLease, ctx);
+					armLeaseRenewal(machine, current.cloudMachineId, nextLease);
 
 					current = await store.patchMachine(
 						{

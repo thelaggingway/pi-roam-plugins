@@ -50,7 +50,7 @@ export type ProviderRuntimeConfig = {
 	readonly mcpServers?: import("./proposal-mcp.server.ts").ProposalMcpServerConfig[];
 	readonly apiKey?: string | undefined;
 	readonly githubToken?: string;
-	readonly local?: { bin?: string; check: () => void };
+	readonly local?: { bin?: string; check: () => void; grantId?: string; binding?: string };
 };
 
 export type DetectedAgentCallback = (
@@ -115,6 +115,8 @@ function visibleState(active: ActiveSession): AcpSessionState {
 type ActiveSession = {
 	readonly github: boolean;
 	readonly local: boolean;
+	readonly localGrantId?: string;
+	readonly localBinding?: string;
 	readonly thing: string;
 	readonly client: AcpClient;
 	acpSessionId: string;
@@ -735,7 +737,20 @@ export class AcpSupervisor {
 		images: readonly AcpImage[] = [],
 	): Promise<AcpSessionState> {
 		let active = this.#sessions.get(sessionThing);
-		if (provider.local && active && !active.client.closed) throw new Error("Local access requires a fresh process.");
+		if (active && !active.client.closed) {
+			if (provider.local) {
+				const canReuseWarmLocal =
+					active.local &&
+					active.localGrantId !== undefined &&
+					active.localGrantId === provider.local.grantId &&
+					active.localBinding === provider.local.binding &&
+					!provider.local.bin &&
+					!provider.githubToken;
+				if (!canReuseWarmLocal) throw new Error("Local access requires a fresh process.");
+			} else if (active.local) {
+				throw new Error("Isolated turn cannot reuse a local process.");
+			}
+		}
 		if (!active || active.client.closed) {
 			try {
 				active = await this.#spawnAndAttach(sessionThing, provider, currentState, assertAuthorized);
@@ -1203,6 +1218,8 @@ export class AcpSupervisor {
 		const active: ActiveSession = {
 			github: !!provider.githubToken,
 			local: !!provider.local,
+			...(provider.local?.grantId ? { localGrantId: provider.local.grantId } : {}),
+			...(provider.local?.binding ? { localBinding: provider.local.binding } : {}),
 			thing: sessionThing,
 			client: null as unknown as AcpClient,
 			acpSessionId: currentState.acpSessionId,

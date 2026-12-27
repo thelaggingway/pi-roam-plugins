@@ -51,7 +51,7 @@ import { ascendPlugin } from "./plugin.ts";
 import { pullCommand, pullsNamed, pullsRun } from "./pulls.ts";
 import { PullRecorder } from "./pulls-contract.ts";
 import { seedTitle, validSmart } from "./smart-policy.ts";
-import type { TitleIssue } from "./smart-title.ts";
+import { classifyWithLlm, type TitleIssue } from "./smart-title.ts";
 import { classifyWithProvider } from "./typesafe.worker.ts";
 
 const namespace = {
@@ -184,7 +184,7 @@ export default defineFacet((host, self) => {
 			const harness = scope.registry(SessionHarness);
 			const worker = scope.registry(WorkerRuntime);
 			return {
-				infer: async ({ choice, excerpt, rules, labelContext }, ctx) => {
+				infer: async ({ choice, labelChoice, excerpt, rules, labelContext }, ctx) => {
 					const open = harness.value;
 					if (!open || open.closing || worker.value.ending) return { ready: false };
 					await open.ready(ctx);
@@ -204,7 +204,11 @@ export default defineFacet((host, self) => {
 									.slice(0, 2000)
 									.toWellFormed()
 							: labelContext || excerpt;
-					const labels = cfg ? await classifyWithProvider(models, typed.value, conversation, cfg, ctx) : undefined;
+					let labels = cfg ? await classifyWithProvider(models, typed.value, conversation, cfg, ctx) : undefined;
+					const fallback = labelChoice ?? choice;
+					if (cfg && labels === undefined && fallback?.custom) {
+						labels = await classifyWithLlm(models, fallback, conversation, cfg, ctx.abortSignal);
+					}
 					return {
 						ready: true,
 						...(titleIssue ? { titleIssue } : {}),

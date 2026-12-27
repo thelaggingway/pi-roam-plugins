@@ -63,7 +63,9 @@ const policyAccess: Admit<typeof SessionAutoContinue, PiRoamPrincipal> = ({ sess
 		return self.derive(
 			[answer],
 			([given]): Admission<{ canConfigure: boolean }> =>
-				given === null ? deny("auto-continue: no access to this session") : allow({ canConfigure: true }),
+				given === null
+					? deny("auto-continue: no access to this session")
+					: allow({ canConfigure: given.ticks.includes("configure") }),
 		);
 	}
 	return constant(deny("auto-continue: unauthorized"));

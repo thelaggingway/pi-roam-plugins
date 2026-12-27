@@ -310,6 +310,19 @@ export default defineFacet((host) => {
 					name: task.ownerName || "Owner",
 				};
 
+				// Verify the task's creator is STILL an active Pi owner before launching under their principal.
+				const stillOwner = await rt.host.root(async (checkCtx) => {
+					const access = await checkCtx.get(OwnerAccess, { callerKey: callerKey(ownerPrincipal) });
+					try {
+						return access.owner.value === true;
+					} finally {
+						access.release();
+					}
+				}, ctx);
+				if (!stillOwner) {
+					throw forbidden("automations: owner access revoked for scheduled automation creator");
+				}
+
 				const result = await rt.host.root(
 					async (ownerCtx) => {
 						const things = await ownerCtx.get(Things, {});
@@ -706,10 +719,14 @@ export default defineFacet((host) => {
 			};
 
 			return {
-				tasks: store.tasks,
+				tasks: admitted.isOwner ? store.tasks : constant<AutomationRecord[]>([]),
 				canManage: constant(admitted.isOwner),
 				revision: store.revision,
 
+				listTasks: async (_args, ctx) => {
+					await authorizeAndResolveOwner(ctx);
+					return [...store.tasks.value];
+				},
 				create: async (input, ctx) => {
 					const ownerInfo = await authorizeAndResolveOwner(ctx);
 					return await store.create({ input, ownerPerson: ownerInfo.person, ownerName: ownerInfo.name }, ctx);

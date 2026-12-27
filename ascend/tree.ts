@@ -362,8 +362,12 @@ export function filterAcpSessions<
 	now = Date.now(),
 	triage?: ReadonlyMap<string, Triage>,
 	labelsOf?: ReadonlyMap<string, readonly string[]>,
+	thisDeviceMachineId?: string,
 ): T[] {
-	if (filter.vmOnly === true || filter.machines.length > 0) return [];
+	if (filter.vmOnly === true) return [];
+	if (filter.machines.length > 0 && (!thisDeviceMachineId || !filter.machines.includes(thisDeviceMachineId))) {
+		return [];
+	}
 	const words = filter.query.toLowerCase().split(/\s+/).filter(Boolean);
 	const wantsSettled = filter.statuses.includes("settled");
 	const matched = items.filter((item) => {
@@ -372,10 +376,13 @@ export function filterAcpSessions<
 			kept !== undefined &&
 			item.state === "quiet" &&
 			(kept.snoozedUntil > now || (kept.settledAt > 0 && (item.updatedAt ?? 0) <= kept.settledAt));
-		if (away && !wantsSettled) return false;
+		if (away && !wantsSettled && words.length === 0) return false;
 		if (filter.projects.length > 0 && (item.workspace === undefined || !filter.projects.includes(item.workspace)))
 			return false;
-		if (filter.groups.length > 0 && !filter.groups.includes(kept?.group ?? "")) return false;
+		if (filter.groups.length > 0) {
+			const groupKey = (kept?.group ?? "") === "" ? UNGROUPED_ID : kept!.group;
+			if (!filter.groups.includes(groupKey)) return false;
+		}
 		if (filter.labels.length > 0) {
 			const rowLabels = item.id === undefined ? [] : (labelsOf?.get(item.id) ?? []);
 			if (!filter.labels.some((wanted) => rowLabels.includes(wanted))) return false;
