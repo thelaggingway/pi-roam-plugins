@@ -24,7 +24,7 @@ export async function generateSmartTitle(
 	report?: (issue: TitleIssue) => void,
 ): Promise<string | undefined> {
 	if (abort?.aborted || !text.trim() || (!choice.custom && choice.model !== TITLE_MODEL)) return undefined;
-	const timeout = AbortSignal.timeout(15_000);
+	const timeout = AbortSignal.timeout(25_000);
 	const fail = (reason: TitleIssue) => {
 		report?.(timeout.aborted ? "timeout" : reason);
 		return undefined;
@@ -46,7 +46,7 @@ export async function generateSmartTitle(
 					systemPrompt: prompt,
 					messages: [{ role: "user", content: text.trim().slice(0, 4000), timestamp: Date.now() }],
 				},
-				{ signal, maxTokens: 512, cacheRetention: "none" },
+				{ signal, maxTokens: 1024, cacheRetention: "none" },
 			)
 			.result();
 		if (signal.aborted || reply.stopReason !== "stop")
@@ -56,7 +56,11 @@ export async function generateSmartTitle(
 			.map((part) => part.text)
 			.join("")
 			.trim()
-			.replace(/^["“`]|["”`]$/gu, "")
+			.replace(/^(?:title|标题)\s*[:：]\s*/iu, "")
+			.replace(/^#+\s*/u, "")
+			.replace(/^\*{1,2}([^*]+)\*{1,2}$/u, "$1")
+			.replace(/^["'“”‘’`]+|["'“”‘’`]+$/gu, "")
+			.replace(/[.。]+$/u, "")
 			.trim();
 		if (!title || title.length > 80 || /[\p{Cc}\p{Zl}\p{Zp}<>\u202a-\u202e\u2066-\u2069]/u.test(title))
 			return fail("invalid");

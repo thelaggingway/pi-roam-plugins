@@ -18,5 +18,7 @@ export const messages = ascendPlugin.messages({
 		cmdNextTab: "Ascend: Next tab",
 		cmdFocusSearch: "Ascend: Focus session search",
 		cmdOpenSettings: "Ascend: Open settings",
+		cmdCommandPalette: "Ascend: Open command palette",
+		cmdNextWaiting: "Ascend: Jump to next waiting session",
 	},
 });

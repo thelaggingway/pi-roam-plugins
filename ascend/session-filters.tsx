@@ -70,7 +70,7 @@ export function SessionFilters({ shell, compact = false }: Props & { readonly co
 		setFilter,
 		matched: { matchedSessions, now },
 	} = shell;
-	const by = look.sections ?? (look.byProject ? "project" : "none");
+	const by = look.sections ?? "project";
 	const popup = usePopup();
 	const open = popup.open;
 	const on = filtersOn(filter) + Number(filter.query.trim() !== "");
@@ -198,6 +198,13 @@ export function SessionFilters({ shell, compact = false }: Props & { readonly co
 			</Popover.Portal>
 		</Popover.Root>
 	);
+	const groupOptionsBar: readonly { readonly value: NonNullable<Look["sections"]>; readonly label: string }[] = [
+		{ value: "project", label: "Project" },
+		{ value: "environment", label: "Env" },
+		{ value: "date", label: "Date" },
+		{ value: "none", label: "Recent" },
+		...(triage.groups.length > 0 || by === "group" ? [{ value: "group" as const, label: "Group" }] : []),
+	];
 	return (
 		<>
 			{compact ? (
@@ -208,6 +215,19 @@ export function SessionFilters({ shell, compact = false }: Props & { readonly co
 						{search}
 						{trigger}
 					</div>
+					<fieldset aria-label="Group sessions by" className={styles.groupBar} data-ascend-group-bar="">
+						{groupOptionsBar.map((opt) => (
+							<button
+								aria-pressed={by === opt.value}
+								data-ascend-group-by={opt.value}
+								key={opt.value}
+								onClick={() => shell.setLook({ sections: opt.value })}
+								type="button"
+							>
+								{opt.label}
+							</button>
+						))}
+					</fieldset>
 					{saved}
 					{!open && bulkSettle ? (
 						<ActiveChips
@@ -658,9 +678,11 @@ function Filters({
 					onChange={(event) => setLook({ sections: event.currentTarget.value as typeof by })}
 					value={by}
 				>
-					<option value="none">Newest first</option>
 					<option value="project">By project</option>
-					<option value="group">By group</option>
+					<option value="environment">By environment</option>
+					<option value="date">By date</option>
+					<option value="none">Newest first</option>
+					{triage.groups.length > 0 || by === "group" ? <option value="group">By group</option> : null}
 				</select>
 			</label>
 

@@ -3,6 +3,7 @@ import type { EpochMs, SessionId, ThingId, WorkspaceId } from "@earendil-works/p
 import { ThisDevice } from "@earendil-works/pi-roam/v1/environments";
 import {
 	ChevronRightIcon,
+	ComputerIcon,
 	ContextMenu,
 	ErrorLine,
 	KeepIcon,
@@ -12,6 +13,7 @@ import {
 	usePageSlot,
 	usePopup,
 	usePreHold,
+	useTargetNames,
 	useThings,
 	useWorkspace,
 } from "@earendil-works/pi-roam/v1/web";
@@ -31,6 +33,7 @@ import { SessionFilters } from "./session-filters.tsx";
 import { AcpSessionItems, QuickActions, SessionItems } from "./session-menu.tsx";
 import type { Shell } from "./shell.tsx";
 import {
+	dateBucketOf,
 	type Filter,
 	filterAcpSessions,
 	filtersOn,
@@ -39,6 +42,7 @@ import {
 	NO_FILTER,
 	type Node,
 	resolveTimeWindowMs,
+	type SectionMode,
 	sectionsOf,
 } from "./tree.ts";
 
@@ -156,14 +160,41 @@ export function SessionList({ shell, grouped }: Props & { grouped: ReadonlySet<s
 		sessions,
 		acpSessions,
 		triage,
+		agents,
+		fleet,
 		look,
 		filter,
 		setFilter,
+		go,
 		matched: { matches, matchedSessions: allPi, visibleAcp: allAcp, now },
 	} = shell;
+	const preHold = usePreHold();
 	const more = useAction();
-	const by = look.sections ?? (look.byProject ? "project" : "none");
+	const by: SectionMode = look.sections ?? "project";
 	const on = filtersOn(filter);
+	const thisDeviceList = useThings(shell.pi, { kind: ThisDevice });
+	const thisDeviceId =
+		thisDeviceList.kind === "ready" ? (thisDeviceList.rows[0]?.thing as string | undefined) : undefined;
+	const machineIds = useMemo(
+		() => [...new Set([...agents.values()].flatMap(({ machine }) => machine ?? []))],
+		[agents],
+	);
+	const machineNames = useTargetNames(
+		useMemo(() => ({ workspaces: [], things: machineIds as never[] }), [machineIds]),
+	);
+	const fleetByMachine = useMemo(
+		() => new Map<string, Shell["fleet"]["boxes"][number]>(fleet.boxes.map((box) => [box.id as string, box])),
+		[fleet.boxes],
+	);
+	const machineLabelOf = useMemo(
+		() => (machineId: string | undefined) => {
+			if (!machineId || machineId === thisDeviceId) return "Host";
+			const vm = fleetByMachine.get(machineId);
+			if (vm !== undefined) return `VM · ${vm.name}`;
+			return machineNames.things.get(machineId as never)?.name ?? "Remote host";
+		},
+		[thisDeviceId, fleetByMachine, machineNames.things],
+	);
 	// Search and explicit filters always find grouped workers; never conceal pending prompts or failures.
 	const hide = on === 0 && !filter.query.trim() && grouped.size > 0;
 	const matchedSessions = useMemo(
@@ -178,8 +209,18 @@ export function SessionList({ shell, grouped }: Props & { grouped: ReadonlySet<s
 		[hide, allAcp, grouped],
 	);
 	const sections = useMemo(
-		() => sectionsOf({ ...matches, by, groups: triage.groups }, matchedSessions),
-		[matches, by, triage.groups, matchedSessions],
+		() =>
+			sectionsOf(
+				{
+					...matches,
+					machineOf: (id) => agents.get(id)?.machine,
+					machineLabelOf,
+					by,
+					groups: triage.groups,
+				},
+				matchedSessions,
+			),
+		[matches, agents, machineLabelOf, by, triage.groups, matchedSessions],
 	);
 	const unifiedSections = useMemo((): UnifiedSection[] => {
 		const map = new Map<string, { title: string; entries: UnifiedEntry[] }>();
@@ -190,20 +231,32 @@ export function SessionList({ shell, grouped }: Props & { grouped: ReadonlySet<s
 			});
 		}
 		const groupOf = new Map(triage.groups.map((g) => [g.id, g]));
+		const promoteAttention = filter.statuses.length === 0;
 		for (const item of visibleAcp) {
 			const id = item.id as unknown as SessionId;
 			const kept = triage.of.get(id);
+			const state = acpStatusToState(item.status);
 			let key: string;
 			let title: string;
 			if (kept?.pinned === true) {
 				key = "pinned";
 				title = "Pinned";
-			} else if (item.status === "running") {
+			} else if (promoteAttention && (state === "waiting" || state === "failed")) {
+				key = "needs";
+				title = "Needs you";
+			} else if (state === "working") {
 				key = "working";
 				title = "Working";
 			} else if (by === "none") {
 				key = "rest";
 				title = "Recent";
+			} else if (by === "date") {
+				const bucket = dateBucketOf(item.updatedAt, now);
+				key = bucket.key;
+				title = bucket.title;
+			} else if (by === "environment") {
+				key = `env:${thisDeviceId ?? "local"}`;
+				title = "Host";
 			} else if (by === "project") {
 				key = `project:${item.workspace}`;
 				title = item.workspace === shell.pi ? "No project" : item.projectName || "Project";
@@ -219,15 +272,25 @@ export function SessionList({ shell, grouped }: Props & { grouped: ReadonlySet<s
 			}
 			bucket.entries.push({ kind: "acp", item, at: item.updatedAt });
 		}
-		const hasPinnedOrWorking = map.has("pinned") || map.has("working");
+		const hasTop = map.has("needs") || map.has("pinned") || map.has("working");
 		const restBucket = map.get("rest");
-		if (restBucket) restBucket.title = hasPinnedOrWorking ? "Recent" : "";
+		if (restBucket) restBucket.title = hasTop ? "Recent" : "";
 
-		const orderedKeys = [
-			...(map.has("pinned") ? ["pinned"] : []),
-			...(map.has("working") ? ["working"] : []),
-			...[...map.keys()].filter((k) => k !== "pinned" && k !== "working"),
-		];
+		const priority = ["needs", "pinned", "working"];
+		const dateOrder = ["date:today", "date:yesterday", "date:week", "date:older"];
+		const remaining = [...map.keys()].filter((k) => !priority.includes(k));
+		if (by === "date") {
+			remaining.sort((a, b) => dateOrder.indexOf(a) - dateOrder.indexOf(b));
+		} else if (by === "project") {
+			remaining.sort((a, b) => {
+				const ta = map.get(a)?.title ?? "";
+				const tb = map.get(b)?.title ?? "";
+				if (ta === "No project" && tb !== "No project") return 1;
+				if (tb === "No project" && ta !== "No project") return -1;
+				return 0;
+			});
+		}
+		const orderedKeys = [...priority.filter((k) => map.has(k)), ...remaining];
 		return orderedKeys
 			.map((key) => {
 				const bucket = map.get(key)!;
@@ -235,7 +298,7 @@ export function SessionList({ shell, grouped }: Props & { grouped: ReadonlySet<s
 				return { key, title: bucket.title, entries: bucket.entries };
 			})
 			.filter((section) => section.entries.length > 0);
-	}, [sections, visibleAcp, triage.groups, triage.of, by, shell.pi]);
+	}, [sections, visibleAcp, triage.groups, triage.of, by, shell.pi, filter.statuses.length, now, thisDeviceId]);
 	const settledRows = useMemo(
 		() => sessions.rows.filter((session) => isAway(session, triage.of.get(session.id), now)),
 		[sessions.rows, triage.of, now],
@@ -243,6 +306,25 @@ export function SessionList({ shell, grouped }: Props & { grouped: ReadonlySet<s
 	const settledAcp = useMemo(
 		() => acpSessions.filter((item) => isAcpAway(item, triage.of.get(item.id), now)),
 		[acpSessions, triage.of, now],
+	);
+	const liveWaitingPi = useMemo(
+		() => sessions.rows.filter((s) => s.state === "waiting" || s.state === "failed"),
+		[sessions.rows],
+	);
+	const liveWaitingAcp = useMemo(
+		() =>
+			acpSessions.filter((item) => {
+				const s = acpStatusToState(item.status);
+				return s === "waiting" || s === "failed";
+			}),
+		[acpSessions],
+	);
+	const liveWaitingCount = liveWaitingPi.length + liveWaitingAcp.length;
+	const liveWorkingCount = useMemo(
+		() =>
+			sessions.rows.filter((s) => s.state === "working").length +
+			acpSessions.filter((item) => item.status === "running").length,
+		[sessions.rows, acpSessions],
 	);
 	const loadMore = sessions.more;
 	const showBottomBuckets = on === 0 && filter.query.trim() === "";
@@ -252,6 +334,47 @@ export function SessionList({ shell, grouped }: Props & { grouped: ReadonlySet<s
 	return (
 		<section aria-label="Sessions" className={styles.sessions} data-compact={look.compact ? "" : undefined}>
 			<SessionFilters shell={shell} />
+			{liveWaitingCount > 0 || liveWorkingCount > 0 ? (
+				<div className={styles.pulseStrip} data-ascend-pulse="">
+					{liveWaitingCount > 0 ? (
+						<button
+							className={styles.pulseWait}
+							onPointerDown={(event) => {
+								if (event.button === 0 && liveWaitingPi[0]) {
+									prepareSession(preHold, liveWaitingPi[0].id, liveWaitingPi[0].row);
+								}
+							}}
+							onClick={() => {
+								if (liveWaitingPi[0]) go(sessionSpot(liveWaitingPi[0].id));
+								else if (liveWaitingAcp[0]) go(acpSpot(liveWaitingAcp[0].id, liveWaitingAcp[0].workspace));
+							}}
+							title="Jump to next session waiting on you (Alt+J)"
+							type="button"
+						>
+							<i className={styles.pulseDot} data-tone="wait" />
+							{liveWaitingCount} need you
+						</button>
+					) : null}
+					{liveWorkingCount > 0 ? (
+						<button
+							aria-pressed={filter.statuses.length === 1 && filter.statuses[0] === "working"}
+							className={styles.pulseWork}
+							onClick={() =>
+								setFilter({
+									...filter,
+									statuses:
+										filter.statuses.length === 1 && filter.statuses[0] === "working" ? [] : ["working"],
+								})
+							}
+							title="Filter to working sessions"
+							type="button"
+						>
+							<i className={styles.pulseDot} data-tone="live" />
+							{liveWorkingCount} working
+						</button>
+					) : null}
+				</div>
+			) : null}
 			{filter.statuses.length === 1 && filter.statuses[0] === "archived" ? (
 				<Archived filter={filter} pi={shell.pi} />
 			) : (
@@ -260,11 +383,15 @@ export function SessionList({ shell, grouped }: Props & { grouped: ReadonlySet<s
 						<div className={styles.rows}>
 							{unifiedSections.map(({ key, title, entries }) => (
 								<SessionSection
+									by={by}
 									entries={entries}
+									fleetByMachine={fleetByMachine}
 									key={key}
+									machineLabelOf={machineLabelOf}
 									now={now}
 									sectionKey={key}
 									shell={shell}
+									thisDeviceId={thisDeviceId}
 									title={title}
 								/>
 							))}
@@ -317,9 +444,11 @@ function AcpRow({
 	item,
 	shell,
 	away = false,
+	by,
 }: Props & {
 	readonly item: AcpSessionItem;
 	readonly away?: boolean;
+	readonly by?: SectionMode;
 }) {
 	const current = shownAcp(shell.spot, shell.pi);
 	const active = current?.thing === item.id;
@@ -331,8 +460,8 @@ function AcpRow({
 	const until = kept?.snoozedUntil ?? 0;
 	const snoozed = until > Date.now();
 	const group = triage.groups.find((one) => one.id === kept?.group);
-	const rowLabels = triage.labelsOf.get(id) ?? [];
-	const project = item.workspace !== shell.pi ? leadingEmoji(item.projectName) : undefined;
+	const showProject = by !== "project" && item.workspace !== shell.pi;
+	const project = showProject ? leadingEmoji(item.projectName) : undefined;
 	return (
 		<div className={styles.line}>
 			<button
@@ -352,7 +481,12 @@ function AcpRow({
 						{kept?.pinned === true ? <KeepIcon /> : null} {item.name}
 					</span>
 					<small>
-						{group === undefined ? null : (
+						{state === "waiting" || state === "failed" ? (
+							<span className={styles.rowCue} data-tone={state === "failed" ? "fail" : "wait"}>
+								{state === "failed" ? "Failed" : "Needs you"}
+							</span>
+						) : null}
+						{group === undefined || by === "group" ? null : (
 							<>
 								<i className={styles.groupDot} data-color={group.color} /> {group.name} ·{" "}
 							</>
@@ -367,18 +501,7 @@ function AcpRow({
 							<SmartToyIcon />
 							{label}
 						</span>
-						{item.model === "" ? "" : ` · ${item.model}`}
 					</small>
-					{rowLabels.length > 0 ? (
-						<span className={styles.labelPills}>
-							{rowLabels.slice(0, 3).map((tag) => (
-								<span className={styles.labelChip} key={tag}>
-									#{tag}
-								</span>
-							))}
-							{rowLabels.length > 3 ? <span className={styles.labelChip}>+{rowLabels.length - 3}</span> : null}
-						</span>
-					) : null}
 				</span>
 				{snoozed ? (
 					<time>{`till ${CLOCK.format(until)}`}</time>
@@ -476,15 +599,26 @@ function SessionSection({
 	entries,
 	shell,
 	now,
+	by,
+	thisDeviceId,
+	fleetByMachine,
+	machineLabelOf,
 }: Props & {
 	readonly title: string;
 	readonly sectionKey: string;
 	readonly entries: readonly UnifiedEntry[];
 	readonly now: number;
+	readonly by: SectionMode;
+	readonly thisDeviceId: string | undefined;
+	readonly fleetByMachine: ReadonlyMap<string, Shell["fleet"]["boxes"][number]>;
+	readonly machineLabelOf: (machineId: string | undefined) => string;
 }) {
 	const [open, setOpen] = usePageSlot(SectionOpen, sectionKey);
 	const project = sectionKey.startsWith("project:") ? leadingEmoji(title) : undefined;
-	const category = sectionKey === "pinned" || sectionKey === "working" ? sectionKey : "group";
+	const category =
+		sectionKey === "needs" || sectionKey === "pinned" || sectionKey === "working" ? sectionKey : "group";
+	const envId = sectionKey.startsWith("env:") ? sectionKey.slice(4) : undefined;
+	const envBox = envId ? fleetByMachine.get(envId) : undefined;
 	return (
 		<>
 			{title === "" ? null : (
@@ -497,6 +631,12 @@ function SessionSection({
 				>
 					<ChevronRightIcon />
 					{project?.badge ? <span>{project.badge}</span> : null}
+					{envBox !== undefined ? (
+						<i
+							className={styles.envDot}
+							data-state={envBox.cloudState === "running" || envBox.status === "ready" ? "live" : "paused"}
+						/>
+					) : null}
 					<span className={styles.grow}>{project?.label ?? title}</span>
 					<span className={styles.groupCount}>{entries.length}</span>
 				</button>
@@ -504,9 +644,18 @@ function SessionSection({
 			{open || title === ""
 				? entries.map((entry) =>
 						entry.kind === "pi" ? (
-							<Tree key={entry.node.session.id} node={entry.node} now={now} shell={shell} />
+							<Tree
+								by={by}
+								fleetByMachine={fleetByMachine}
+								key={entry.node.session.id}
+								machineLabelOf={machineLabelOf}
+								node={entry.node}
+								now={now}
+								shell={shell}
+								thisDeviceId={thisDeviceId}
+							/>
 						) : (
-							<AcpRow item={entry.item} key={entry.item.id} shell={shell} />
+							<AcpRow by={by} item={entry.item} key={entry.item.id} shell={shell} />
 						),
 					)
 				: null}
@@ -519,7 +668,18 @@ function Tree({
 	node: { session, children },
 	shell,
 	now,
-}: Props & { readonly node: Node<Session>; readonly now: number }) {
+	by,
+	thisDeviceId,
+	fleetByMachine,
+	machineLabelOf,
+}: Props & {
+	readonly node: Node<Session>;
+	readonly now: number;
+	readonly by?: SectionMode;
+	readonly thisDeviceId?: string;
+	readonly fleetByMachine?: ReadonlyMap<string, Shell["fleet"]["boxes"][number]>;
+	readonly machineLabelOf?: (machineId: string | undefined) => string;
+}) {
 	const { agents, spot, triage } = shell;
 	const helpers = agents.get(session.id)?.helpers ?? [];
 	const [pressed, setPressed] = useState<boolean>();
@@ -530,6 +690,8 @@ function Tree({
 		<>
 			<Row
 				away={isAway(session, triage.of.get(session.id), now)}
+				by={by}
+				fleetByMachine={fleetByMachine}
 				fold={
 					count === 0 ? undefined : (
 						<button
@@ -543,15 +705,25 @@ function Tree({
 						</button>
 					)
 				}
+				machineLabelOf={machineLabelOf}
 				session={session}
 				shell={shell}
+				thisDeviceId={thisDeviceId}
 			/>
 			{open && count > 0 ? (
 				<div className={styles.below}>
 					<Helpers helpers={helpers} session={session} shell={shell} />
 					{children.map((child) => (
 						<div key={child.id}>
-							<Row away={isAway(child, triage.of.get(child.id), now)} session={child} shell={shell} />
+							<Row
+								away={isAway(child, triage.of.get(child.id), now)}
+								by={by}
+								fleetByMachine={fleetByMachine}
+								machineLabelOf={machineLabelOf}
+								session={child}
+								shell={shell}
+								thisDeviceId={thisDeviceId}
+							/>
 							<Helpers helpers={agents.get(child.id)?.helpers ?? []} session={child} shell={shell} />
 						</div>
 					))}
@@ -596,18 +768,31 @@ export function Row({
 	end,
 	fold,
 	away = false,
+	by,
+	thisDeviceId,
+	fleetByMachine,
+	machineLabelOf,
 }: Props & {
 	readonly session: Session;
 	readonly end?: ReactNode;
 	readonly fold?: ReactNode;
 	readonly away?: boolean;
+	readonly by?: SectionMode;
+	readonly thisDeviceId?: string;
+	readonly fleetByMachine?: ReadonlyMap<string, Shell["fleet"]["boxes"][number]>;
+	readonly machineLabelOf?: (machineId: string | undefined) => string;
 }) {
 	const { id, row } = session;
-	const { triage } = shell;
+	const { triage, agents } = shell;
 	const preHold = usePreHold();
 	const kept = triage.of.get(id);
 	const until = kept?.snoozedUntil ?? 0;
 	const snoozed = until > Date.now();
+	const machineId = agents.get(id)?.machine;
+	const isRemote = machineId !== undefined && machineId !== thisDeviceId;
+	const envBox = machineId ? fleetByMachine?.get(machineId) : undefined;
+	const envName = isRemote ? (machineLabelOf ? machineLabelOf(machineId) : envBox?.name) : undefined;
+	const envLive = envBox ? envBox.cloudState === "running" || envBox.status === "ready" : undefined;
 	return (
 		<div className={styles.line}>
 			{fold}
@@ -623,7 +808,16 @@ export function Row({
 				}}
 				type="button"
 			>
-				<RowContents session={session} triage={triage} until={snoozed ? until : 0} end={end} />
+				<RowContents
+					by={by}
+					end={end}
+					envLive={envLive}
+					envName={envName}
+					pi={shell.pi}
+					session={session}
+					triage={triage}
+					until={snoozed ? until : 0}
+				/>
 			</button>
 			<QuickActions
 				id={id}
@@ -637,19 +831,33 @@ export function Row({
 	);
 }
 
-// The outer button tracks the route. Other sessions keep their marks, names, labels and timers.
+// The outer button tracks the route. Other sessions keep their marks, names, environment cues and timers.
 const RowContents = memo(function RowContents({
+	pi,
 	session,
 	triage,
 	until,
 	end,
-}: Pick<Shell, "triage"> & { readonly session: Session; readonly until: number; readonly end: ReactNode }) {
-	const { id, name, projectName, at, row } = session;
-	const project = leadingEmoji(projectName);
+	by,
+	envName,
+	envLive,
+}: Pick<Shell, "pi" | "triage"> & {
+	readonly session: Session;
+	readonly until: number;
+	readonly end: ReactNode;
+	readonly by?: SectionMode;
+	readonly envName?: string;
+	readonly envLive?: boolean;
+}) {
+	const { id, name, project: projectId, projectName, at, row, state } = session;
+	const hasProject = by !== "project" && projectId !== pi && projectName !== "" && projectName !== "No project";
+	const project = hasProject ? leadingEmoji(projectName) : undefined;
 	const kept = triage.of.get(id);
-	const badge = session.state === "quiet" && !kept?.unread ? project.badge : undefined;
-	const group = triage.groups.find((one) => one.id === kept?.group);
-	const rowLabels = triage.labelsOf.get(id) ?? [];
+	const badge = state === "quiet" && !kept?.unread ? project?.badge : undefined;
+	const group = by !== "group" ? triage.groups.find((one) => one.id === kept?.group) : undefined;
+	const showEnv = by !== "environment" && envName !== undefined && envName !== "";
+	const showCue = state === "waiting" || state === "failed";
+	const showMeta = showCue || group !== undefined || hasProject || showEnv;
 	return (
 		<>
 			<span className={styles.mark} data-badge={badge ? "" : undefined}>
@@ -658,29 +866,36 @@ const RowContents = memo(function RowContents({
 				) : (
 					<SessionMark
 						reason={reasonOf(row)}
-						status={kept?.unread === true && session.state === "quiet" ? "unread" : markOf(row)}
+						status={kept?.unread === true && state === "quiet" ? "unread" : markOf(row)}
 					/>
 				)}
 			</span>
 			<span className={styles.names}>
 				<span>{name}</span>
-				<small>
-					{group === undefined ? null : (
-						<>
-							<i className={styles.groupDot} data-color={group.color} /> {group.name} ·{" "}
-						</>
-					)}
-					{badge ? project.label : projectName}
-				</small>
-				{rowLabels.length > 0 ? (
-					<span className={styles.labelPills}>
-						{rowLabels.slice(0, 3).map((label) => (
-							<span className={styles.labelChip} key={label}>
-								#{label}
+				{showMeta ? (
+					<small className={styles.rowMeta}>
+						{showCue ? (
+							<span className={styles.rowCue} data-tone={state === "failed" ? "fail" : "wait"}>
+								{state === "failed" ? "Failed" : "Needs you"}
 							</span>
-						))}
-						{rowLabels.length > 3 ? <span className={styles.labelChip}>+{rowLabels.length - 3}</span> : null}
-					</span>
+						) : null}
+						{group === undefined ? null : (
+							<span>
+								<i className={styles.groupDot} data-color={group.color} /> {group.name}
+							</span>
+						)}
+						{hasProject ? <span>{badge ? project?.label : projectName}</span> : null}
+						{showEnv ? (
+							<span className={styles.envTag} title={`Environment: ${envName}`}>
+								{envLive !== undefined ? (
+									<i className={styles.envDot} data-state={envLive ? "live" : "paused"} />
+								) : (
+									<ComputerIcon />
+								)}
+								{envName}
+							</span>
+						) : null}
+					</small>
 				) : null}
 			</span>
 			{end}

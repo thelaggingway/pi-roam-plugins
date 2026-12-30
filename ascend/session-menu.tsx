@@ -1,10 +1,12 @@
 // What a person does to a session, in one menu: right click on its row, or ⋯ by its name. Pi's own acts stand only
 // where the reader may do them; the rest is theirs alone (`MyTriage`).
 
-import type { SessionId } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT, type SessionId } from "@earendil-works/pi-roam/v1";
+import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import {
 	AddIcon,
 	ArchiveIcon,
+	AutoAwesomeIcon,
 	CallSplitIcon,
 	CheckIcon,
 	ChevronLeftIcon,
@@ -27,11 +29,14 @@ import {
 	SubdirectoryArrowRightIcon,
 	TaskAltIcon,
 	UndoIcon,
+	useLinks,
 	usePopup,
+	useRegistry,
 	useWorkspace,
 	ViewAgendaIcon,
 	VisibilityOffIcon,
 } from "@earendil-works/pi-roam/v1/web";
+import { CodingRailActions, type RailRow } from "@earendil-works/pi-roam/v1/web/coding";
 import { usePlaceActs } from "@earendil-works/pi-roam/v1/web/sessions";
 import { type ComponentType, memo, type ReactNode, useState } from "react";
 import { useArchive } from "../shared/sessions/archive.ts";
@@ -59,6 +64,16 @@ export function SessionItems({ shell, session }: { readonly shell: Shell; readon
 	const { triage, sessions, go, spot, ask } = shell;
 	const [page, setPage] = useState<"main" | "group" | "labels" | "snooze" | "nest">("main");
 	const acts = usePlaceActs(session.id);
+	const links = useLinks();
+	const railActions = useRegistry(CodingRailActions) ?? [];
+	const railRow: RailRow = {
+		kind: "workspace",
+		workspace: session.id,
+		workspaceKind: SessionWorkspace.name,
+		name: session.name,
+		parent: session.project,
+	} as unknown as RailRow;
+	const extraActions = railActions.filter((action) => action.appliesTo === undefined || action.appliesTo(railRow));
 	const { archive } = useArchive(session);
 	const { id } = session;
 	const kept = triage.of.get(id);
@@ -248,6 +263,24 @@ export function SessionItems({ shell, session }: { readonly shell: Shell; readon
 					Rename…
 				</Item>
 			) : null}
+			{extraActions.map((action) => {
+				const rawTitle = action.title as unknown as { readonly fallback?: unknown };
+				const label =
+					typeof action.title === "string"
+						? action.title
+						: typeof rawTitle?.fallback === "string"
+							? rawTitle.fallback
+							: (action.id.split(".").at(-1) ?? "Action");
+				return (
+					<Item
+						icon={action.icon ?? AutoAwesomeIcon}
+						key={action.id}
+						onPress={() => void action.run(railRow, BACKGROUND_CONTEXT, links).catch(() => {})}
+					>
+						{label}
+					</Item>
+				);
+			})}
 			<Item icon={ComputerIcon} onPress={() => ask({ kind: "move", session: id })}>
 				Machine and folder…
 			</Item>

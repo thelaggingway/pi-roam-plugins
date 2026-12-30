@@ -492,16 +492,23 @@ function Session({
 					event.stopPropagation();
 			}}
 		>
-			<SessionSheet
-				session={session}
-				{...(operate ? { operate } : {})}
-				controlAction={controlAction}
-				offered={offered}
-				applyPreset={applyPreset}
-				busy={busy}
-				reading={reading}
-				offline={offline}
-			/>
+			<div className={styles.sessionTopBar}>
+				<SessionSheet
+					session={session}
+					{...(operate ? { operate } : {})}
+					controlAction={controlAction}
+					offered={offered}
+					applyPreset={applyPreset}
+					busy={busy}
+					reading={reading}
+					offline={offline}
+				/>
+				{session.folder ? (
+					<span className={styles.sessionFolderHint} title={session.folder}>
+						{session.folder}
+					</span>
+				) : null}
+			</div>
 			{operate && session.harness !== "custom" && (
 				<Delegates operate={operate} offline={offline} running={queueMode} folder={session.folder} />
 			)}
@@ -769,14 +776,17 @@ function Session({
 					</output>
 				)}
 			{localMode && operate && (
-				<section className={styles.approvalBar} data-acp-thread-local="">
-					<strong>Local tools on · this thread</strong>
-					<span>
-						Owner sends only · queued messages are isolated
-						{localMode.names.length ? ` · MCP: ${localMode.names.join(", ")}` : ""}
+				<section className={styles.localActiveBar} data-acp-thread-local="">
+					<span className={styles.localActiveMeta}>
+						<i aria-hidden="true" className={styles.localActiveDot} />
+						<strong>Local tools</strong>
+						<span className={styles.muted}>
+							Owner sends only
+							{localMode.names.length ? ` · MCP: ${localMode.names.join(", ")}` : ""}
+						</span>
 					</span>
 					<button
-						className={styles.action}
+						className={styles.localTurnOff}
 						type="button"
 						disabled={localAction.pending || offline}
 						onClick={async () => {
@@ -784,7 +794,7 @@ function Session({
 							if (r.kind === "failed") setNotice(r.error);
 						}}
 					>
-						{busy ? "Turn off and stop local work" : "Turn off"}
+						{busy ? "Turn off & stop" : "Turn off"}
 					</button>
 				</section>
 			)}
@@ -1227,16 +1237,17 @@ function Session({
 								type="button"
 								className={styles.action}
 								data-acp-share=""
+								title="Share thread (Viewer can stop)"
 								onClick={() => {
 									setSharing(true);
 									setExtras(false);
 								}}
 							>
-								Share thread (Viewer can stop)
+								Share
 							</button>
 							{!reading && <BrowseContext workspace={workspace} surface="acp" insert={insertReference} />}
 							<button type="button" className={styles.action} disabled={reading || github} onClick={pasteText}>
-								Paste text
+								Paste
 							</button>
 							<button
 								type="button"
@@ -1250,7 +1261,7 @@ function Session({
 						</div>
 					)}
 					<ErrorLine text={controlAction.error ?? promptAction.error} />
-					<div className={styles.row}>
+					<div className={styles.sendGroup}>
 						{stop !== undefined &&
 						(session.status === "running" ||
 							session.status === "waiting_permission" ||

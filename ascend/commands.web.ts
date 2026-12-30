@@ -3,6 +3,7 @@
 
 import {
 	AddIcon,
+	BoltIcon,
 	ChevronLeftIcon,
 	ChevronRightIcon,
 	CloseIcon,
@@ -79,6 +80,20 @@ export const OpenSettingsCommand: Command = {
 	keys: ["alt+,"],
 };
 
+export const CommandPaletteCommand: Command = {
+	id: ascendPlugin.id("command-palette"),
+	title: messages.message("cmdCommandPalette"),
+	icon: SearchIcon,
+	keys: ["alt+k"],
+};
+
+export const NextWaitingCommand: Command = {
+	id: ascendPlugin.id("next-waiting"),
+	title: messages.message("cmdNextWaiting"),
+	icon: BoltIcon,
+	keys: ["alt+j"],
+};
+
 export const ASCEND_COMMANDS: readonly Command[] = [
 	OpenHomeCommand,
 	NewSessionCommand,
@@ -89,4 +104,6 @@ export const ASCEND_COMMANDS: readonly Command[] = [
 	NextTabCommand,
 	FocusSearchCommand,
 	OpenSettingsCommand,
+	CommandPaletteCommand,
+	NextWaitingCommand,
 ];

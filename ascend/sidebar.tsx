@@ -1,28 +1,32 @@
-// Ascend's single streamlined sidebar (Ridge): brand + top-left `+` Create menu (Session, ACP Session, Project, Group),
-// primary daily views (Home + Feed with waiting badge), unified session list (Pi + ACP), and Settings foot.
+// Ascend's lean sidebar: brand + top-left `+` Create menu, compact daily view strip, collapsible filters +
+// unified session list (Pi + ACP), and a sleek status + resources + Settings foot (replacing the bottom status bar).
 
 import { mayMake } from "@earendil-works/pi-roam/v1";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
 import {
 	AddIcon,
-	ChevronRightIcon,
-	ExpandMoreIcon,
+	ComputerIcon,
 	FolderIcon,
 	homePath,
 	LayersIcon,
+	PageConnection,
 	PiMark,
 	Popover,
 	SettingsIcon,
 	SmartToyIcon,
+	useAction,
 	usePopup,
+	usePreHold,
+	useRegistry,
 	useWorkspace,
 } from "@earendil-works/pi-roam/v1/web";
-import { useState } from "react";
 import { AcpSessionKind } from "../acp/contract.ts";
+import { prepareSession } from "../shared/sessions/ahead.ts";
 import { acpStatusToState } from "./acp-sessions.tsx";
 import styles from "./ascend.module.css";
 import { AscendApp } from "./contract.ts";
-import { ALL_SETTINGS, HOME } from "./route.ts";
+import { HostResourcesButton } from "./host-resources.tsx";
+import { ALL_SETTINGS, acpSpot, HOME, sessionSpot } from "./route.ts";
 import { SessionList } from "./session-list.tsx";
 import type { Shell } from "./shell.tsx";
 
@@ -34,7 +38,6 @@ export function Sidebar({ shell, hidden }: Props & { readonly hidden?: boolean }
 			<div className={styles.panel}>
 				<Brand shell={shell} />
 				<ViewList shell={shell} />
-				<hr />
 				<GroupedList shell={shell} />
 				<Foot shell={shell} />
 			</div>
@@ -66,8 +69,8 @@ function Brand({ shell }: Props) {
 					shell.go(HOME);
 				}}
 			>
-				<PiMark size={20} />
-				<strong>Pi</strong> Ascend
+				<PiMark size={18} />
+				<span>Ascend</span>
 			</a>
 			<CreateMenu shell={shell} side="bottom" triggerClass={styles.createTrigger} />
 		</div>
@@ -138,76 +141,185 @@ function useWaiting({ sessions, acpSessions }: Shell): number {
 	return piWaiting + acpWaiting;
 }
 
-/** Primary daily views (Home, Feed, Swarm) plus a collapsible "More views" dropdown for additional enabled views. */
+/** Compact primary navigation strip (Home, Feed, Swarm, Projects); all secondary views live in the Views directory. */
 function ViewList({ shell }: Props) {
 	const { views, spot, go } = shell;
-	const [moreOpen, setMoreOpen] = useState(false);
 	const waiting = useWaiting(shell);
 	const hasFeed = views.some((v) => v.id === "feed");
 	const badgeView = hasFeed ? "feed" : "home";
 	const primaryViews = views.filter((view) => view.primary === true);
-	const extraViews = views.filter((view) => view.primary !== true);
-	const activeExtra = extraViews.find((view) => view.id === spot.view);
-	const renderView = ({ id, label, description, icon: Icon, hue }: (typeof views)[number]) => (
-		<button
-			aria-current={id === spot.view ? "page" : undefined}
-			className={styles.view}
-			data-ascend-view={id}
-			key={id}
-			onClick={() => go({ view: id, piece: [] })}
-			title={description}
-			type="button"
-		>
-			<span className={styles.viewIcon} style={{ color: id === spot.view ? undefined : hue }}>
-				<Icon />
-			</span>
-			<span className={styles.grow}>{label}</span>
-			{id === badgeView && waiting > 0 ? <b className={styles.badge}>{waiting}</b> : null}
-		</button>
-	);
 	return (
-		<nav aria-label="Views" className={styles.views}>
-			{primaryViews.map(renderView)}
-			{extraViews.length > 0 ? (
-				<>
-					<button
-						aria-expanded={moreOpen}
-						className={styles.moreViewsToggle}
-						data-ascend-more-views=""
-						onClick={() => setMoreOpen((open) => !open)}
-						type="button"
-					>
-						<span className={styles.viewIcon}>{moreOpen ? <ExpandMoreIcon /> : <ChevronRightIcon />}</span>
-						<span className={styles.grow}>More views</span>
-						<span className={styles.moreViewsCount}>{extraViews.length}</span>
-					</button>
-					{moreOpen ? (
-						<div className={styles.extraViews} data-ascend-extra-views="">
-							{extraViews.map(renderView)}
-						</div>
-					) : activeExtra !== undefined ? (
-						<div className={styles.extraViews}>{renderView(activeExtra)}</div>
-					) : null}
-				</>
-			) : null}
+		<nav aria-label="Views" className={styles.navPills}>
+			{primaryViews.map(({ id, label, description, icon: Icon }) => (
+				<button
+					aria-current={id === spot.view ? "page" : undefined}
+					className={styles.navPill}
+					data-ascend-view={id}
+					key={id}
+					onClick={() => go({ view: id, piece: [] })}
+					title={description}
+					type="button"
+				>
+					<span className={styles.viewIcon}>
+						<Icon />
+					</span>
+					<span className={styles.navPillLabel}>{label}</span>
+					{id === badgeView && waiting > 0 ? <b className={styles.badge}>{waiting}</b> : null}
+				</button>
+			))}
 		</nav>
 	);
 }
 
-function Foot({ shell: { go, spot } }: Props) {
+/** Sleek sidebar footer: connection dot, Fleet VMs filter chip, working/waiting indicator, Host resources, Settings. */
+function Foot({ shell }: Props) {
+	const connection = useRegistry(PageConnection);
+	const preHold = usePreHold();
+	const { sessions, acpSessions, fleet, go, spot, views } = shell;
+	const online = connection === undefined || connection === "connected";
+	const working =
+		sessions.rows.filter(({ state }) => state === "working").length +
+		acpSessions.filter(({ status }) => status === "running").length;
+	const waitingPi = sessions.rows.filter(({ state }) => state === "waiting" || state === "failed");
+	const waitingAcp = acpSessions.filter(({ status }) => {
+		const s = acpStatusToState(status);
+		return s === "waiting" || s === "failed";
+	});
+	const waitingCount = waitingPi.length + waitingAcp.length;
+	const hasFeed = views.some((v) => v.id === "feed");
 	return (
-		<div className={styles.foot}>
+		<div className={styles.foot} data-ascend-foot="">
+			<span
+				className={styles.footStatus}
+				title={online ? "Connected to Pi Roam" : "Reconnecting…"}
+				data-tone={online ? "live" : "wait"}
+			>
+				<i className={styles.dot} data-tone={online ? "live" : "wait"} />
+				{working > 0 ? <span className={styles.footCount}>{working}</span> : null}
+			</span>
+			{waitingCount > 0 ? (
+				<button
+					className={styles.need}
+					onPointerDown={(event) => {
+						if (event.button === 0 && !hasFeed && waitingPi[0]) {
+							prepareSession(preHold, waitingPi[0].id, waitingPi[0].row);
+						}
+					}}
+					onClick={() => {
+						if (hasFeed) go({ view: "feed", piece: [] });
+						else if (waitingPi[0] !== undefined) go(sessionSpot(waitingPi[0].id));
+						else if (waitingAcp[0] !== undefined) go(acpSpot(waitingAcp[0].id, waitingAcp[0].workspace));
+					}}
+					title={`${waitingCount} session${waitingCount === 1 ? "" : "s"} waiting for you`}
+					type="button"
+				>
+					{waitingCount} waiting
+				</button>
+			) : null}
+			{fleet.total > 0 || fleet.controllerId !== undefined ? <FleetFooterChip shell={shell} /> : null}
+			<span className={styles.gap} />
+			<HostResourcesButton />
 			<button
 				aria-current={spot.view === "settings" ? "page" : undefined}
-				className={styles.view}
+				aria-label="Settings"
+				className={styles.footIcon}
 				onClick={() => go(ALL_SETTINGS)}
+				title="Settings"
 				type="button"
 			>
-				<span className={styles.viewIcon}>
-					<SettingsIcon />
-				</span>
-				Settings
+				<SettingsIcon />
 			</button>
 		</div>
+	);
+}
+
+/** Interactive Fleet popover in the sidebar footer: inspect VMs, wake paused boxes, filter sidebar, or open Fleet. */
+function FleetFooterChip({ shell: { fleet, filter, setFilter, go, views } }: Props) {
+	const popup = usePopup();
+	const wakeAction = useAction();
+	const vmActiveCount = Math.max(fleet.ready, fleet.running);
+	const hasFleetView = views.some((v) => v.id === "fleet");
+	return (
+		<Popover.Root popup={popup}>
+			<Popover.Trigger
+				aria-label={`InstaBox Fleet (${fleet.total} VMs)`}
+				className={styles.fleetChip}
+				data-active={filter.vmOnly === true ? "" : undefined}
+				data-ascend-fleet=""
+				title={
+					fleet.total === 0
+						? "InstaBox Fleet ready (no VMs attached yet)"
+						: `InstaBox Fleet: ${vmActiveCount}/${fleet.total} live`
+				}
+			>
+				<ComputerIcon />
+				<span>{fleet.total}</span>
+			</Popover.Trigger>
+			<Popover.Portal>
+				<Popover.Positioner align="start" side="top" sideOffset={8}>
+					<Popover.Popup aria-label="InstaBox Fleet" className={styles.fleetPopover} data-ascend-fleet-popover="">
+						<div className={styles.fleetPopHead}>
+							<strong>InstaBox Fleet</strong>
+							<span>
+								{vmActiveCount}/{fleet.total} live
+							</span>
+						</div>
+						{fleet.boxes.length === 0 ? (
+							<p className={styles.fleetPopEmpty}>No VMs attached yet. Launch one from Home → InstaBox VM.</p>
+						) : (
+							<div className={styles.fleetPopList}>
+								{fleet.boxes.map((box) => {
+									const live = box.cloudState === "running" || box.status === "ready";
+									const paused = box.cloudState === "suspended" || box.cloudState === "stopped";
+									return (
+										<div className={styles.fleetPopRow} key={box.id}>
+											<i className={styles.envDot} data-state={live ? "live" : "paused"} />
+											<span className={styles.fleetPopName} title={box.name}>
+												{box.name}
+											</span>
+											{paused && box.wake !== undefined ? (
+												<button
+													className={styles.fleetPopAction}
+													disabled={wakeAction.pending}
+													onClick={() => void wakeAction.run((ctx) => box.wake!(ctx))}
+													type="button"
+												>
+													Wake
+												</button>
+											) : (
+												<span className={styles.fleetPopState}>{live ? "Live" : box.cloudState}</span>
+											)}
+										</div>
+									);
+								})}
+							</div>
+						)}
+						<div className={styles.fleetPopFoot}>
+							<button
+								aria-pressed={filter.vmOnly === true}
+								onClick={() => {
+									setFilter({ ...filter, vmOnly: filter.vmOnly !== true });
+									popup.onOpenChange(false);
+								}}
+								type="button"
+							>
+								{filter.vmOnly ? "Show all threads" : "Filter VM threads"}
+							</button>
+							{hasFleetView ? (
+								<button
+									onClick={() => {
+										popup.onOpenChange(false);
+										go({ view: "fleet", piece: [] });
+									}}
+									type="button"
+								>
+									Manage Fleet
+								</button>
+							) : null}
+						</div>
+					</Popover.Popup>
+				</Popover.Positioner>
+			</Popover.Portal>
+		</Popover.Root>
 	);
 }

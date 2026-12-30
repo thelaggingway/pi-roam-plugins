@@ -220,7 +220,13 @@ function suggestAlias(model: string, taken: ReadonlySet<string>): string {
 function Setup({ pi, save, busy }: { pi: WorkspaceId; save: (p: Policy) => void; busy: boolean }) {
 	const { presets, setPresets, rows, efforts, acpProviders, candidates, watch } = useCandidates(pi);
 	const [name, setName] = useState("");
-	const [folder, setFolder] = useState("");
+	const [folder, setFolder] = useState(() => {
+		try {
+			return localStorage.getItem("ascend.acp-folder.v1")?.trim() || "/data/home";
+		} catch {
+			return "/data/home";
+		}
+	});
 	const folderInputId = useId();
 	const [goal, setGoal] = useState("");
 	const [limit, setLimit] = useState(LIMIT);
@@ -281,7 +287,10 @@ function Setup({ pi, save, busy }: { pi: WorkspaceId; save: (p: Policy) => void;
 		!takenAliases.has(cleanAlias) &&
 		presets.length < 24;
 	const selected =
-		lead ?? candidates.find((p) => p.model === "gemini-4-neon-medium" && p.provider.startsWith("acp:"))?.alias ?? "";
+		lead ??
+		candidates.find((p) => p.model === "gemini-4-neon-medium" && p.provider.startsWith("acp:"))?.alias ??
+		candidates[0]?.alias ??
+		"";
 	const profiles: Profile[] = [];
 	const options = candidates.map((p) => {
 		const builder = !senior(p.model) && p.levels.some((l) => l !== "medium");
@@ -474,18 +483,23 @@ function Setup({ pi, save, busy }: { pi: WorkspaceId; save: (p: Policy) => void;
 					Pi threads use private scratch sessions. ACP threads use Global visibility and the folder above. Existing
 					tool permissions apply. VM development requires separate authorization.
 				</p>
-				<button
-					type="submit"
-					disabled={
-						busy ||
-						!name.trim() ||
-						!profiles.some((p) => p.role === "lead") ||
-						pi === PI_WORKSPACE ||
-						(needsFolder && !folder.startsWith("/"))
-					}
-				>
-					Create space
-				</button>
+				{(() => {
+					const blockReason = !name.trim()
+						? "Enter a name to create the space."
+						: !profiles.some((p) => p.role === "lead")
+							? "Add or select a Lead model above."
+							: needsFolder && !folder.startsWith("/")
+								? "Enter an absolute ACP host folder path (starting with /)."
+								: undefined;
+					return (
+						<>
+							<button type="submit" disabled={busy || pi === PI_WORKSPACE || blockReason !== undefined}>
+								Create space
+							</button>
+							{blockReason ? <small>{blockReason}</small> : null}
+						</>
+					);
+				})()}
 			</form>
 		</div>
 	);

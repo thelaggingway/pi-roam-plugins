@@ -4,10 +4,9 @@
 
 import { Drawer } from "@earendil-works/elanor-react";
 import type { SessionId, ThingId, WorkspaceId } from "@earendil-works/pi-roam/v1";
-import { CodingApp } from "@earendil-works/pi-roam/v1/coding";
+import { ThisDevice } from "@earendil-works/pi-roam/v1/environments";
 import {
 	type AppProps,
-	AppsIcon,
 	ArrowBackIcon,
 	type Command,
 	ComputerIcon,
@@ -19,21 +18,21 @@ import {
 	homePath,
 	MenuIcon,
 	navigate,
-	OpenInNewIcon,
-	PageConnection,
+	SearchIcon,
 	Settings,
 	SmartToyIcon,
 	useAction,
 	useCommand,
-	useLinks,
 	useNarrowViewport,
 	usePreHold,
 	useRegistry,
 	useSheet,
+	useTargetNames,
+	useThings,
 	ViewAgendaIcon,
 } from "@earendil-works/pi-roam/v1/web";
 import { useChrome } from "@earendil-works/pi-roam/v1/web/chrome";
-import { SessionFrame, SessionHere } from "@earendil-works/pi-roam/v1/web/coding";
+import { SessionFrame } from "@earendil-works/pi-roam/v1/web/coding";
 import { usePreference } from "@earendil-works/pi-roam/v1/web/preferences";
 import {
 	memo,
@@ -67,9 +66,11 @@ import { type Agent, useAgents } from "./agents.tsx";
 import styles from "./ascend.module.css";
 import {
 	CloseTabCommand,
+	CommandPaletteCommand,
 	FocusSearchCommand,
 	NewSessionCommand,
 	NextTabCommand,
+	NextWaitingCommand,
 	OpenHomeCommand,
 	OpenSettingsCommand,
 	PrevTabCommand,
@@ -81,7 +82,6 @@ import { type AscendView, type AscendViewProps, AscendViews } from "./contract.w
 import { type Asked, Dialogs } from "./dialogs.tsx";
 import { type FleetStatus, useFleetStatus } from "./fleet-status.tsx";
 import { AcpStartComposer, Home, SessionLauncher, Wallpaper } from "./home.tsx";
-import { HostResourcesButton } from "./host-resources.tsx";
 import {
 	appearanceVarsOf,
 	ChatDensity,
@@ -208,6 +208,7 @@ export function AscendShell({ route, focus, path }: AppProps<Spot>) {
 	const matched = useSessionMatches({ pi, sessions, triage, agents, fleet, filter, acpSessions: acp.items });
 	useSnoozeWake(rawSessions.rows, triage, matched.now, acp.items);
 	const [asked, setAsked] = useState<Asked>();
+	const [paletteOpen, setPaletteOpen] = useState(false);
 	const [mobile] = usePreference(MobileLayout);
 	const [density] = usePreference(ChatDensity);
 	const [look, saveLook] = usePreference(LookPreference);
@@ -219,16 +220,12 @@ export function AscendShell({ route, focus, path }: AppProps<Spot>) {
 	const { value: spot, go: move } = route;
 	useTheme(look);
 	const at = spotAt(spot, focus, path);
-	// A manual override lasts for this view, including its own piece changes (e.g. Feed cards).
-	// Fleet contributes controller settings rather than registering a standalone view.
-	const custom =
-		(at.view !== "home" && views.some((view) => view.id === at.view)) ||
-		(at.view === "settings" && fleet.controllerId !== undefined && at.piece[0] === fleet.controllerId);
+	// Keep the desktop sidebar persistent across Home, Feed, Projects, Fleet, and sessions (only fold when compact or toggled).
 	const compact = useSyncExternalStore(watchWidth, isHalfScreen);
-	const railKey = `${at.view}:${compact}:${narrow}:${custom}`;
+	const railKey = `${compact}:${narrow}`;
 	const [override, setOverride] = useState<{ view: string; open: boolean }>();
 	if (override && override.view !== railKey) setOverride(undefined);
-	const sidebarOpen = override?.view === railKey ? override.open : !custom && !compact;
+	const sidebarOpen = override?.view === railKey ? override.open : !compact;
 	const toggleSidebar = () => {
 		if (narrow) {
 			if (drawer.isOpen("sidebar")) drawer.close();
@@ -236,7 +233,6 @@ export function AscendShell({ route, focus, path }: AppProps<Spot>) {
 		} else setOverride({ view: railKey, open: !sidebarOpen });
 	};
 	const preHold = usePreHold();
-	const links = useLinks();
 	const prepare = useCallback(
 		(id: SessionId, helper?: ReturnType<typeof shownHelper>) => {
 			prepareSession(preHold, id, latest.current.get(id)?.row, helper);
@@ -307,6 +303,24 @@ export function AscendShell({ route, focus, path }: AppProps<Spot>) {
 		if (shown !== undefined) read(shown);
 		else if (shownAcpItem !== undefined) read(shownAcpItem.thing as unknown as SessionId);
 	}, [shown, shownAcpItem]);
+	// Instant keyboard flow: focus the session composer when switching threads on desktop.
+	useEffect(() => {
+		if (narrow || (shown === undefined && shownAcpItem === undefined)) return;
+		const frame = requestAnimationFrame(() => {
+			const active = document.activeElement;
+			if (
+				active !== null &&
+				active !== document.body &&
+				active !== document.documentElement &&
+				!active.closest("aside, header")
+			)
+				return;
+			mainRef.current
+				?.querySelector<HTMLElement>("[data-message], [data-acp-prompt-input]")
+				?.focus({ preventScroll: true });
+		});
+		return () => cancelAnimationFrame(frame);
+	}, [narrow, shown, shownAcpItem]);
 	useCommand(OpenHomeCommand, () => go(HOME));
 	useCommand(NewSessionCommand, () => go({ view: "new", piece: [] }));
 	useCommand(ToggleSidebarCommand, zen ? undefined : toggleSidebar);
@@ -350,7 +364,50 @@ export function AscendShell({ route, focus, path }: AppProps<Spot>) {
 		});
 	});
 	useCommand(OpenSettingsCommand, () => go(ALL_SETTINGS));
+	useCommand(CommandPaletteCommand, () => setPaletteOpen((was) => !was));
+	useCommand(NextWaitingCommand, () => {
+		const waitingSpots: Spot[] = [
+			...sessions.rows.filter((s) => s.state === "waiting" || s.state === "failed").map((s) => sessionSpot(s.id)),
+			...acp.items
+				.filter((item) => {
+					const s = acpStatusToState(item.status);
+					return s === "waiting" || s === "failed";
+				})
+				.map((item) => acpSpot(item.id, item.workspace)),
+		];
+		if (waitingSpots.length === 0) return;
+		const currentKey = `${at.view}:${at.piece[0] ?? ""}`;
+		const idx = waitingSpots.findIndex((s) => `${s.view}:${s.piece[0] ?? ""}` === currentKey);
+		const next = waitingSpots[(idx + 1) % waitingSpots.length];
+		if (next !== undefined) go(next);
+	});
 	useCommand(NewAcpSessionCommand, () => setAsked({ kind: "acp" }));
+	// Allow Cmd+K / Ctrl+K for Command Palette, and Alt+ArrowUp/Down to step through sidebar threads.
+	useEffect(() => {
+		const onKey = (event: KeyboardEvent) => {
+			if (event.target instanceof Element && event.target.closest(".xterm")) return;
+			if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "k") {
+				event.preventDefault();
+				setPaletteOpen((was) => !was);
+				return;
+			}
+			if (event.altKey && !event.metaKey && !event.ctrlKey && !event.shiftKey) {
+				if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+				const items = [
+					...document.querySelectorAll<HTMLButtonElement>("aside [data-ascend-session], aside [data-ascend-acp]"),
+				];
+				if (items.length === 0) return;
+				event.preventDefault();
+				const cur = items.findIndex((el) => el.getAttribute("aria-current") === "page");
+				const delta = event.key === "ArrowDown" ? 1 : -1;
+				const next = cur === -1 ? (delta > 0 ? 0 : items.length - 1) : (cur + delta + items.length) % items.length;
+				items[next]?.click();
+				items[next]?.scrollIntoView({ block: "nearest" });
+			}
+		};
+		window.addEventListener("keydown", onKey);
+		return () => window.removeEventListener("keydown", onKey);
+	}, []);
 
 	const viewCommands = views.flatMap((view) =>
 		view.id !== "home" && view.command !== undefined ? (
@@ -489,37 +546,19 @@ export function AscendShell({ route, focus, path }: AppProps<Spot>) {
 								</button>
 								<Title shell={shell} />
 								<span className={styles.gap} />
-								<button
-									aria-label="Switch to stock Pi Roam"
-									className={narrow ? styles.icon : styles.menuButton}
-									data-ascend-stock-pi=""
-									title="Switch to stock Pi Roam UI (keeps current session)"
-									onClick={() => {
-										const activeSession = shownSession(at);
-										if (activeSession !== undefined) {
-											links.open(
-												{ kind: "workspace", workspace: activeSession },
-												{ kind: "app", app: CodingApp },
-											);
-											return;
-										}
-										if (activeAcp !== undefined) {
-											links.open(
-												{ kind: "thing", workspace: activeAcp.workspace, thing: activeAcp.id },
-												{ kind: "app", app: CodingApp },
-											);
-											return;
-										}
-										navigate(homePath([], CodingApp));
-									}}
-									type="button"
-								>
-									<OpenInNewIcon />
-									{narrow ? null : "Stock Pi"}
-								</button>
-								<ViewsMenu shell={shell} side="bottom">
-									<AppsIcon />
-									Views
+								<ViewsMenu onOpenChange={setPaletteOpen} open={paletteOpen} shell={shell} side="bottom">
+									<SearchIcon />
+									{narrow ? null : (
+										<>
+											<span>Jump…</span>
+											<kbd className={styles.kbd}>
+												{typeof navigator !== "undefined" &&
+												/Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent)
+													? "⌘K"
+													: "Ctrl+K"}
+											</kbd>
+										</>
+									)}
 								</ViewsMenu>
 							</>
 						) : thread ? (
@@ -583,9 +622,7 @@ export function AscendShell({ route, focus, path }: AppProps<Spot>) {
 					collapsed && mobile.navigation ? null : (
 						<PhoneBar shell={shell} />
 					)
-				) : (
-					<StatusBar shell={shell} />
-				)}
+				) : null}
 			</div>
 		</div>
 	);
@@ -767,13 +804,16 @@ function InlineLaunch({ shell, children }: { shell: Shell; children: ReactNode }
 	);
 	return pick ? (
 		<div className={`${styles.scroll} ${styles.start}`}>
-			<AcpStartComposer
-				pi={shell.pi}
-				pick={pick}
-				onBack={() => setPick(undefined)}
-				onPickChange={setPick}
-				onStarted={(thing, workspace) => shell.go(acpSpot(thing, workspace))}
-			/>
+			<div className={styles.startInner}>
+				<AcpStartComposer
+					models={providers.find((p) => p.providerId === pick.providerId)?.models}
+					pi={shell.pi}
+					pick={pick}
+					onBack={() => setPick(undefined)}
+					onPickChange={setPick}
+					onStarted={(thing, workspace) => shell.go(acpSpot(thing, workspace))}
+				/>
+			</div>
 		</div>
 	) : (
 		<AcpPickerBridgeContext.Provider value={bridge}>{children}</AcpPickerBridgeContext.Provider>
@@ -861,23 +901,28 @@ function NewSession({ shell }: { readonly shell: Shell }) {
 	return (
 		<div className={`${styles.scroll} ${styles.start}`}>
 			<Wallpaper look={shell.look} />
-			{id !== undefined && parent === undefined ? (
-				<p className={styles.nestNote}>Parent session unavailable. Open it before starting a nested session.</p>
-			) : (
-				<>
-					{parent && (
-						<p className={styles.nestNote}>
-							It will be nested under <b>{parent.name}</b>.
-						</p>
-					)}
-					<SessionLauncher key={id ?? "new"} shell={shell} parent={parent} />
-				</>
-			)}
+			<div className={styles.startInner}>
+				{id !== undefined && parent === undefined ? (
+					<p className={styles.nestNote}>Parent session unavailable. Open it before starting a nested session.</p>
+				) : (
+					<>
+						<header className={styles.startHeading}>
+							<h2>New session</h2>
+							{parent ? (
+								<p>
+									Nested under <b>{parent.name}</b>
+								</p>
+							) : null}
+						</header>
+						<SessionLauncher key={id ?? "new"} shell={shell} parent={parent} />
+					</>
+				)}
+			</div>
 		</div>
 	);
 }
 
-/** The name of what shows, with the way back to Home. */
+/** The name of what shows, with subtle project + environment context pills and quick session menu. */
 function Title({ shell }: { readonly shell: Shell }) {
 	const { spot, views, sessionById, acpSessions, agents, fleet, pi } = shell;
 	const session = shownSession(spot);
@@ -886,29 +931,47 @@ function Title({ shell }: { readonly shell: Shell }) {
 	const acpRow = acp === undefined ? undefined : acpSessions.find(({ id }) => id === acp.thing);
 	const helper = agents.get(session ?? "")?.helpers.find(({ key }) => key === shownHelper(spot));
 	const sessionMachine = session === undefined ? undefined : agents.get(session)?.machine;
+	const thisDeviceList = useThings(pi, { kind: ThisDevice });
+	const thisDeviceId =
+		thisDeviceList.kind === "ready" ? (thisDeviceList.rows[0]?.thing as string | undefined) : undefined;
+	const machineTarget = useTargetNames(
+		useMemo(
+			() => ({ workspaces: [], things: sessionMachine ? ([sessionMachine] as never[]) : [] }),
+			[sessionMachine],
+		),
+	);
 	const boundBox = sessionMachine === undefined ? undefined : fleet.boxes.find((box) => box.id === sessionMachine);
+	const remoteHostName =
+		boundBox === undefined && sessionMachine !== undefined && sessionMachine !== thisDeviceId
+			? machineTarget.things.get(sessionMachine as never)?.name
+			: undefined;
 	const waking = useAction();
 	const view = views.find(({ id }) => id === spot.view);
 	const Icon = acp !== undefined ? SmartToyIcon : session === undefined ? (view?.icon ?? ForumIcon) : ForumIcon;
+	const hasProject =
+		row !== undefined && row.project !== pi && row.projectName !== "" && row.projectName !== "No project";
 	const name =
 		acp !== undefined
 			? acpRow === undefined
 				? "ACP Session"
 				: `${acpRow.name} · ${acpHarnessLabel(acpRow.harness)}`
 			: session !== undefined
-				? (helper?.name ?? row?.projectName ?? "Session")
+				? (helper?.name ?? row?.name ?? "Session")
 				: (view?.label ?? (spot.view === "settings" ? "Settings" : "New session"));
+	const vmLive = boundBox !== undefined && (boundBox.cloudState === "running" || boundBox.status === "ready");
+	const vmPaused =
+		boundBox !== undefined && (boundBox.cloudState === "suspended" || boundBox.cloudState === "stopped");
 	return (
 		<>
 			<h1 className={styles.title} data-ascend-title="">
-				{spot.view === "home" ? null : <Icon />}
+				{spot.view === "home" || session !== undefined ? null : <Icon />}
 				<span title={name}>{name}</span>
+				{hasProject ? <small className={styles.titleProject}>{row.projectName}</small> : null}
 			</h1>
 			{row === undefined ? null : (
 				<>
 					<SessionMenu session={row} shell={shell} />
-					<SessionHere session={row.id} />
-					{boundBox !== undefined && (boundBox.cloudState === "suspended" || boundBox.cloudState === "stopped") ? (
+					{vmPaused ? (
 						<button
 							className={styles.vmPausedPill}
 							data-ascend-vm-paused={boundBox.id}
@@ -917,91 +980,27 @@ function Title({ shell }: { readonly shell: Shell }) {
 							onClick={() => {
 								if (boundBox.wake) void waking.run((ctx) => boundBox.wake!(ctx));
 							}}
-							title="This thread's InstaBox VM is paused. It resumes automatically when you send a message, or click to resume now."
+							title={`${boundBox.name} is paused. Click to resume now.`}
 							type="button"
 						>
-							<ComputerIcon />
-							<span>{waking.pending ? "Resuming VM…" : "VM paused · Resume"}</span>
+							<i className={styles.envDot} data-state="paused" />
+							<span>{waking.pending ? "Resuming…" : `${boundBox.name} · Wake`}</span>
 						</button>
+					) : boundBox !== undefined ? (
+						<span className={styles.titleEnv} title={`Running on InstaBox VM: ${boundBox.name}`}>
+							<i className={styles.envDot} data-state={vmLive ? "live" : "paused"} />
+							{boundBox.name}
+						</span>
+					) : remoteHostName !== undefined ? (
+						<span className={styles.titleEnv} title={`Remote host: ${remoteHostName}`}>
+							<ComputerIcon />
+							{remoteHostName}
+						</span>
 					) : null}
 				</>
 			)}
 			{acpRow === undefined ? null : <AcpSessionMenu item={acpRow} shell={shell} />}
 		</>
-	);
-}
-
-/** The window's foot: connection, Fleet InstaBox VM status chip, working count, needs-you shortcut, Views switcher. */
-function StatusBar({ shell }: { readonly shell: Shell }) {
-	const connection = useRegistry(PageConnection);
-	const { rows } = shell.sessions;
-	const { acpSessions, fleet, filter, setFilter, go, views } = shell;
-	const working =
-		rows.filter(({ state }) => state === "working").length +
-		acpSessions.filter(({ status }) => status === "running").length;
-	const waitingPi = rows.filter(({ state }) => state === "waiting" || state === "failed");
-	const waitingAcp = acpSessions.filter(({ status }) => {
-		const s = acpStatusToState(status);
-		return s === "waiting" || s === "failed";
-	});
-	const waitingCount = waitingPi.length + waitingAcp.length;
-	const online = connection === undefined || connection === "connected";
-	const hasFeed = views.some((v) => v.id === "feed");
-	const vmActiveCount = Math.max(fleet.ready, fleet.running);
-	return (
-		<footer className={styles.status}>
-			<span className={styles.inline}>
-				<i className={styles.dot} data-tone={online ? "live" : "wait"} />
-				{online ? "Connected" : "Reconnecting"}
-			</span>
-			{fleet.total > 0 || fleet.controllerId !== undefined ? (
-				<button
-					aria-pressed={filter.vmOnly === true}
-					className={styles.fleetChip}
-					data-active={filter.vmOnly === true ? "" : undefined}
-					data-ascend-fleet=""
-					onClick={() => setFilter({ ...filter, vmOnly: filter.vmOnly !== true })}
-					title={
-						fleet.total === 0
-							? "InstaBox Fleet ready (no VMs attached yet)"
-							: `Click to filter sidebar to InstaBox VM sessions (${vmActiveCount}/${fleet.total} live)`
-					}
-					type="button"
-				>
-					<ComputerIcon />
-					<span>
-						{fleet.total} {fleet.total === 1 ? "VM" : "VMs"}
-						{vmActiveCount > 0 ? ` · ${vmActiveCount} live` : ""}
-					</span>
-				</button>
-			) : null}
-			<span className={styles.gap} />
-			<span className={styles.inline} data-tone={working > 0 ? "live" : undefined}>
-				<i className={styles.dot} data-tone={working > 0 ? "live" : undefined} />
-				{working} working
-			</span>
-			{waitingCount === 0 ? null : (
-				<button
-					className={styles.need}
-					onPointerDown={(event) => {
-						if (event.button === 0 && !hasFeed && waitingPi[0]) shell.prepare(waitingPi[0].id);
-					}}
-					onClick={() => {
-						if (hasFeed) go({ view: "feed", piece: [] });
-						else if (waitingPi[0] !== undefined) go(sessionSpot(waitingPi[0].id));
-						else if (waitingAcp[0] !== undefined) go(acpSpot(waitingAcp[0].id, waitingAcp[0].workspace));
-					}}
-					type="button"
-				>
-					{waitingCount} need you
-				</button>
-			)}
-			<ViewsMenu shell={shell} side="top">
-				<AppsIcon />
-				{shell.views.find(({ id }) => id === shell.spot.view)?.label ?? "Views"}
-			</ViewsMenu>
-			<HostResourcesButton />
-		</footer>
 	);
 }
 

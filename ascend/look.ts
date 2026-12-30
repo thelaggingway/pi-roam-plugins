@@ -25,7 +25,7 @@ export const LookValue = obj({
 	customTheme: opt(CustomTheme),
 	customThemeName: opt(str({ max: 100 })),
 	/** How the sessions are grouped in the sidebar. */
-	sections: opt(oneOf("none", "project", "group")),
+	sections: opt(oneOf("none", "project", "environment", "date", "group")),
 	/** Optional adaptive Light+Dark preset id (defaults to `"default"`). */
 	preset: opt(str({ max: 32 })),
 	/** Optional user-chosen theme colors (`#rrggbb`, empty string = follow active preset / light-dark default). */
@@ -51,7 +51,7 @@ export type Look = Static<typeof LookValue>;
 
 export const DEFAULT_LOOK: Look = {
 	compact: false,
-	sections: "none",
+	sections: "project",
 	preset: "", // Reset leaves the shell stylesheet in control.
 	accentColor: "",
 	backgroundColor: "",

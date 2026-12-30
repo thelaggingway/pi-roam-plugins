@@ -238,14 +238,26 @@ export function matchedSessionsOf<S extends Listed>(args: {
 	);
 }
 
+export type SectionMode = "none" | "project" | "environment" | "date" | "group";
+
+export function dateBucketOf(atMs: number, nowMs: number): { readonly key: string; readonly title: string } {
+	const nowDate = new Date(nowMs);
+	const startOfToday = new Date(nowDate.getFullYear(), nowDate.getMonth(), nowDate.getDate()).getTime();
+	if (atMs >= startOfToday) return { key: "date:today", title: "Today" };
+	if (atMs >= startOfToday - DAY) return { key: "date:yesterday", title: "Yesterday" };
+	if (atMs >= startOfToday - 7 * DAY) return { key: "date:week", title: "This week" };
+	return { key: "date:older", title: "Older" };
+}
+
 export function sectionsOf<S extends Listed>(
 	args: Parameters<typeof matchedSessionsOf<S>>[0] & {
 		readonly groups: readonly SessionGroup[];
-		readonly by: "none" | "project" | "group";
+		readonly by: SectionMode;
+		readonly machineLabelOf?: (machineId: string | undefined) => string;
 	},
 	matched: readonly S[] = matchedSessionsOf(args),
 ): Section<S>[] {
-	const { sessions, triage, groups, by } = args;
+	const { sessions, triage, groups, by, filter, now, machineOf, machineLabelOf } = args;
 	const groupOf = new Map(groups.map((group) => [group.id, group]));
 	// A matching child can show its parent without making that parent a bulk-action candidate.
 	const direct = new Set(matched);
@@ -266,18 +278,55 @@ export function sectionsOf<S extends Listed>(
 		const children = (below.get(session.id) ?? []).filter(fits);
 		return fits(session) || children.length > 0 ? [{ session, children }] : [];
 	});
+	const isNeedsNode = ({ session, children }: Node<S>) =>
+		session.state === "waiting" ||
+		session.state === "failed" ||
+		children.some((child) => child.state === "waiting" || child.state === "failed");
 	const isWorkingNode = ({ session, children }: Node<S>) =>
 		session.state === "working" || children.some((child) => child.state === "working");
+	const promoteAttention = filter.statuses.length === 0;
 	const pinned = nodes.filter(({ session }) => triage.get(session.id)?.pinned === true);
 	const unpinned = nodes.filter(({ session }) => triage.get(session.id)?.pinned !== true);
-	const working = unpinned.filter(isWorkingNode);
-	const rest = unpinned.filter((node) => !isWorkingNode(node));
+	const needs = promoteAttention ? unpinned.filter(isNeedsNode) : [];
+	const afterNeeds = promoteAttention ? unpinned.filter((node) => !isNeedsNode(node)) : unpinned;
+	const working = afterNeeds.filter(isWorkingNode);
+	const rest = afterNeeds.filter((node) => !isWorkingNode(node));
 	const sections: Section<S>[] = [];
+	if (needs.length > 0) sections.push({ key: "needs", title: "Needs you", nodes: needs });
 	if (pinned.length > 0) sections.push({ key: "pinned", title: "Pinned", nodes: pinned });
 	if (working.length > 0) sections.push({ key: "working", title: "Working", nodes: working });
 	if (by === "none")
-		sections.push({ key: "rest", title: pinned.length === 0 && working.length === 0 ? "" : "Recent", nodes: rest });
-	else {
+		sections.push({
+			key: "rest",
+			title: needs.length === 0 && pinned.length === 0 && working.length === 0 ? "" : "Recent",
+			nodes: rest,
+		});
+	else if (by === "date") {
+		const order = [
+			{ key: "date:today", title: "Today", nodes: [] as Node<S>[] },
+			{ key: "date:yesterday", title: "Yesterday", nodes: [] as Node<S>[] },
+			{ key: "date:week", title: "This week", nodes: [] as Node<S>[] },
+			{ key: "date:older", title: "Older", nodes: [] as Node<S>[] },
+		];
+		const map = new Map(order.map((bucket) => [bucket.key, bucket]));
+		for (const node of rest) {
+			const at = node.session.at ?? node.session.answeredAt;
+			const bucket = dateBucketOf(at, now);
+			map.get(bucket.key)?.nodes.push(node);
+		}
+		for (const bucket of order) sections.push(bucket);
+	} else if (by === "environment") {
+		const held = new Map<string, { title: string; nodes: Node<S>[] }>();
+		for (const node of rest) {
+			const machineId = machineOf(node.session.id);
+			const key = machineId ?? "local";
+			const title = machineLabelOf ? machineLabelOf(machineId) : (machineId ?? "This device");
+			const section = held.get(key) ?? { title, nodes: [] };
+			section.nodes.push(node);
+			held.set(key, section);
+		}
+		for (const [key, section] of held) sections.push({ key: `env:${key}`, ...section });
+	} else {
 		const held = new Map<string, { title: string; nodes: Node<S>[] }>();
 		if (by === "group") for (const { id, name } of groups) held.set(id, { title: name, nodes: [] });
 		if (by === "group") held.set("", { title: "No group", nodes: [] });
@@ -285,11 +334,22 @@ export function sectionsOf<S extends Listed>(
 			const { id, project, projectName } = node.session;
 			const group = groupOf.get(triage.get(id)?.group ?? "")?.id ?? "";
 			const key = by === "group" ? group : project;
-			const section = held.get(key) ?? { title: projectName, nodes: [] };
+			const label =
+				by === "project" && (projectName === "" || projectName === "No project") ? "No project" : projectName;
+			const section = held.get(key) ?? { title: label, nodes: [] };
 			section.nodes.push(node);
 			held.set(key, section);
 		}
-		for (const [key, section] of held) sections.push({ key: `${by}:${key}`, ...section });
+		const entries = [...held.entries()];
+		if (by === "project") {
+			// Real projects first, No project at the bottom.
+			entries.sort(([, a], [, b]) => {
+				if (a.title === "No project" && b.title !== "No project") return 1;
+				if (b.title === "No project" && a.title !== "No project") return -1;
+				return 0;
+			});
+		}
+		for (const [key, section] of entries) sections.push({ key: `${by}:${key}`, ...section });
 	}
 	return sections.filter((section) => section.nodes.length > 0);
 }

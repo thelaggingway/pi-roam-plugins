@@ -122,8 +122,14 @@ describe("the sidebar's list", () => {
 			show(rows, triage, { filter: { ...NO_FILTER, ...filter }, machineOf: (id) => (id === "a" ? "m" : "n") });
 		assert.deepEqual(by({ projects: ["p2"] }), [["", "a"]]);
 		assert.deepEqual(by({ groups: ["g"] }), [["", "c"]]);
-		assert.deepEqual(by({ groups: [UNGROUPED_ID] }), [["", "a b"]]);
-		assert.deepEqual(by({ machines: ["n"] }), [["", "b c"]]);
+		assert.deepEqual(by({ groups: [UNGROUPED_ID] }), [
+			["Needs you", "b"],
+			["Recent", "a"],
+		]);
+		assert.deepEqual(by({ machines: ["n"] }), [
+			["Needs you", "b"],
+			["Recent", "c"],
+		]);
 		assert.deepEqual(by({ statuses: ["needs"] }), [["", "b"]]);
 		assert.deepEqual(by({ statuses: ["working"] }), []);
 		assert.deepEqual(by({ statuses: ["needs", "idle"] }), [["", "a b c"]]);
@@ -387,6 +393,56 @@ describe("the sidebar's list", () => {
 			directMatches.map((s) => s.id),
 			["matching-child"],
 		);
+	});
+
+	it("elevates Needs you above Working and groups cleanly by project, environment, and date", () => {
+		const DAY = 24 * 60 * 60 * 1000;
+		const now = new Date(2026, 11, 30, 14, 0, 0).getTime();
+		const rows = [
+			session("wait-1", {
+				state: "waiting",
+				at: now - 1000,
+				project: "p0" as Listed["project"],
+				projectName: "No project",
+			}),
+			session("work-1", {
+				state: "working",
+				at: now - 2000,
+				project: "p1" as Listed["project"],
+				projectName: "Alpha",
+			}),
+			session("proj-a", { at: now - 3000, project: "p1" as Listed["project"], projectName: "Alpha" }),
+			session("gen-1", { at: now - DAY - 3600_000, project: "p0" as Listed["project"], projectName: "No project" }),
+			session("old-1", { at: now - 14 * DAY, project: "p2" as Listed["project"], projectName: "Beta" }),
+		];
+		assert.deepEqual(show(rows, [], { by: "project", now }), [
+			["Needs you", "wait-1"],
+			["Working", "work-1"],
+			["Alpha", "proj-a"],
+			["Beta", "old-1"],
+			["No project", "gen-1"],
+		]);
+		assert.deepEqual(
+			show(rows, [], {
+				by: "environment",
+				now,
+				machineOf: (id) => (id === "proj-a" ? "vm-1" : "local"),
+				machineLabelOf: (id) => (id === "vm-1" ? "box-dev" : "This device"),
+			}),
+			[
+				["Needs you", "wait-1"],
+				["Working", "work-1"],
+				["box-dev", "proj-a"],
+				["This device", "gen-1 old-1"],
+			],
+		);
+		assert.deepEqual(show(rows, [], { by: "date", now }), [
+			["Needs you", "wait-1"],
+			["Working", "work-1"],
+			["Today", "proj-a"],
+			["Yesterday", "gen-1"],
+			["Older", "old-1"],
+		]);
 	});
 });
 
