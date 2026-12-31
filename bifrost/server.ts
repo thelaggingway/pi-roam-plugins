@@ -57,6 +57,7 @@ import { messages } from "./messages.ts";
 import {
 	type BifrostDiscoveredModel,
 	fetchBifrostModels,
+	hostLabelOf,
 	normalizeBaseUrl,
 	scrubBifrostError,
 	toModelInfo,
@@ -65,6 +66,7 @@ import {
 import { bifrostPlugin } from "./plugin.ts";
 import {
 	buildUnifiedSnapshot,
+	buildUsageSnapshot,
 	type GatewaySnapshotInput,
 	readLocalCapabilities,
 	reconcileLocalSync,
@@ -612,6 +614,38 @@ export default defineFacet((host, self) => {
 					(row): row is GatewayRow => row !== undefined,
 				);
 				return JSON.stringify(await buildUnifiedSnapshot(inputs));
+			},
+			usage: async (_args, ctx) => {
+				const store = await ctx.get(GatewayStore, {});
+				const targets: {
+					readonly id: string;
+					readonly label: string;
+					readonly baseUrl: string;
+					readonly vk: string;
+				}[] = [];
+				try {
+					await store.ensureAllLoaded({}, ctx);
+					for (const row of rowsByThing.values()) {
+						if (!row || row.status !== "signedIn" || !row.baseUrl || !row.token) continue;
+						try {
+							const auth = await store.authorize({ thing: row.thing }, ctx);
+							const vk = auth.apiKey.trim();
+							if (vk) {
+								targets.push({
+									id: row.thing,
+									label: hostLabelOf(row.baseUrl) ?? row.baseUrl,
+									baseUrl: row.baseUrl,
+									vk,
+								});
+							}
+						} catch {
+							// Skip gateways whose key cannot be decrypted right now
+						}
+					}
+				} finally {
+					store.release();
+				}
+				return JSON.stringify(await buildUsageSnapshot(targets));
 			},
 			refreshAll: async (_args, ctx) => {
 				const store = await ctx.get(GatewayStore, {});

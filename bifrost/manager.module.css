@@ -271,7 +271,24 @@
 	text-align: left;
 	color: var(--muted);
 }
+.usageGrid {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 12px;
+	margin-top: 12px;
+}
+.usageGrid section {
+	margin: 0;
+}
+.usageWin {
+	margin: 10px 0;
+	display: grid;
+	gap: 4px;
+}
 @container (max-width: 760px) {
+	.usageGrid {
+		grid-template-columns: 1fr;
+	}
 	.cards {
 		grid-template-columns: repeat(2, minmax(0, 1fr));
 		gap: 8px;

@@ -1,10 +1,18 @@
 // Unified Bifrost Manager dashboard: Overview, Models, Diagnostics, and Maintenance for both local and remote gateways.
 
 import { type ReactNode, useState } from "react";
-import { type BifrostSnapshot, match, missing, type Row } from "./data.ts";
+import {
+	type BifrostSnapshot,
+	type BifrostUsageSnapshot,
+	match,
+	missing,
+	type ProviderBalance,
+	type ProviderUsageRow,
+	type Row,
+} from "./data.ts";
 import s from "./manager.module.css";
 
-const TABS = ["Overview", "Models", "Diagnostics", "Maintenance"] as const;
+const TABS = ["Overview", "Usage", "Models", "Diagnostics", "Maintenance"] as const;
 type Tab = (typeof TABS)[number];
 
 const FILTERS = [
@@ -30,6 +38,204 @@ const fmtNum = (n: number | null) => (n == null ? "—" : n.toLocaleString("en-U
 const fmtRate = (n: number | null) => (n == null ? "—" : `$${n.toLocaleString("en-US", { maximumFractionDigits: 8 })}`);
 const fmtYn = (b: boolean | null) => (b === null ? "Unknown" : b ? "Yes" : "No");
 const fmtTime = (ms: number | null) => (ms == null ? "Never" : new Date(ms).toLocaleString());
+const fmtUsd = (n: number) => (n === 0 ? "$0.00" : n >= 1 ? `$${n.toFixed(2)}` : `$${n.toFixed(4)}`);
+const fmtTok = (n: number) =>
+	n >= 1e9
+		? `${(n / 1e9).toFixed(2)}B`
+		: n >= 1e6
+			? `${(n / 1e6).toFixed(1)}M`
+			: n >= 1e3
+				? `${(n / 1e3).toFixed(1)}k`
+				: String(n);
+const fmtBal = (b: ProviderBalance) =>
+	b.unitAmount !== undefined && b.unitLabel
+		? `${b.unitAmount.toLocaleString("en-US")} ${b.unitLabel} (~${fmtUsd(b.amount)})`
+		: b.currency.toUpperCase() === "USD"
+			? fmtUsd(b.amount)
+			: `${b.amount.toFixed(2)} ${b.currency.toUpperCase()}`;
+const fmtReset = (iso?: string) => {
+	if (!iso) return null;
+	const diff = Date.parse(iso) - Date.now();
+	if (!Number.isFinite(diff)) return null;
+	if (diff <= 0) return "resets soon";
+	const mins = Math.floor(diff / 60_000);
+	if (mins < 60) return `resets in ${mins}m`;
+	const hrs = Math.floor(mins / 60);
+	if (hrs < 48) return `resets in ${hrs}h ${mins % 60}m`;
+	return `resets in ${Math.floor(hrs / 24)}d ${hrs % 24}h`;
+};
+
+function UsageSection({
+	usage,
+	usageBusy,
+	refreshUsage,
+}: {
+	readonly usage: BifrostUsageSnapshot | null;
+	readonly usageBusy: boolean;
+	readonly refreshUsage: () => void;
+}) {
+	const [range, setRange] = useState<"24h" | "7d" | "30d">("7d");
+	const sources = usage?.sources ?? [];
+	const primary = sources.find((src) => src.data !== null) ?? sources[0] ?? null;
+
+	if (!usage || sources.length === 0) {
+		return (
+			<section>
+				<h2>Upstream Usage &amp; Quotas</h2>
+				<p>
+					No Bifrost usage endpoint responded yet. Ensure <code>models-api-server</code> (
+					<code>:9092/v1/usage</code>) is running locally or exposed on your remote gateway origin.
+				</p>
+				<button type="button" disabled={usageBusy} onClick={refreshUsage}>
+					{usageBusy ? "Checking…" : "Check usage now"}
+				</button>
+			</section>
+		);
+	}
+
+	return (
+		<>
+			<div className={s.controls}>
+				<div className={s.flex}>
+					{(["24h", "7d", "30d"] as const).map((r) => (
+						<button key={r} type="button" aria-pressed={range === r} onClick={() => setRange(r)}>
+							Spend {r}
+						</button>
+					))}
+				</div>
+				<button type="button" disabled={usageBusy} onClick={refreshUsage}>
+					{usageBusy ? "Refreshing…" : "Refresh usage"}
+				</button>
+			</div>
+
+			{sources.map((src) => {
+				const d = src.data;
+				if (!d) {
+					return (
+						<section key={src.id}>
+							<h2>{src.label}</h2>
+							<p className={s.warn}>{src.error || "Usage unavailable"}</p>
+						</section>
+					);
+				}
+				const providers = [...d.providers].sort((a, b) => {
+					const aRank = a.windows.length > 0 ? 0 : a.balance ? 1 : 2;
+					const bRank = b.windows.length > 0 ? 0 : b.balance ? 1 : 2;
+					return aRank - bRank || a.name.localeCompare(b.name);
+				});
+				let totalUsd = 0;
+				let sawCoral = false;
+				let windowCount = 0;
+				for (const p of providers) {
+					windowCount += p.windows.length;
+					if (
+						p.balance &&
+						(p.balance.currency.toUpperCase() === "USD" || p.balance.currency.toUpperCase() === "USDC")
+					) {
+						if (p.id === "coral-sub" || p.id === "coralbricks") {
+							if (!sawCoral) {
+								sawCoral = true;
+								totalUsd += p.balance.amount;
+							}
+						} else {
+							totalUsd += p.balance.amount;
+						}
+					}
+				}
+				const totals = d.gatewayTotals?.[range];
+				return (
+					<div key={src.id}>
+						<div className={s.cards}>
+							<div className={s.stat}>
+								<span>Prepaid Balances</span>
+								<strong>{fmtUsd(totalUsd)}</strong>
+								<small>
+									{src.label}
+									{d.virtualKey?.name ? ` · VK ${d.virtualKey.name}` : ""}
+								</small>
+							</div>
+							<div className={s.stat}>
+								<span>Quota Windows</span>
+								<strong>{windowCount}</strong>
+								<small>{providers.filter((p) => p.windows.length > 0).length} providers with windows</small>
+							</div>
+							<div className={s.stat}>
+								<span>Gateway Spend ({range})</span>
+								<strong>{fmtUsd(totals?.costUsd ?? 0)}</strong>
+								<small>
+									{(totals?.requests ?? 0).toLocaleString("en-US")} reqs · {fmtTok(totals?.totalTokens ?? 0)}{" "}
+									tok
+								</small>
+							</div>
+							<div className={s.stat}>
+								<span>Authorized Providers</span>
+								<strong>{providers.length}</strong>
+								<small>Checked {new Date(d.checkedAt).toLocaleTimeString()}</small>
+							</div>
+						</div>
+
+						<div className={s.usageGrid}>
+							{providers.map((p: ProviderUsageRow) => {
+								const g = p.gatewaySpend?.[range];
+								return (
+									<section key={p.id} className={p.warning || p.error ? s.alert : undefined}>
+										<div className={s.flex} style={{ justifyContent: "space-between" }}>
+											<h3>
+												{p.name}
+												{p.plan ? <small> · {p.plan}</small> : null}
+											</h3>
+											<span className={p.status === "ok" || p.status === "active" ? s.good : s.warn}>
+												{p.status}
+											</span>
+										</div>
+
+										{p.balance && <Line label="Balance" value={fmtBal(p.balance)} />}
+
+										{p.windows.map((w) => {
+											const left = Math.max(0, Math.min(100, 100 - w.usedPercent));
+											const reset = fmtReset(w.resetsAt);
+											return (
+												<div key={w.id} className={s.usageWin}>
+													<div className={s.flex} style={{ justifyContent: "space-between" }}>
+														<span>{w.label}</span>
+														<b>
+															{Math.round(left)}% left (
+															{w.usedPercent.toFixed(w.usedPercent < 10 ? 1 : 0)}% used)
+														</b>
+													</div>
+													<div className={s.track}>
+														<span style={{ width: `${Math.max(0, Math.min(100, w.usedPercent))}%` }} />
+													</div>
+													{(w.detail || reset) && (
+														<small>{[w.detail, reset].filter(Boolean).join(" · ")}</small>
+													)}
+												</div>
+											);
+										})}
+
+										{(p.warning || p.error || p.lastError) && (
+											<p className={s.warn}>{p.warning || p.error || p.lastError}</p>
+										)}
+
+										<Line
+											label={`Gateway (${range})`}
+											value={
+												g && g.requests > 0
+													? `${g.requests.toLocaleString("en-US")} req · ${fmtTok(g.totalTokens)} tok · ${fmtUsd(g.costUsd)}`
+													: "No traffic"
+											}
+										/>
+									</section>
+								);
+							})}
+						</div>
+					</div>
+				);
+			})}
+			{primary && null}
+		</>
+	);
+}
 
 function Stat({ title, value, note, open }: { title: string; value: ReactNode; note: string; open: () => void }) {
 	return (
@@ -141,6 +347,9 @@ function ModelRow({ row: r, hasLocal }: { row: Row; hasLocal: boolean }) {
 
 export function Inspector({
 	data: d,
+	usage,
+	usageBusy,
+	refreshUsage,
 	refresh,
 	syncFromGateway,
 	refreshGateways,
@@ -149,6 +358,9 @@ export function Inspector({
 	error,
 }: {
 	readonly data: BifrostSnapshot;
+	readonly usage: BifrostUsageSnapshot | null;
+	readonly usageBusy: boolean;
+	readonly refreshUsage: () => void;
 	readonly refresh: () => void;
 	readonly syncFromGateway: () => void;
 	readonly refreshGateways: () => void;
@@ -298,6 +510,8 @@ export function Inspector({
 						</button>
 					))}
 				</nav>
+
+				{tab === "Usage" && <UsageSection usage={usage} usageBusy={usageBusy} refreshUsage={refreshUsage} />}
 
 				{tab === "Overview" && (
 					<>

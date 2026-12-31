@@ -11,14 +11,17 @@ import { NO_TIME } from "@earendil-works/pi-roam/v1";
 import { THINKING_LEVELS } from "@earendil-works/pi-roam/v1/harness";
 import {
 	type BifrostSnapshot,
+	type BifrostUsageSnapshot,
+	type BifrostUsageSourceEntry,
 	type GatewaySummary,
+	type GatewayUsagePayload,
 	isLocalUrl,
 	type Loaded,
 	type LocalHostStatus,
 	missing,
 	type Row,
 } from "./data.ts";
-import type { BifrostDiscoveredModel } from "./models.ts";
+import { type BifrostDiscoveredModel, scrubBifrostError } from "./models.ts";
 
 export type GatewaySnapshotInput = {
 	readonly thing: string;
@@ -567,4 +570,94 @@ export async function reconcileLocalSync(): Promise<boolean> {
 	} catch {
 		return false;
 	}
+}
+
+export function usageEndpointOf(baseUrl: string): string {
+	const u = new URL(baseUrl);
+	return `${u.origin}/v1/usage`;
+}
+
+export function parseUsagePayload(raw: unknown): GatewayUsagePayload | null {
+	const obj = asObj(raw);
+	if (!Array.isArray(obj.providers)) return null;
+	return {
+		ok: obj.ok !== false,
+		version: typeof obj.version === "number" ? obj.version : 1,
+		checkedAt: typeof obj.checkedAt === "string" ? obj.checkedAt : new Date().toISOString(),
+		stale: obj.stale === true,
+		virtualKey:
+			obj.virtualKey && typeof obj.virtualKey === "object"
+				? (obj.virtualKey as GatewayUsagePayload["virtualKey"])
+				: undefined,
+		gatewayTotals:
+			obj.gatewayTotals && typeof obj.gatewayTotals === "object"
+				? (obj.gatewayTotals as GatewayUsagePayload["gatewayTotals"])
+				: undefined,
+		providers: obj.providers as GatewayUsagePayload["providers"],
+	};
+}
+
+export async function fetchUsageUrl(
+	id: string,
+	label: string,
+	url: string,
+	vk: string,
+): Promise<BifrostUsageSourceEntry> {
+	try {
+		const res = await fetch(url, {
+			method: "GET",
+			redirect: "error",
+			signal: AbortSignal.timeout(10_000),
+			headers: {
+				"x-bf-vk": vk,
+				Authorization: `Bearer ${vk}`,
+				Accept: "application/json",
+			},
+		});
+		if (!res.ok) {
+			return { id, label, baseUrl: url, data: null, error: `Usage endpoint returned HTTP ${res.status}` };
+		}
+		const parsed = parseUsagePayload(await res.json());
+		if (!parsed) {
+			return { id, label, baseUrl: url, data: null, error: "Invalid usage payload" };
+		}
+		return { id, label, baseUrl: url, data: parsed, error: null };
+	} catch (err) {
+		const msg = err instanceof Error ? err.message : "Usage fetch failed";
+		return { id, label, baseUrl: url, data: null, error: scrubBifrostError(msg) };
+	}
+}
+
+export async function buildUsageSnapshot(
+	remoteTargets: readonly {
+		readonly id: string;
+		readonly label: string;
+		readonly baseUrl: string;
+		readonly vk: string;
+	}[],
+	options?: { readonly probeLocal?: boolean },
+): Promise<BifrostUsageSnapshot> {
+	const tasks: Promise<BifrostUsageSourceEntry | null>[] = [];
+	if (options?.probeLocal !== false) {
+		tasks.push(
+			(async () => {
+				const vk = await safe(() => runCommand(localVkBin, []));
+				if (!vk) return null;
+				const health = await safe(() => fetchLocal(9092, "health"));
+				if (!health) return null;
+				return await fetchUsageUrl("local:9092", "Local Bifrost (9092)", "http://127.0.0.1:9092/v1/usage", vk);
+			})(),
+		);
+	}
+	for (const target of remoteTargets) {
+		let url: string;
+		try {
+			url = usageEndpointOf(target.baseUrl);
+		} catch {
+			continue;
+		}
+		tasks.push(fetchUsageUrl(target.id, target.label, url, target.vk));
+	}
+	const settled = (await Promise.all(tasks)).filter((x): x is BifrostUsageSourceEntry => x !== null);
+	return { time: Date.now(), sources: settled };
 }

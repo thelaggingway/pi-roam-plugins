@@ -22,7 +22,13 @@ import {
 	perMillion,
 	scrubBifrostError,
 } from "../models.ts";
-import { buildUnifiedSnapshot, mergeLocalRows } from "../snapshot.server.ts";
+import {
+	buildUnifiedSnapshot,
+	buildUsageSnapshot,
+	fetchUsageUrl,
+	mergeLocalRows,
+	usageEndpointOf,
+} from "../snapshot.server.ts";
 
 const PLUGIN_DIR = fileURLToPath(new URL("..", import.meta.url));
 const FLOW = flowOf(BifrostKind);
@@ -444,5 +450,68 @@ test("BifrostGateway end-to-end: Make -> live discovery -> refresh -> setBaseUrl
 	} finally {
 		await srv.close(context);
 		await new Promise<void>((resolve) => gatewayServer.close(() => resolve()));
+	}
+});
+
+test("buildUsageSnapshot fetches /v1/usage with VK headers and scrubs failures", async () => {
+	assert.equal(
+		usageEndpointOf("https://pi-roam.tail3ca34c.ts.net:9092/v1"),
+		"https://pi-roam.tail3ca34c.ts.net:9092/v1/usage",
+	);
+
+	let seenAuth = "";
+	let seenVk = "";
+	const usageServer = http.createServer((req, res) => {
+		seenAuth = String(req.headers.authorization || "");
+		seenVk = String(req.headers["x-bf-vk"] || "");
+		if (req.url === "/v1/usage") {
+			res.writeHead(200, { "content-type": "application/json" });
+			res.end(
+				JSON.stringify({
+					ok: true,
+					version: 1,
+					checkedAt: "2026-12-31T05:00:00.000Z",
+					virtualKey: { name: "test-vk", authorizedProviderCount: 1 },
+					gatewayTotals: { "7d": { requests: 12, totalTokens: 1000, cachedReadTokens: 200, costUsd: 0.12 } },
+					providers: [
+						{
+							id: "boundless",
+							name: "Boundless",
+							upstreamSupported: true,
+							status: "active",
+							plan: "Pro",
+							windows: [{ id: "plan", kind: "monthly", label: "Monthly", usedPercent: 2.6 }],
+							balance: { amount: 97.42, currency: "USD" },
+							checkedAt: "2026-12-31T05:00:00.000Z",
+							stale: false,
+						},
+					],
+				}),
+			);
+			return;
+		}
+		res.writeHead(404);
+		res.end();
+	});
+	await new Promise<void>((resolve) => usageServer.listen(0, "127.0.0.1", resolve));
+	const port = (usageServer.address() as AddressInfo).port;
+	try {
+		const snap = await buildUsageSnapshot(
+			[{ id: "gw-1", label: "local-test", baseUrl: `http://127.0.0.1:${port}/v1`, vk: "sk-bf-test-secret-123" }],
+			{ probeLocal: false },
+		);
+		assert.equal(seenAuth, "Bearer sk-bf-test-secret-123");
+		assert.equal(seenVk, "sk-bf-test-secret-123");
+		assert.equal(snap.sources.length, 1);
+		assert.equal(snap.sources[0]?.error, null);
+		assert.equal(snap.sources[0]?.data?.providers[0]?.name, "Boundless");
+		assert.equal(snap.sources[0]?.data?.providers[0]?.balance?.amount, 97.42);
+
+		const failEntry = await fetchUsageUrl("bad", "bad", `http://127.0.0.1:${port}/missing`, "sk-bf-test-secret-123");
+		assert.equal(failEntry.data, null);
+		assert.match(failEntry.error ?? "", /HTTP 404/);
+		assert.ok(!(failEntry.error ?? "").includes("sk-bf-test-secret-123"));
+	} finally {
+		await new Promise<void>((resolve) => usageServer.close(() => resolve()));
 	}
 });

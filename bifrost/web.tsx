@@ -42,7 +42,7 @@ import { type ComponentType, useCallback, useEffect, useEffectEvent, useState } 
 import { type EffortRows, EffortSources } from "../composer/effort-contract.web.ts";
 import { usePi } from "../shared/sessions/sessions.ts";
 import { BifrostDashboard, BifrostKind, BifrostManager } from "./contract.ts";
-import type { BifrostSnapshot } from "./data.ts";
+import type { BifrostSnapshot, BifrostUsageSnapshot } from "./data.ts";
 import { Inspector } from "./inspector.tsx";
 import s from "./manager.module.css";
 import { messages } from "./messages.ts";
@@ -260,18 +260,37 @@ function BifrostManagerPage() {
 	const action = useAction();
 	const plain = hold.kind === "ready" ? hold.held.plain : undefined;
 	const [data, setData] = useState<BifrostSnapshot>();
+	const [usage, setUsage] = useState<BifrostUsageSnapshot>();
+	const [usageBusy, setUsageBusy] = useState(false);
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState(false);
 	const [notice, setNotice] = useState("");
+
+	async function refreshUsage() {
+		if (!plain || usageBusy) return;
+		setUsageBusy(true);
+		try {
+			const r = await action.run((ctx) => plain.usage({}, ctx));
+			if (r.kind === "done") setUsage(JSON.parse(r.value) as BifrostUsageSnapshot);
+		} catch {
+			// Keep previous usage snapshot on transient error
+		} finally {
+			setUsageBusy(false);
+		}
+	}
 
 	async function refresh() {
 		if (!plain || busy) return;
 		setBusy(true);
 		setError(false);
 		try {
-			const r = await action.run((ctx) => plain.snapshot({}, ctx));
-			if (r.kind === "done") setData(JSON.parse(r.value) as BifrostSnapshot);
+			const [snapRes, usageRes] = await Promise.all([
+				action.run((ctx) => plain.snapshot({}, ctx)),
+				action.run((ctx) => plain.usage({}, ctx)).catch(() => null),
+			]);
+			if (snapRes.kind === "done") setData(JSON.parse(snapRes.value) as BifrostSnapshot);
 			else setError(true);
+			if (usageRes && usageRes.kind === "done") setUsage(JSON.parse(usageRes.value) as BifrostUsageSnapshot);
 		} catch {
 			setError(true);
 		} finally {
@@ -383,6 +402,9 @@ function BifrostManagerPage() {
 			)}
 			<Inspector
 				data={data}
+				usage={usage ?? null}
+				usageBusy={usageBusy}
+				refreshUsage={refreshUsage}
 				busy={busy}
 				error={error}
 				refresh={refresh}

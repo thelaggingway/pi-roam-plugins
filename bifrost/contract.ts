@@ -19,6 +19,7 @@ export const BifrostManager = bifrostPlugin.remote("manager", {
 	state: { available: bool() },
 	methods: {
 		snapshot: method(obj({}), str({ max: 4_000_000 })),
+		usage: method(obj({}), str({ max: 500_000 })),
 		refreshAll: method(obj({}), int()),
 		reconcile: method(obj({}), bool()),
 		localEfforts: method(obj({}), str({ max: 4_000_000 })),

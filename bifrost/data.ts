@@ -75,6 +75,84 @@ export type LocalHostStatus = {
 	};
 };
 
+export type UsageWindow = {
+	readonly id: string;
+	readonly kind: "session" | "weekly" | "monthly" | "other";
+	readonly label: string;
+	readonly usedPercent: number;
+	readonly resetsAt?: string;
+	readonly detail?: string;
+};
+
+export type ProviderBalance = {
+	readonly amount: number;
+	readonly currency: string;
+	readonly total?: number;
+	readonly used?: number;
+	readonly pending?: number;
+	readonly reserved?: number;
+	readonly unitAmount?: number;
+	readonly unitLabel?: string;
+};
+
+export type SpendWindow = {
+	readonly requests: number;
+	readonly totalTokens: number;
+	readonly cachedReadTokens: number;
+	readonly costUsd: number;
+};
+
+export type ProviderUsageRow = {
+	readonly id: string;
+	readonly name: string;
+	readonly upstreamSupported: boolean;
+	readonly status: string;
+	readonly plan?: string | null;
+	readonly windows: readonly UsageWindow[];
+	readonly balance?: ProviderBalance | null;
+	readonly checkedAt: string;
+	readonly stale: boolean;
+	readonly warning?: string;
+	readonly error?: string;
+	readonly lastError?: string;
+	readonly gatewaySpend?: {
+		readonly "24h"?: SpendWindow | null;
+		readonly "7d"?: SpendWindow | null;
+		readonly "30d"?: SpendWindow | null;
+	};
+};
+
+export type GatewayUsagePayload = {
+	readonly ok: boolean;
+	readonly version: number;
+	readonly checkedAt: string;
+	readonly stale?: boolean;
+	readonly virtualKey?: {
+		readonly id?: string | null;
+		readonly name?: string | null;
+		readonly authorizedProviderCount: number;
+	};
+	readonly gatewayTotals?: {
+		readonly "24h"?: SpendWindow;
+		readonly "7d"?: SpendWindow;
+		readonly "30d"?: SpendWindow;
+	};
+	readonly providers: readonly ProviderUsageRow[];
+};
+
+export type BifrostUsageSourceEntry = {
+	readonly id: string;
+	readonly label: string;
+	readonly baseUrl: string;
+	readonly data: GatewayUsagePayload | null;
+	readonly error: string | null;
+};
+
+export type BifrostUsageSnapshot = {
+	readonly time: number;
+	readonly sources: readonly BifrostUsageSourceEntry[];
+};
+
 export type BifrostSnapshot = {
 	readonly time: number;
 	readonly mode: "local" | "remote" | "hybrid" | "unconfigured";
