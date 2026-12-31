@@ -115,6 +115,7 @@ export type ProviderUsageRow = {
 	readonly warning?: string;
 	readonly error?: string;
 	readonly lastError?: string;
+	readonly meta?: Record<string, unknown>;
 	readonly gatewaySpend?: {
 		readonly "24h"?: SpendWindow | null;
 		readonly "7d"?: SpendWindow | null;

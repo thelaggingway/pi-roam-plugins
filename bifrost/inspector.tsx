@@ -191,6 +191,17 @@ function UsageSection({
 
 										{p.balance && <Line label="Balance" value={fmtBal(p.balance)} />}
 
+										{!p.balance && p.windows.length === 0 && typeof p.meta?.monthTokens === "number" && (
+											<Line
+												label="30d account tokens"
+												value={`${fmtTok(p.meta.monthTokens)}${typeof p.meta.monthCacheHitPct === "number" ? ` (${p.meta.monthCacheHitPct}% cached)` : ""}`}
+											/>
+										)}
+
+										{!p.balance && p.windows.length === 0 && typeof p.meta?.note === "string" && (
+											<p>{p.meta.note}</p>
+										)}
+
 										{p.windows.map((w) => {
 											const left = Math.max(0, Math.min(100, 100 - w.usedPercent));
 											const reset = fmtReset(w.resetsAt);
