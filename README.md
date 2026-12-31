@@ -1,6 +1,6 @@
 # pi-roam-plugins
 
-Install 22 plugins from one Git repository on Pi Roam 1.10.0. Choose which ones run in **Settings → Plugins**. For example, use Ascend to triage threads, schedule a weekday review in Automations, or call the same host from a script through Roam API.
+Install 24 plugins from one Git repository on Pi Roam 1.10.0. Choose which ones run in **Settings → Plugins**. For example, use Ascend to triage threads, track upstream provider quotas in Bifrost Manager, manage multi-repo workspaces in Projects, schedule a weekday review in Automations, or call the same host from a script through Roam API.
 
 I’m an InstaBox Ambassador in a personal capacity and receive compute credits.
 
@@ -8,7 +8,7 @@ I’m an InstaBox Ambassador in a personal capacity and receive compute credits.
 
 > See Desktop & Smartphone screenshots across the core suite in [**`docs/SCREENSHOTS.md`**](docs/SCREENSHOTS.md).
 
-## Plugins (22 total)
+## Plugins (24 total)
 
 ### Core Shell, Productivity & Orchestration (Default On)
 
@@ -30,7 +30,9 @@ I’m an InstaBox Ambassador in a personal capacity and receive compute credits.
 | [`auto-continue/`](auto-continue/README.md) | `auto-continue` | Opt-in per-thread (OFF by default) host-side automatic recovery/continuation on transient provider drops (`429`, `502`, `503`, `overloaded_error`, network resets) with exponential backoff and retry caps | — (standalone) |
 | [`guardrails/`](guardrails/README.md) | `guardrails` | Opt-in per-thread (OFF by default) declarative pre-tool permission rules (`read-only`, `safe-dev`, `no-destructive`, custom JSON rules) with parent-locked policies for delegated child/VM threads | — (standalone) |
 | [`automations/`](automations/README.md) | `automations` | 24/7 host-scheduled task runner & Ascend view (`Views → Automations`, `Alt+S`) with DST-aware dual-timezone scheduling & live bi-directional time conversion (e.g. `Australia/Sydney` ↔ `Asia/Kolkata`), model/provider/thinking selection, folder or fresh InstaBox VM targeting, run history, and `automations__*` agent tools | — (standalone) |
-| [`roam-api/`](roam-api/README.md) | `roam-api` | Standalone authenticated REST JSON orchestration API mounted on Pi Roam's native HTTP server at `/x/roam-api/v1/*` with owner-only key management (**Global Settings → API (v1)** & **Views → API (v1)**), SHA-256 hashed scoped keys (`read-only` / `orchestrator`), rate limiting, redacted audit log, zero-dep CLI ([`piroam-api.mjs`](roam-api/clients/piroam-api.mjs)), zero-dep stdio MCP server ([`piroam-mcp.mjs`](roam-api/clients/piroam-mcp.mjs)), and companion [Executor `pi-roam` app](https://github.com/thelaggingway/executor-apps/tree/main/apps/pi-roam) | — (standalone) |
+| [`roam-api/`](roam-api/README.md) | `roam-api` | Standalone authenticated REST JSON orchestration API mounted on Pi Roam's native HTTP server at `/x/roam-api/v1/*` with owner-only key management (**Global Settings → API (v1)** & **Views → API (v1)**), SHA-256 hashed scoped keys (`read-only` / `orchestrator`), zero-key local Unix-socket `roam` CLI, rate limiting, redacted audit log, zero-dep CLI ([`piroam-api.mjs`](roam-api/clients/piroam-api.mjs)), zero-dep stdio MCP server ([`piroam-mcp.mjs`](roam-api/clients/piroam-mcp.mjs)), and companion [Executor `pi-roam` app](https://github.com/thelaggingway/executor-apps/tree/main/apps/pi-roam) | — (standalone) |
+| [`bifrost/`](bifrost/README.md) | `bifrost` | Dynamic **Bifrost Gateway** ModelProvider (local loopback or public HTTPS + encrypted Virtual Key in Secrets vault) + unified 5-tab **Bifrost Manager** dashboard (`Overview`, `Usage`, `Models`, `Diagnostics`, `Maintenance`) with 1-click zero-LLM `Sync from gateway`, live upstream provider balances/quota windows & VK-scoped gateway spend via `/v1/usage`, and Composer reasoning effort feed | — (standalone) |
+| [`projects/`](projects/README.md) | `projects` | Local multi-repo **Projects** hub for organizing repositories, shared project context, and launching threads scoped to multi-repo workspaces | `ascend` |
 
 ### Optional Plugins (Default Off — Toggle Live Anytime)
 
@@ -60,7 +62,7 @@ pi-roam plugin install git:github.com/thelaggingway/pi-roam-plugins
 pi-roam apply
 ```
 
-Or from the Pi Roam web UI: open **Settings → Plugins → Add plugin**, paste `git:github.com/thelaggingway/pi-roam-plugins`, click **Look up**, review the 22 plugins, and click **Install**.
+Or from the Pi Roam web UI: open **Settings → Plugins → Add plugin**, paste `git:github.com/thelaggingway/pi-roam-plugins`, click **Look up**, review the 24 plugins, and click **Install**.
 
 ### Option 2: Install from a Local Checkout
 
