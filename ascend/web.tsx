@@ -151,7 +151,9 @@ function AscendRailButton() {
 			data-coding-ascend-switch=""
 			iconStart={<ViewColumn2Icon />}
 			onClick={() => {
-				const segments = window.location.pathname.split("/").filter(Boolean);
+				// Pi's app on an Android home screen has `/pwa` in front of every address.
+				const path = window.location.pathname.replace(/^\/pwa(?=\/|$)/, "");
+				const segments = path.split("/").filter(Boolean);
 				const wIdx = segments.indexOf("w");
 				const tIdx = segments.indexOf("t");
 				const wsSeg = wIdx >= 0 ? segments[wIdx + 1] : undefined;
